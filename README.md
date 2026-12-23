@@ -8,7 +8,7 @@ A Rust cryptographic library and multi-language bindings implementing **leanXMSS
 
 ### Why
 
-leanXMSS provides compact, fast-to-verify post-quantum signatures designed for Ethereum consensus. The core Rust crate has zero runtime dependencies (`no_std` verification) with SIMD-accelerated batched Keccak-256/SHAKE256 for key generation and signing, while the Linux `x86_64` and `aarch64` bindings execute formally verified verification assembly from `leanVM`.
+leanXMSS provides compact, fast-to-verify post-quantum signatures designed for Ethereum consensus. The core Rust crate supports `no_std` verification with `#![forbid(unsafe_code)]`, backed by RustCrypto's `sha3` and SIMD-parallel `keccak` crates, while the Linux `x86_64` and `aarch64` bindings execute formally verified verification assembly.
 
 | Property | Value |
 | --- | --- |
@@ -129,28 +129,28 @@ To benchmark verification comparing pure Rust against the formally verified Linu
 
 Measured on an AMD Ryzen 9 7950X3D (Linux `x86_64`):
 
-### Core crate (`-C target-cpu=native`, 8-lane AVX-512 Keccak)
+### Core crate (`-C target-cpu=native`, RustCrypto `sha3` + `keccak` 4-lane SIMD)
 
 | Operation | Mean | Median | Min | Throughput |
 | --- | ---: | ---: | ---: | ---: |
-| `keygen pruned b=8` (`2^8` leaves) | 7.139 ms | 5.856 ms | 5.151 ms | 140.1 ops/s |
-| `keygen pruned b=10` (`2^10` leaves) | 22.968 ms | 22.897 ms | 22.312 ms | 43.5 ops/s |
-| `keygen pruned b=12` (`2^12` leaves) | 97.107 ms | 95.695 ms | 93.531 ms | 10.3 ops/s |
-| `cache load b=10` | 14.29 µs | 14.14 µs | 13.77 µs | 69,979 ops/s |
-| `sign (b=10)` | 31.225 ms | 29.103 ms | 23.468 ms | 32.0 ops/s |
-| `verify` (pure Rust, native AVX-512) | 19.80 µs | 19.18 µs | 17.96 µs | 50,495 ops/s |
+| `keygen pruned b=8` (`2^8` leaves) | 7.510 ms | 7.039 ms | 6.817 ms | 133.2 ops/s |
+| `keygen pruned b=10` (`2^10` leaves) | 30.139 ms | 30.070 ms | 28.292 ms | 33.2 ops/s |
+| `keygen pruned b=12` (`2^12` leaves) | 117.933 ms | 118.528 ms | 114.279 ms | 8.5 ops/s |
+| `cache load b=10` | 17.15 µs | 16.73 µs | 16.65 µs | 58,311 ops/s |
+| `sign (b=10)` | 38.485 ms | 35.754 ms | 28.854 ms | 26.0 ops/s |
+| `verify` (pure Rust) | 18.99 µs | 18.27 µs | 18.05 µs | 52,658 ops/s |
 
 ### Bindings verifier (portable `x86-64` baseline, Linux `USING_PROVED_ASM = true`)
 
 | Verifier | Mean | Median | Min | Throughput |
 | --- | ---: | ---: | ---: | ---: |
-| `lean_xmss::verify` (portable pure Rust) | 31.92 µs | 30.76 µs | 22.04 µs | 31,327 ops/s |
-| `proved_xmss::verify_bytes` (verified GPR-only `x86_64` asm) | 69.57 µs | 69.67 µs | 46.52 µs | 14,374 ops/s |
-| `PublicKey::verify` (safe Rust API) | 75.39 µs | 69.13 µs | 45.71 µs | 13,264 ops/s |
+| `lean_xmss::verify` (portable pure Rust) | 21.27 µs | 20.01 µs | 18.91 µs | 47,019 ops/s |
+| `proved_xmss::verify_bytes` (verified GPR-only `x86_64` asm) | 62.55 µs | 59.66 µs | 42.60 µs | 15,987 ops/s |
+| `PublicKey::verify` (safe Rust API) | 38.39 µs | 35.09 µs | 34.76 µs | 26,049 ops/s |
 
 ## Specification
 
-This library conforms to and is tested against the [ethereum/lean-xmss](https://github.com/ethereum/lean-xmss) specification at commit `3b90ffe0b12ca3686240cb4024d1c30a3e7bc345` (`v0.1`), and was ported from [leanEthereum/leanVM](https://github.com/leanEthereum/leanVM) at commit `e3869eba4a948d1f9156583ae060de658f0733a7`.
+This library conforms to and is tested against the [ethereum/lean-xmss](https://github.com/ethereum/lean-xmss) specification at commit `3b90ffe0b12ca3686240cb4024d1c30a3e7bc345` (`v0.1`).
 
 ## License
 

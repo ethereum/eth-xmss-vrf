@@ -13,13 +13,20 @@ categories = ["cryptography", "no-std"]
 default = ["std"]
 std = []
 
+[lints.rust]
+unsafe_code = "forbid"
+
 [lints.clippy]
 needless_range_loop = "allow"
 too_many_arguments = "allow"
 
+[dependencies]
+keccak = { version = "0.2", default-features = false, features = ["parallel"] }
+sha3 = { version = "0.11", default-features = false, features = ["zeroize"] }
+zeroize = { version = "1.8", default-features = false }
+
 [dev-dependencies]
 rand = "0.9"
-sha3 = "0.11"
 
 [[test]]
 name = "lean_xmss"
