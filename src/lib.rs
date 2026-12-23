@@ -15,8 +15,6 @@
 #![cfg_attr(not(test), warn(unused_crate_dependencies))]
 
 mod hash;
-#[cfg(test)]
-mod reference;
 #[cfg(feature = "std")]
 mod sign;
 mod tree;

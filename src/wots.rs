@@ -173,7 +173,9 @@ pub fn chain_ends(
 }
 
 #[cfg(feature = "std")]
-pub(crate) use signing::{wots_public_leaves, wots_sign};
+pub use signing::wots_sign;
+#[cfg(feature = "std")]
+pub(crate) use signing::wots_public_leaves;
 #[cfg(all(test, feature = "std"))]
 pub(crate) use signing::wots_open;
 
@@ -231,7 +233,7 @@ mod signing {
     }
 
     /// `Ots.sign`: grinds the deterministic randomizer `R_0 + c` and opens the WOTS chains.
-    pub(crate) fn wots_sign(
+    pub fn wots_sign(
         pp: &PublicParam,
         root: &Digest,
         seed: &SecretKey,
