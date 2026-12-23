@@ -28,13 +28,13 @@ const nativeArchive =
 when not fileExists(nativeArchive):
   {.error: "missing native archive: " & nativeArchive & " (pass -d:leanXmssNativeDir=DIR)".}
 
-{.passL: quoteShell(nativeArchive).}
+{.passl: quoteShell(nativeArchive).}
 when defined(linux):
-  {.passL: "-Wl,--no-relax -lgcc_s -lutil -lrt -lpthread -lm -ldl".}
+  {.passl: "-Wl,--no-relax -lgcc_s -lutil -lrt -lpthread -lm -ldl".}
 elif defined(macosx):
-  {.passL: "-lm".}
+  {.passl: "-lm".}
 elif defined(windows):
-  {.passL: "-lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -lsynchronization".}
+  {.passl: "-lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -lsynchronization".}
 
 type
   LxmssBuffer* {.importc: "lxmss_buffer", header: lxmssHeader, bycopy.} = object

@@ -184,6 +184,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: bindings/go/go.mod
+          cache: false
       - uses: actions/download-artifact@v4
         with:
           name: native-linux-x86_64
