@@ -1,0 +1,13 @@
+[package]
+name = "lean-xmss-native"
+version.workspace = true
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+lean-xmss = { workspace = true }
+lean_xmss_core = { workspace = true }
+proved-xmss = { workspace = true }

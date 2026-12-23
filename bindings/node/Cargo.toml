@@ -1,0 +1,17 @@
+[package]
+name = "lean-xmss-node"
+version.workspace = true
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+lean-xmss = { workspace = true }
+lean_xmss_core = { workspace = true }
+napi = { version = "3.12.1", features = ["napi9"] }
+napi-derive = "3.6.3"
+
+[build-dependencies]
+napi-build = "2.2.4"

@@ -1,0 +1,52 @@
+{
+  "name": "@ethereum/lean-xmss",
+  "version": "0.1.0",
+  "description": "Node.js bindings for leanXMSS post-quantum signatures",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ethereum/lean-xmss-signatures.git",
+    "directory": "bindings/node"
+  },
+  "homepage": "https://github.com/ethereum/lean-xmss-signatures/tree/master/bindings/node#readme",
+  "bugs": {
+    "url": "https://github.com/ethereum/lean-xmss-signatures/issues"
+  },
+  "keywords": [
+    "xmss",
+    "leanxmss",
+    "post-quantum",
+    "ethereum",
+    "napi-rs"
+  ],
+  "main": "facade.js",
+  "types": "facade.d.ts",
+  "files": [
+    "facade.js",
+    "facade.d.ts",
+    "index.js",
+    "index.d.ts"
+  ],
+  "engines": {
+    "node": ">=18.17.0"
+  },
+  "napi": {
+    "binaryName": "lean_xmss_node",
+    "targets": [
+      "x86_64-unknown-linux-gnu",
+      "aarch64-unknown-linux-gnu",
+      "x86_64-unknown-linux-musl",
+      "aarch64-unknown-linux-musl",
+      "x86_64-apple-darwin",
+      "aarch64-apple-darwin",
+      "x86_64-pc-windows-msvc"
+    ]
+  },
+  "scripts": {
+    "build": "napi build --platform --release",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "^3.8.6"
+  }
+}

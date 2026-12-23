@@ -1,0 +1,2 @@
+# Maturin places the native extension at py_lean_xmss.py_lean_xmss and re-exports it from py_lean_xmss.
+py_lean_xmss\.py_lean_xmss

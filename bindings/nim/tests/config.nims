@@ -1,0 +1,3 @@
+--threads:on
+--styleCheck:usages
+--styleCheck:error
