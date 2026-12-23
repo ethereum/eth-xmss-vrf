@@ -6,16 +6,13 @@
 //! digits sum to `T = 160`. Signing grinds `R = R_0 + c` until a codeword is found.
 
 use crate::hash::{
-    ADRS_CHAIN, ADRS_WOTS_PK, ADRS_WOTS_PRF, Adrs, Digest, Hash, N, OUT_LEN, PUBLIC_PARAM_LEN,
-    PublicParam, RATE, adrs, frame, hash, hash_many, secrets, th, th_digests,
+    ADRS_CHAIN, ADRS_WOTS_PK, ADRS_WOTS_PRF, Adrs, Digest, Hash, N, OUT_LEN, PREFIX_LEN,
+    PUBLIC_PARAM_LEN, PublicParam, RATE, adrs, frame, hash, hash_many, secrets, th, th_digests,
+    truncate,
 };
-#[cfg(feature = "std")]
-use crate::hash::{PREFIX_LEN, SkPrf, first_randomizer, shake256_many, th_many, wipe};
-#[cfg(feature = "std")]
-use crate::SECRET_KEY_LEN;
 use crate::{
-    CHAIN_LEN, LEAF_INDEX_SIZE, LeafIndex, MAX_RANDOMIZER_TRIALS, MESSAGE_LEN, Message,
-    RANDOMIZER_LEN, Randomizer, SecretKey, TARGET_SUM, V, W,
+    CHAIN_LEN, LEAF_INDEX_SIZE, LeafIndex, MESSAGE_LEN, Message, RANDOMIZER_LEN, Randomizer,
+    SecretKey, TARGET_SUM, V, W,
 };
 
 /// Domain context string: `leanXMSS:160-v1` padded with 3 zero bytes (18 bytes).
@@ -124,66 +121,6 @@ pub fn codeword(digest: &Hash) -> Option<[u8; V]> {
     (sum == TARGET_SUM).then_some(x)
 }
 
-/// Candidate randomizers hashed per SIMD batch while grinding.
-const GRIND_BATCH: usize = 64;
-
-/// Finds the smallest `c < MAX_RANDOMIZER_TRIALS` such that `base + c` produces a valid codeword.
-fn least_trial(template: &[u8; DIGEST_INPUT_LEN], base: &Randomizer) -> Option<(u64, [u8; V])> {
-    let mut batch_inputs = [*template; GRIND_BATCH];
-    let mut batch_digests = [[0u8; OUT_LEN]; GRIND_BATCH];
-
-    let mut first = 0u64;
-    while first < MAX_RANDOMIZER_TRIALS {
-        let count = (MAX_RANDOMIZER_TRIALS - first).min(GRIND_BATCH as u64) as usize;
-        for (i, input) in batch_inputs[..count].iter_mut().enumerate() {
-            input[..RANDOMIZER_LEN].copy_from_slice(&randomizer_plus(base, first + i as u64));
-        }
-        hash_many(
-            batch_inputs[..count].as_flattened(),
-            DIGEST_INPUT_LEN,
-            batch_digests[..count].as_flattened_mut(),
-        );
-        for (i, digest) in batch_digests[..count].iter().enumerate() {
-            if let Some(x) = codeword(digest) {
-                return Some((first + i as u64, x));
-            }
-        }
-        first += count as u64;
-    }
-    None
-}
-
-/// Opens each WOTS chain of leaf `e` to position `x[i]`, wiping the secret chain starts.
-#[cfg(feature = "std")]
-pub(crate) fn wots_open(
-    pp: &PublicParam,
-    seed: &SecretKey,
-    e: LeafIndex,
-    x: &[u8; V],
-) -> [Digest; V] {
-    let mut chain_starts = [[0u8; N]; V];
-    wots_secrets(pp, seed, e, &mut chain_starts);
-    let opened = core::array::from_fn(|i| chain(pp, e, i, 0, usize::from(x[i]), chain_starts[i]));
-    wipe(chain_starts.as_flattened_mut());
-    opened
-}
-
-/// `Ots.sign`: grinds the deterministic randomizer `R_0 + c` and opens the WOTS chains.
-#[cfg(feature = "std")]
-pub(crate) fn wots_sign(
-    pp: &PublicParam,
-    root: &Digest,
-    seed: &SecretKey,
-    sk_prf: &SkPrf,
-    e: LeafIndex,
-    message: &Message,
-) -> Option<(Randomizer, [Digest; V])> {
-    let base = first_randomizer(sk_prf, pp, e, message);
-    let template = digest_input(&[0; RANDOMIZER_LEN], pp, root, e, message);
-    let (c, x) = least_trial(&template, &base)?;
-    Some((randomizer_plus(&base, c), wots_open(pp, seed, e, &x)))
-}
-
 /// `Ots.leaf`: recovers the WOTS Merkle leaf from a signature, or `None` if not a codeword.
 pub fn wots_leaf(
     pp: &PublicParam,
@@ -197,96 +134,176 @@ pub fn wots_leaf(
     Some(wots_pk(pp, e, &chain_ends(pp, e, &x, values)))
 }
 
-/// Completes each WOTS chain from position `x[i]` to the end (`CHAIN_LEN - 1`).
-#[cfg(not(feature = "std"))]
-pub(crate) fn chain_ends(
-    pp: &PublicParam,
-    e: LeafIndex,
-    x: &[u8; V],
-    values: &[Digest; V],
-) -> [Digest; V] {
-    core::array::from_fn(|i| {
-        let start = usize::from(x[i]);
-        chain(pp, e, i, start, CHAIN_LEN - 1 - start, values[i])
-    })
-}
-
 /// Completes each WOTS chain from position `x[i]` to the end (`CHAIN_LEN - 1`), batching active
-/// chains at each step.
-#[cfg(feature = "std")]
+/// chains on the stack so verification runs with SIMD parallelism and zero heap allocation.
 pub fn chain_ends(
     pp: &PublicParam,
     e: LeafIndex,
     x: &[u8; V],
     values: &[Digest; V],
 ) -> [Digest; V] {
+    const INPUT_LEN: usize = PREFIX_LEN + N;
     let mut ends = *values;
+    let mut active = [0usize; V];
+    let mut inputs = [[0u8; INPUT_LEN]; V];
+    let mut digests = [[0u8; OUT_LEN]; V];
+
     for step in 0..CHAIN_LEN - 1 {
-        let active: Vec<usize> = (0..V).filter(|&i| usize::from(x[i]) <= step).collect();
-        let inputs = active.iter().map(|&i| (chain_adrs(e, i, step), [ends[i]]));
-        for (&i, next) in active.iter().zip(th_many(pp, inputs)) {
-            ends[i] = next;
+        let mut count = 0;
+        for i in 0..V {
+            if usize::from(x[i]) <= step {
+                active[count] = i;
+                let buf = &mut inputs[count];
+                buf[..PUBLIC_PARAM_LEN].copy_from_slice(pp);
+                buf[PUBLIC_PARAM_LEN..PREFIX_LEN].copy_from_slice(&chain_adrs(e, i, step));
+                buf[PREFIX_LEN..].copy_from_slice(&ends[i]);
+                count += 1;
+            }
+        }
+        hash_many(
+            inputs[..count].as_flattened(),
+            INPUT_LEN,
+            digests[..count].as_flattened_mut(),
+        );
+        for k in 0..count {
+            ends[active[k]] = truncate(digests[k]);
         }
     }
     ends
 }
 
-/// Computes `n` consecutive WOTS Merkle leaves starting at `first`, batching secret derivation,
-/// chain steps, and public key compression across all `n` leaves.
 #[cfg(feature = "std")]
-pub(crate) fn wots_public_leaves(
-    pp: &PublicParam,
-    seed: &SecretKey,
-    first: LeafIndex,
-    n: usize,
-) -> Vec<Digest> {
-    let mut values = wots_secrets_many(pp, seed, first, n);
-    for step in 0..CHAIN_LEN - 1 {
-        let inputs = values.iter().enumerate().map(|(idx, &val)| {
-            let leaf = first + (idx / V) as u32;
-            let chain_idx = idx % V;
-            (chain_adrs(leaf, chain_idx, step), [val])
-        });
-        let next = th_many(pp, inputs);
+pub(crate) use signing::{wots_public_leaves, wots_sign};
+#[cfg(all(test, feature = "std"))]
+pub(crate) use signing::wots_open;
+
+#[cfg(feature = "std")]
+mod signing {
+    use super::*;
+    use crate::hash::{SkPrf, first_randomizer, shake256_many, th_many, wipe};
+    use crate::{MAX_RANDOMIZER_TRIALS, SECRET_KEY_LEN};
+
+    /// Candidate randomizers hashed per SIMD batch while grinding.
+    const GRIND_BATCH: usize = 64;
+
+    /// Finds the smallest `c < MAX_RANDOMIZER_TRIALS` such that `base + c` produces a valid codeword.
+    pub(super) fn least_trial(
+        template: &[u8; DIGEST_INPUT_LEN],
+        base: &Randomizer,
+    ) -> Option<(u64, [u8; V])> {
+        let mut batch_inputs = [*template; GRIND_BATCH];
+        let mut batch_digests = [[0u8; OUT_LEN]; GRIND_BATCH];
+
+        let mut first = 0u64;
+        while first < MAX_RANDOMIZER_TRIALS {
+            let count = (MAX_RANDOMIZER_TRIALS - first).min(GRIND_BATCH as u64) as usize;
+            for (i, input) in batch_inputs[..count].iter_mut().enumerate() {
+                input[..RANDOMIZER_LEN].copy_from_slice(&randomizer_plus(base, first + i as u64));
+            }
+            hash_many(
+                batch_inputs[..count].as_flattened(),
+                DIGEST_INPUT_LEN,
+                batch_digests[..count].as_flattened_mut(),
+            );
+            for (i, digest) in batch_digests[..count].iter().enumerate() {
+                if let Some(x) = codeword(digest) {
+                    return Some((first + i as u64, x));
+                }
+            }
+            first += count as u64;
+        }
+        None
+    }
+
+    /// Opens each WOTS chain of leaf `e` to position `x[i]`, wiping the secret chain starts.
+    pub(crate) fn wots_open(
+        pp: &PublicParam,
+        seed: &SecretKey,
+        e: LeafIndex,
+        x: &[u8; V],
+    ) -> [Digest; V] {
+        let mut chain_starts = [[0u8; N]; V];
+        wots_secrets(pp, seed, e, &mut chain_starts);
+        let opened =
+            core::array::from_fn(|i| chain(pp, e, i, 0, usize::from(x[i]), chain_starts[i]));
+        wipe(chain_starts.as_flattened_mut());
+        opened
+    }
+
+    /// `Ots.sign`: grinds the deterministic randomizer `R_0 + c` and opens the WOTS chains.
+    pub(crate) fn wots_sign(
+        pp: &PublicParam,
+        root: &Digest,
+        seed: &SecretKey,
+        sk_prf: &SkPrf,
+        e: LeafIndex,
+        message: &Message,
+    ) -> Option<(Randomizer, [Digest; V])> {
+        let base = first_randomizer(sk_prf, pp, e, message);
+        let template = digest_input(&[0; RANDOMIZER_LEN], pp, root, e, message);
+        let (c, x) = least_trial(&template, &base)?;
+        Some((randomizer_plus(&base, c), wots_open(pp, seed, e, &x)))
+    }
+
+    /// Computes `n` consecutive WOTS Merkle leaves starting at `first`, batching secret derivation,
+    /// chain steps, and public key compression across all `n` leaves.
+    pub(crate) fn wots_public_leaves(
+        pp: &PublicParam,
+        seed: &SecretKey,
+        first: LeafIndex,
+        n: usize,
+    ) -> Vec<Digest> {
+        let mut values = wots_secrets_many(pp, seed, first, n);
+        for step in 0..CHAIN_LEN - 1 {
+            let inputs = values.iter().enumerate().map(|(idx, &val)| {
+                let leaf = first + (idx / V) as u32;
+                let chain_idx = idx % V;
+                (chain_adrs(leaf, chain_idx, step), [val])
+            });
+            let next = th_many(pp, inputs);
+            wipe(values.as_flattened_mut());
+            values = next;
+        }
+
+        let pk_inputs = values
+            .as_chunks::<V>()
+            .0
+            .iter()
+            .enumerate()
+            .map(|(k, &ends)| (wots_pk_adrs(first + k as u32), ends));
+        let leaves = th_many(pp, pk_inputs);
         wipe(values.as_flattened_mut());
-        values = next;
+        leaves
     }
 
-    let pk_inputs = values
-        .as_chunks::<V>()
-        .0
-        .iter()
-        .enumerate()
-        .map(|(k, &ends)| (wots_pk_adrs(first + k as u32), ends));
-    let leaves = th_many(pp, pk_inputs);
-    wipe(values.as_flattened_mut());
-    leaves
-}
-
-#[cfg(feature = "std")]
-fn wots_secrets_many(
-    pp: &PublicParam,
-    seed: &SecretKey,
-    first: LeafIndex,
-    n: usize,
-) -> Vec<Digest> {
-    const INPUT_LEN: usize = PREFIX_LEN + SECRET_KEY_LEN;
-    let mut inputs = Vec::with_capacity(n * INPUT_LEN);
-    for k in 0..n as u32 {
-        inputs.extend_from_slice(pp);
-        inputs.extend_from_slice(&adrs(ADRS_WOTS_PRF, first + k, 0, 0));
-        inputs.extend_from_slice(seed);
+    fn wots_secrets_many(
+        pp: &PublicParam,
+        seed: &SecretKey,
+        first: LeafIndex,
+        n: usize,
+    ) -> Vec<Digest> {
+        const INPUT_LEN: usize = PREFIX_LEN + SECRET_KEY_LEN;
+        let mut inputs = Vec::with_capacity(n * INPUT_LEN);
+        for k in 0..n as u32 {
+            inputs.extend_from_slice(pp);
+            inputs.extend_from_slice(&adrs(ADRS_WOTS_PRF, first + k, 0, 0));
+            inputs.extend_from_slice(seed);
+        }
+        let mut out = vec![[0u8; N]; n * V];
+        shake256_many(&inputs, INPUT_LEN, out.as_flattened_mut(), V * N);
+        wipe(&mut inputs);
+        out
     }
-    let mut out = vec![[0u8; N]; n * V];
-    shake256_many(&inputs, INPUT_LEN, out.as_flattened_mut(), V * N);
-    wipe(&mut inputs);
-    out
+
+    #[cfg(test)]
+    pub(super) const TEST_GRIND_BATCH: usize = GRIND_BATCH;
 }
 
 #[cfg(all(test, feature = "std"))]
 pub(crate) mod tests {
+    use super::signing::{TEST_GRIND_BATCH, least_trial};
     use super::*;
-    use crate::hash::key_values;
+    use crate::hash::{SkPrf, first_randomizer, key_values};
 
     pub(crate) fn one_key_leaf(pp: &PublicParam, seed: &SecretKey, e: LeafIndex) -> Digest {
         let mut chain_starts = [[0; N]; V];
@@ -325,17 +342,31 @@ pub(crate) mod tests {
         let (sk_prf, pp, root, e) = least_trial_key();
         let message = least_trial_message(1716);
         let base = first_randomizer(&sk_prf, &pp, e, &message);
-        let trial = |c: u64| codeword(&message_digest(&randomizer_plus(&base, c), &pp, &root, e, &message));
-        let (least, x) = least_trial(&digest_input(&[0; RANDOMIZER_LEN], &pp, &root, e, &message), &base).unwrap();
+        let trial = |c: u64| {
+            codeword(&message_digest(
+                &randomizer_plus(&base, c),
+                &pp,
+                &root,
+                e,
+                &message,
+            ))
+        };
+        let (least, x) = least_trial(
+            &digest_input(&[0; RANDOMIZER_LEN], &pp, &root, e, &message),
+            &base,
+        )
+        .unwrap();
         assert_eq!(trial(least), Some(x));
         assert!((0..least).all(|c| trial(c).is_none()));
-        let batch_end = (least / GRIND_BATCH as u64 + 1) * GRIND_BATCH as u64;
+        let batch_end = (least / TEST_GRIND_BATCH as u64 + 1) * TEST_GRIND_BATCH as u64;
         assert!(
             (least + 1..batch_end).any(|c| trial(c).is_some()),
             "two codewords in one batch"
         );
         assert_eq!(
-            wots_sign(&pp, &root, &[7; 32], &sk_prf, e, &message).unwrap().0,
+            wots_sign(&pp, &root, &[7; 32], &sk_prf, e, &message)
+                .unwrap()
+                .0,
             randomizer_plus(&base, least)
         );
     }

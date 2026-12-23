@@ -17,16 +17,18 @@
 mod hash;
 #[cfg(test)]
 mod reference;
-mod scheme;
+#[cfg(feature = "std")]
+mod sign;
 mod tree;
+mod verify;
 mod wots;
 
 use hash::{N, PUBLIC_PARAM_LEN, blocks, permutations};
 use wots::DIGEST_INPUT_LEN;
 
 #[cfg(feature = "std")]
-pub use scheme::{LeanXmssExpandedSecretKey, key_gen, sign};
-pub use scheme::{LeanXmssPublicKey, LeanXmssSignature, verify};
+pub use sign::{LeanXmssExpandedSecretKey, key_gen, sign};
+pub use verify::{LeanXmssPublicKey, LeanXmssSignature, verify};
 
 /// Byte length of a [`SecretKey`].
 pub const SECRET_KEY_LEN: usize = 32;
