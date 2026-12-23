@@ -6,7 +6,6 @@
 //!   `Th(P, A, x) = Truncate_n(Keccak256(P | A | x))` ([`th`], [`th_many`]), key derivation
 //!   ([`key_values`], [`secrets`]), and `PRF_msg` ([`first_randomizer`]).
 
-use core::cell::Cell;
 use core::ops::RangeInclusive;
 
 use keccak::{Backend, BackendClosure, Keccak, ParState1600, State1600};
@@ -41,17 +40,43 @@ pub const fn permutations(len: usize) -> usize {
     len / RATE + 1
 }
 
-/// Number of Keccak-f\[1600\] states processed in parallel by the active RustCrypto backend.
-pub fn lanes() -> usize {
-    struct Width<'a>(&'a Cell<usize>);
-    impl BackendClosure for Width<'_> {
-        fn call_once<B: Backend>(self) {
-            self.0.set(ParState1600::<B>::default().len());
+/// Dispatches parallel Keccak-f\[1600\] operations to the runtime-selected RustCrypto backend
+/// (`AVX-512`, `AVX2`, `AArch64 SHA3`, or scalar), monomorphized per backend.
+enum ParOp<'a> {
+    Width(&'a mut usize),
+    Hash {
+        data: &'a [u8],
+        len: usize,
+        out: &'a mut [u8],
+    },
+    Shake {
+        data: &'a [u8],
+        len: usize,
+        out: &'a mut [u8],
+        out_len: usize,
+    },
+}
+
+impl BackendClosure for ParOp<'_> {
+    fn call_once<B: Backend>(self) {
+        match self {
+            Self::Width(w) => *w = ParState1600::<B>::default().len(),
+            Self::Hash { data, len, out } => hash_many_with::<B>(data, len, out),
+            Self::Shake {
+                data,
+                len,
+                out,
+                out_len,
+            } => shake256_many_with::<B>(data, len, out, out_len),
         }
     }
-    let width = Cell::new(1);
-    Keccak::new().with_backend(Width(&width));
-    width.get()
+}
+
+/// Number of Keccak-f\[1600\] states processed in parallel by the active RustCrypto backend.
+pub fn lanes() -> usize {
+    let mut width = 1;
+    Keccak::new().with_backend(ParOp::Width(&mut width));
+    width
 }
 
 /// Zeroes `items`, best effort, using `zeroize`.
@@ -121,57 +146,48 @@ pub fn hash_many(data: &[u8], len: usize, out: &mut [u8]) {
     let count = data.len() / len;
     assert_eq!(data.len(), count * len);
     assert_eq!(out.len(), count * OUT_LEN);
+    Keccak::new().with_backend(ParOp::Hash { data, len, out });
+}
 
-    struct Runner<'a> {
-        data: &'a [u8],
-        len: usize,
-        out: &'a mut [u8],
-    }
+fn hash_many_with<B: Backend>(data: &[u8], len: usize, out: &mut [u8]) {
+    let par_f1600 = B::get_par_f1600();
+    let mut states = ParState1600::<B>::default();
+    let width = states.len();
+    let count = data.len() / len;
+    let full_blocks = len / RATE;
+    let tail_offset = full_blocks * RATE;
 
-    impl BackendClosure for Runner<'_> {
-        fn call_once<B: Backend>(self) {
-            let par_f1600 = B::get_par_f1600();
-            let mut states = ParState1600::<B>::default();
-            let width = states.len();
-            let full_blocks = self.len / RATE;
-            let tail_offset = full_blocks * RATE;
-
-            let mut in_chunks = self.data.chunks_exact(width * self.len);
-            let mut out_chunks = self.out.chunks_exact_mut(width * OUT_LEN);
-
-            for (in_group, out_group) in in_chunks.by_ref().zip(out_chunks.by_ref()) {
-                for state in states.iter_mut() {
-                    *state = [0u64; 25];
-                }
-                for block_idx in 0..full_blocks {
-                    let off = block_idx * RATE;
-                    for (lane, state) in states.iter_mut().enumerate() {
-                        let base = lane * self.len + off;
-                        xor_full_block(state, &in_group[base..base + RATE]);
-                    }
-                    par_f1600(&mut states);
-                }
-                for (lane, state) in states.iter_mut().enumerate() {
-                    let base = lane * self.len + tail_offset;
-                    xor_padded_tail(state, &in_group[base..lane * self.len + self.len], KECCAK_PAD);
-                }
-                par_f1600(&mut states);
-                for (lane, state) in states.iter().enumerate() {
-                    read_bytes(state, &mut out_group[lane * OUT_LEN..(lane + 1) * OUT_LEN]);
-                }
+    let mut i = 0;
+    while i + width <= count {
+        states.fill([0u64; 25]);
+        for block in 0..full_blocks {
+            let off = block * RATE;
+            for lane in 0..width {
+                let start = (i + lane) * len + off;
+                xor_full_block(&mut states[lane], &data[start..start + RATE]);
             }
-
-            for (inp, dst) in in_chunks
-                .remainder()
-                .chunks_exact(self.len)
-                .zip(out_chunks.into_remainder().as_chunks_mut::<OUT_LEN>().0)
-            {
-                *dst = hash(inp);
-            }
+            par_f1600(&mut states);
         }
+        for lane in 0..width {
+            let start = (i + lane) * len;
+            xor_padded_tail(
+                &mut states[lane],
+                &data[start + tail_offset..start + len],
+                KECCAK_PAD,
+            );
+        }
+        par_f1600(&mut states);
+        for lane in 0..width {
+            let dst = (i + lane) * OUT_LEN;
+            read_bytes(&states[lane], &mut out[dst..dst + OUT_LEN]);
+        }
+        i += width;
     }
 
-    Keccak::new().with_backend(Runner { data, len, out });
+    for k in i..count {
+        let digest = hash(&data[k * len..(k + 1) * len]);
+        out[k * OUT_LEN..(k + 1) * OUT_LEN].copy_from_slice(&digest);
+    }
 }
 
 /// Batched FIPS 202 SHAKE256 of `n = data.len() / len` equal-length one-block inputs
@@ -182,64 +198,48 @@ pub fn shake256_many(data: &[u8], len: usize, out: &mut [u8], out_len: usize) {
     let count = data.len() / len;
     assert_eq!(data.len(), count * len);
     assert_eq!(out.len(), count * out_len);
-
-    struct Runner<'a> {
-        data: &'a [u8],
-        len: usize,
-        out: &'a mut [u8],
-        out_len: usize,
-    }
-
-    impl BackendClosure for Runner<'_> {
-        fn call_once<B: Backend>(self) {
-            let par_f1600 = B::get_par_f1600();
-            let mut states = ParState1600::<B>::default();
-            let width = states.len();
-
-            let mut in_chunks = self.data.chunks_exact(width * self.len);
-            let mut out_chunks = self.out.chunks_exact_mut(width * self.out_len);
-
-            for (in_group, out_group) in in_chunks.by_ref().zip(out_chunks.by_ref()) {
-                for (lane, state) in states.iter_mut().enumerate() {
-                    *state = [0u64; 25];
-                    xor_padded_tail(
-                        state,
-                        &in_group[lane * self.len..(lane + 1) * self.len],
-                        SHAKE_PAD,
-                    );
-                }
-                let mut written = 0;
-                while written < self.out_len {
-                    par_f1600(&mut states);
-                    let take = (self.out_len - written).min(RATE);
-                    for (lane, state) in states.iter().enumerate() {
-                        let base = lane * self.out_len + written;
-                        read_bytes(state, &mut out_group[base..base + take]);
-                    }
-                    written += take;
-                }
-            }
-
-            for state in states.iter_mut() {
-                state.zeroize();
-            }
-
-            for (inp, dst) in in_chunks
-                .remainder()
-                .chunks_exact(self.len)
-                .zip(out_chunks.into_remainder().chunks_exact_mut(self.out_len))
-            {
-                shake256(&[inp], dst);
-            }
-        }
-    }
-
-    Keccak::new().with_backend(Runner {
+    Keccak::new().with_backend(ParOp::Shake {
         data,
         len,
         out,
         out_len,
     });
+}
+
+fn shake256_many_with<B: Backend>(data: &[u8], len: usize, out: &mut [u8], out_len: usize) {
+    let par_f1600 = B::get_par_f1600();
+    let mut states = ParState1600::<B>::default();
+    let width = states.len();
+    let count = data.len() / len;
+
+    let mut i = 0;
+    while i + width <= count {
+        states.fill([0u64; 25]);
+        for lane in 0..width {
+            let start = (i + lane) * len;
+            xor_padded_tail(&mut states[lane], &data[start..start + len], SHAKE_PAD);
+        }
+        let mut written = 0;
+        while written < out_len {
+            par_f1600(&mut states);
+            let take = (out_len - written).min(RATE);
+            for lane in 0..width {
+                let dst = (i + lane) * out_len + written;
+                read_bytes(&states[lane], &mut out[dst..dst + take]);
+            }
+            written += take;
+        }
+        i += width;
+    }
+
+    wipe(&mut states);
+
+    for k in i..count {
+        shake256(
+            &[&data[k * len..(k + 1) * len]],
+            &mut out[k * out_len..(k + 1) * out_len],
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
