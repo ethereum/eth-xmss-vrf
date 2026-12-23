@@ -76,9 +76,7 @@ for pair in "proved_xmss_asm.o:ref_asm.o" "proved_xmss_wrapper.o:ref_xmss_wrappe
     member=${pair%%:*}
     ref=${pair#*:}
     for obj in "$tmp/ext/$member" "$tmp/$ref"; do
-        if "$llvm_readobj" --sections "$obj" | awk '/Name: \.(z)?debug/{d=1} /SHF_ALLOC/{if(d) exit 1} /^  }/{d=0}'; then
-            :
-        else
+        if ! "$llvm_readobj" --sections "$obj" | awk '/Name: \.(z)?debug/{d=1} /SHF_ALLOC/{if(d) exit 1} /^  }/{d=0}'; then
             echo "$obj has an allocatable .debug section" >&2
             exit 1
         fi

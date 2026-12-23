@@ -132,12 +132,19 @@ impl LeanXmssExpandedSecretKey {
     ) -> Option<Self> {
         let (first, rest) = bytes.split_first_chunk()?;
         let (last, cached) = rest.split_first_chunk()?;
-        let leaves = LeafIndex::from_le_bytes(*first)..=LeafIndex::from_le_bytes(*last);
-        let b = leaves.end().count_ones();
-        if pruned_leaves(b) != Some(leaves) {
+        let first = LeafIndex::from_le_bytes(*first);
+        let last = LeafIndex::from_le_bytes(*last);
+        let count = u64::from(last) + 1;
+        if first != 0 || !count.is_power_of_two() {
             return None;
         }
+        let b = count.trailing_zeros();
         Self::new(key_seed, b, Some((public_key, cached))).filter(|sk| sk.public_key == *public_key)
+    }
+
+    /// Returns the 32-byte root secret seed.
+    pub fn seed(&self) -> SecretKey {
+        self.key_seed
     }
 
     pub fn public_key(&self) -> LeanXmssPublicKey {

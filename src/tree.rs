@@ -26,7 +26,7 @@ pub(crate) fn tree_fold(
     mut current: Digest,
     path: &[Digest],
 ) -> Digest {
-    let mut index = leaf_index as usize;
+    let mut index = leaf_index;
     for (step, &sibling) in path.iter().enumerate() {
         let children = if index & 1 == 0 {
             [current, sibling]
@@ -34,11 +34,10 @@ pub(crate) fn tree_fold(
             [sibling, current]
         };
         index >>= 1;
-        current = node(pp, step + 1, index as u32, &children);
+        current = node(pp, step + 1, index, &children);
     }
     current
 }
-const _: () = assert!(usize::BITS >= LeafIndex::BITS);
 
 /// Node index at `level` above `leaf`.
 pub(crate) fn above(leaf: LeafIndex, level: usize) -> u32 {
@@ -173,12 +172,13 @@ mod build {
             let lower = subtree(pp, seed, self.b, leaf);
             core::array::from_fn(|level| {
                 let sibling_index = above(leaf, level) ^ 1;
-                let (nodes, first) = match level.checked_sub(CACHED_LEVEL) {
-                    None => (
+                let (nodes, first) = if level < CACHED_LEVEL {
+                    (
                         &lower[level],
                         above(leaf, CACHED_LEVEL) << (CACHED_LEVEL - level),
-                    ),
-                    Some(k) => (&self.upper[k], 0),
+                    )
+                } else {
+                    (&self.upper[level - CACHED_LEVEL], 0)
                 };
                 node_or_surrogate(pp, seed, nodes, first, level, sibling_index)
             })

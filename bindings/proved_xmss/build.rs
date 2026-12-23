@@ -56,8 +56,15 @@ fn main() {
     println!("cargo:rerun-if-changed={}", asm_path.display());
     println!("cargo:rerun-if-changed={}", xmss_wrapper_path.display());
 
-    verify_sha256(&sha_path, asm_rel, &asm_path);
-    verify_sha256(&sha_path, xmss_wrapper_rel, &xmss_wrapper_path);
+    let sums = fs::read_to_string(&sha_path)
+        .unwrap_or_else(|err| panic!("cannot read {}: {err}", sha_path.display()));
+    assert_eq!(
+        sha256_hex(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "internal SHA-256 self-test failed"
+    );
+    verify_sha256(&sums, &sha_path, asm_rel, &asm_path);
+    verify_sha256(&sums, &sha_path, xmss_wrapper_rel, &xmss_wrapper_path);
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let obj_path = out_dir.join("proved_xmss_asm.o");
@@ -65,9 +72,10 @@ fn main() {
     let archive_path = out_dir.join("libproved_xmss.a");
 
     let clang = env::var("CLANG").unwrap_or_else(|_| "clang".to_owned());
-    let llvm_objcopy = find_llvm_tool("LLVM_OBJCOPY", "llvm-objcopy");
+    let llvm_bin_dir = rustc_llvm_bin_dir();
+    let llvm_objcopy = find_llvm_tool("LLVM_OBJCOPY", "llvm-objcopy", llvm_bin_dir.as_deref());
     require_symbol_visibility(&llvm_objcopy);
-    let llvm_ar = find_llvm_tool_or("LLVM_AR", "llvm-ar", "ar");
+    let llvm_ar = find_llvm_tool_or("LLVM_AR", "llvm-ar", "ar", llvm_bin_dir.as_deref());
 
     for (src, obj, desc) in [
         (&asm_path, &obj_path, "assemble proved signatures assembly"),
@@ -145,14 +153,17 @@ fn run(cmd: &mut Command, what: &str) {
     assert!(status.success(), "failed to {what} ({cmd:?}): {status}");
 }
 
-fn try_find_llvm_tool(env_name: &str, tool: &str) -> Option<String> {
+fn try_find_llvm_tool(env_name: &str, tool: &str, llvm_bin_dir: Option<&Path>) -> Option<String> {
     if let Ok(path) = env::var(env_name)
         && !path.is_empty()
     {
         return Some(path);
     }
-    if let Some(path) = rustc_llvm_bin(tool) {
-        return Some(path.to_string_lossy().into_owned());
+    if let Some(dir) = llvm_bin_dir {
+        let candidate = dir.join(tool);
+        if candidate.is_file() {
+            return Some(candidate.to_string_lossy().into_owned());
+        }
     }
     Command::new(tool)
         .arg("--version")
@@ -161,8 +172,8 @@ fn try_find_llvm_tool(env_name: &str, tool: &str) -> Option<String> {
         .then(|| tool.to_owned())
 }
 
-fn find_llvm_tool(env_name: &str, tool: &str) -> String {
-    try_find_llvm_tool(env_name, tool).unwrap_or_else(|| {
+fn find_llvm_tool(env_name: &str, tool: &str, llvm_bin_dir: Option<&Path>) -> String {
+    try_find_llvm_tool(env_name, tool, llvm_bin_dir).unwrap_or_else(|| {
         panic!(
             "{tool} not found: add the llvm-tools component to the Rust toolchain \
              (`rustup component add llvm-tools`), put {tool} on PATH, or set {env_name}"
@@ -185,11 +196,16 @@ fn require_symbol_visibility(objcopy: &str) {
     );
 }
 
-fn find_llvm_tool_or(env_name: &str, tool: &str, fallback: &str) -> String {
-    try_find_llvm_tool(env_name, tool).unwrap_or_else(|| fallback.to_owned())
+fn find_llvm_tool_or(
+    env_name: &str,
+    tool: &str,
+    fallback: &str,
+    llvm_bin_dir: Option<&Path>,
+) -> String {
+    try_find_llvm_tool(env_name, tool, llvm_bin_dir).unwrap_or_else(|| fallback.to_owned())
 }
 
-fn rustc_llvm_bin(tool: &str) -> Option<PathBuf> {
+fn rustc_llvm_bin_dir() -> Option<PathBuf> {
     let rustc = env::var("RUSTC").unwrap_or_else(|_| "rustc".to_owned());
     let sysroot_out = Command::new(&rustc)
         .args(["--print", "sysroot"])
@@ -211,23 +227,15 @@ fn rustc_llvm_bin(tool: &str) -> Option<PathBuf> {
         .lines()
         .find_map(|line| line.strip_prefix("host: "))?
         .trim();
-    let candidate = PathBuf::from(sysroot)
-        .join("lib/rustlib")
-        .join(host)
-        .join("bin")
-        .join(tool);
-    candidate.is_file().then_some(candidate)
+    Some(
+        PathBuf::from(sysroot)
+            .join("lib/rustlib")
+            .join(host)
+            .join("bin"),
+    )
 }
 
-fn verify_sha256(sha_path: &Path, asm_rel: &str, asm_path: &Path) {
-    assert_eq!(
-        sha256_hex(b"abc"),
-        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-        "internal SHA-256 self-test failed"
-    );
-
-    let sums = fs::read_to_string(sha_path)
-        .unwrap_or_else(|err| panic!("cannot read {}: {err}", sha_path.display()));
+fn verify_sha256(sums: &str, sha_path: &Path, asm_rel: &str, asm_path: &Path) {
     let expected = sums
         .lines()
         .find_map(|line| {

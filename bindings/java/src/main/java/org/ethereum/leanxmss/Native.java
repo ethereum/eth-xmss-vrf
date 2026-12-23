@@ -235,10 +235,7 @@ final class Native {
             if (code == INVALID_SIGNATURE) {
                 return false;
             }
-            if (code == CHECKED_ERROR) {
-                throw new LeanXmssException(lastError(code));
-            }
-            throw new IllegalStateException(lastError(code));
+            throw statusException(code);
         } catch (Throwable err) {
             throw rethrow(err);
         }
@@ -259,7 +256,7 @@ final class Native {
         if (result.address() == 0) {
             throw new LeanXmssException("native operation returned a null handle");
         }
-        return MemorySegment.ofAddress(result.address());
+        return result;
     }
 
     private static byte[] takeBuffer(MemorySegment buffer) {
@@ -303,14 +300,16 @@ final class Native {
     }
 
     private static void check(int code) {
-        if (code == OK) {
-            return;
+        if (code != OK) {
+            throw statusException(code);
         }
+    }
+
+    private static RuntimeException statusException(int code) {
         String message = lastError(code);
-        if (code == CHECKED_ERROR) {
-            throw new LeanXmssException(message);
-        }
-        throw new IllegalStateException(message);
+        return code == CHECKED_ERROR
+            ? new LeanXmssException(message)
+            : new IllegalStateException(message);
     }
 
     private static String lastError(int code) {

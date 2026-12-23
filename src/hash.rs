@@ -35,11 +35,6 @@ const SHAKE_PAD: u8 = 0x1F;
 /// Closing padding bit of both Keccak-256 and SHAKE256.
 const PAD_LAST: u8 = 0x80;
 
-/// Number of Keccak-f\[1600\] permutations required to absorb `len` bytes.
-pub const fn permutations(len: usize) -> usize {
-    len / RATE + 1
-}
-
 /// Dispatches parallel Keccak-f\[1600\] operations to the runtime-selected RustCrypto backend
 /// (`AVX-512`, `AVX2`, `AArch64 SHA3`, or scalar), monomorphized per backend.
 enum ParOp<'a> {
@@ -184,6 +179,8 @@ fn hash_many_with<B: Backend>(data: &[u8], len: usize, out: &mut [u8]) {
         i += width;
     }
 
+    wipe(&mut states);
+
     for k in i..count {
         let digest = hash(&data[k * len..(k + 1) * len]);
         out[k * OUT_LEN..(k + 1) * OUT_LEN].copy_from_slice(&digest);
@@ -307,11 +304,6 @@ pub const fn frame<const F: usize>(context: &[u8]) -> [u8; F] {
     out
 }
 
-/// Permutations Keccak-256 spends on `Th` of a `payload`-byte `x`.
-pub const fn blocks(payload: usize) -> usize {
-    permutations(PREFIX_LEN + payload)
-}
-
 /// Tweakable hash `Th(P, A, x) = Truncate_n(Keccak256(P | A | x))`.
 pub fn th(pp: &PublicParam, a: &Adrs, x: &[u8]) -> Digest {
     truncate(hash_parts(&[pp, a, x]))
@@ -322,14 +314,14 @@ pub fn th_digests<const K: usize>(pp: &PublicParam, a: &Adrs, values: &[Digest; 
     th(pp, a, values.as_flattened())
 }
 
-/// Batched [`th`] over many equal-sized inputs (`K` blocks of `L` bytes each), wiping all
-/// intermediate input/output buffers before returning.
+/// Batched [`th_digests`] over many equal-sized inputs (`K` digests each), wiping all intermediate
+/// input/output buffers before returning.
 #[cfg(feature = "std")]
-pub(crate) fn th_many<const L: usize, const K: usize>(
+pub(crate) fn th_many<const K: usize>(
     pp: &PublicParam,
-    inputs: impl ExactSizeIterator<Item = (Adrs, [[u8; L]; K])>,
+    inputs: impl ExactSizeIterator<Item = (Adrs, [Digest; K])>,
 ) -> Vec<Digest> {
-    let input_len = PREFIX_LEN + K * L;
+    let input_len = PREFIX_LEN + K * N;
     let mut data = Vec::with_capacity(inputs.len() * input_len);
     for (a, values) in inputs {
         data.extend_from_slice(pp);
@@ -341,7 +333,7 @@ pub(crate) fn th_many<const L: usize, const K: usize>(
     hash_many(&data, input_len, wide.as_flattened_mut());
     let out = wide.iter().map(|&digest| truncate(digest)).collect();
     wipe(&mut data);
-    wipe(wide.as_flattened_mut());
+    wipe(&mut wide);
     out
 }
 

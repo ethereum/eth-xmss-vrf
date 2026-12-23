@@ -21,12 +21,14 @@ mod tree;
 mod verify;
 mod wots;
 
-use hash::{N, PUBLIC_PARAM_LEN, blocks, permutations};
+use hash::{N, PREFIX_LEN, PUBLIC_PARAM_LEN, RATE};
 use wots::DIGEST_INPUT_LEN;
 
 #[cfg(feature = "std")]
 pub use sign::{LeanXmssExpandedSecretKey, key_gen, sign};
 pub use verify::{LeanXmssPublicKey, LeanXmssSignature, verify};
+
+pub(crate) use internals::{CHAIN_LEN, RANDOMIZER_LEN, TARGET_SUM, V, W};
 
 /// Byte length of a [`SecretKey`].
 pub const SECRET_KEY_LEN: usize = 32;
@@ -36,8 +38,6 @@ pub type SecretKey = [u8; SECRET_KEY_LEN];
 /// Domain prefix for root key derivation (`key_values`).
 pub(crate) const SEED_TAG: &[u8] = b"leanXMSS";
 
-/// Byte length of a signature randomizer.
-pub(crate) const RANDOMIZER_LEN: usize = internals::RANDOMIZER_LEN;
 /// 20-byte randomizer of a signature's message digest.
 pub type Randomizer = [u8; RANDOMIZER_LEN];
 
@@ -52,12 +52,6 @@ pub(crate) const LEAF_INDEX_SIZE: usize = size_of::<LeafIndex>();
 
 /// Height of the Merkle tree (`2^32` leaves).
 pub const LOG_LIFETIME: usize = 32;
-
-// WOTS+C parameters (defined in `internals`).
-pub(crate) const W: usize = internals::W;
-pub(crate) const CHAIN_LEN: usize = internals::CHAIN_LEN;
-pub(crate) const V: usize = internals::V;
-pub(crate) const TARGET_SUM: usize = internals::TARGET_SUM;
 
 /// Chain steps walked during verification.
 pub(crate) const CHAIN_HASHES: usize = V * (CHAIN_LEN - 1) - TARGET_SUM;
@@ -88,13 +82,18 @@ pub mod internals {
     pub const TARGET_SUM: usize = 160;
 }
 
+/// Number of Keccak-f\[1600\] permutations required to absorb `len` bytes.
+const fn permutations(len: usize) -> usize {
+    len / RATE + 1
+}
+
 /// Keccak-256 calls in one verification (digest + chains + WOTS leaf + Merkle path).
 pub(crate) const VERIFY_CALLS: usize = 1 + CHAIN_HASHES + 1 + LOG_LIFETIME;
 /// Keccak-f\[1600\] permutations in one verification.
 pub(crate) const VERIFY_PERMUTATIONS: usize = permutations(DIGEST_INPUT_LEN)
-    + CHAIN_HASHES * blocks(N)
-    + blocks(V * N)
-    + LOG_LIFETIME * blocks(2 * N);
+    + CHAIN_HASHES * permutations(PREFIX_LEN + N)
+    + permutations(PREFIX_LEN + V * N)
+    + LOG_LIFETIME * permutations(PREFIX_LEN + 2 * N);
 
 const _: () = assert!(V == 80 && TARGET_SUM < V * (CHAIN_LEN - 1));
 const _: () = assert!(PUB_KEY_SIZE == 40 && SIG_SIZE == 2264);

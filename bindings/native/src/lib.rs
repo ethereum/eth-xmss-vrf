@@ -98,20 +98,24 @@ unsafe fn array<const N: usize>(
         .expect("the length is N"))
 }
 
-unsafe fn handle<'a, T>(handle: *const T, name: &str) -> Result<&'a T, String> {
-    unsafe { handle.as_ref() }.ok_or_else(|| format!("{name} handle must not be null"))
+unsafe fn secret_key<'a>(handle: *const SecretKeyHandle) -> Result<&'a SecretKey, String> {
+    unsafe { handle.as_ref() }
+        .map(|h| &h.0)
+        .ok_or_else(|| "secret-key handle must not be null".to_owned())
 }
 
 /// The slot a constructor returns its handle in: checked first, since building a key can be slow.
-unsafe fn handle_slot<T>(out: *mut *mut T, name: &str) -> Result<NonNull<*mut T>, String> {
-    NonNull::new(out).ok_or_else(|| format!("{name} output pointer must not be null"))
+unsafe fn key_slot(
+    out: *mut *mut SecretKeyHandle,
+) -> Result<NonNull<*mut SecretKeyHandle>, String> {
+    NonNull::new(out).ok_or_else(|| "secret-key output pointer must not be null".to_owned())
 }
 
-unsafe fn put_handle<T>(out: NonNull<*mut T>, value: T) {
-    unsafe { out.as_ptr().write(Box::into_raw(Box::new(value))) };
+unsafe fn put_key(out: NonNull<*mut SecretKeyHandle>, key: SecretKey) {
+    unsafe { out.as_ptr().write(Box::into_raw(Box::new(SecretKeyHandle(key)))) };
 }
 
-/// Writes through the raw pointer, as [`put_handle`] does: the caller's memory may be uninitialized,
+/// Writes through the raw pointer, as [`put_key`] does: the caller's memory may be uninitialized,
 /// so no reference to it is made.
 unsafe fn put_buffer(out: *mut LxmssBuffer, mut value: Vec<u8>) -> Result<(), String> {
     let Some(out) = NonNull::new(out) else {
@@ -122,12 +126,6 @@ unsafe fn put_buffer(out: *mut LxmssBuffer, mut value: Vec<u8>) -> Result<(), St
     let data = Box::into_raw(value.into_boxed_slice()).cast::<u8>();
     unsafe { out.as_ptr().write(LxmssBuffer { data, len }) };
     Ok(())
-}
-
-unsafe fn destroy<T>(handle: *mut T) {
-    if !handle.is_null() {
-        drop(unsafe { Box::from_raw(handle) });
-    }
 }
 
 /// The ABI revision marker, declared in the header: bump its name with every record or signature
@@ -160,8 +158,8 @@ pub unsafe extern "C" fn lxmss_buffer_free(data: *mut u8, len: usize) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lxmss_secret_key_generate(out: *mut *mut SecretKeyHandle) -> c_int {
     ffi(|| {
-        let out = unsafe { handle_slot(out, "secret-key") }?;
-        unsafe { put_handle(out, SecretKeyHandle(SecretKey::generate())) };
+        let out = unsafe { key_slot(out) }?;
+        unsafe { put_key(out, SecretKey::generate()) };
         Ok(())
     })
 }
@@ -173,10 +171,10 @@ pub unsafe extern "C" fn lxmss_secret_key_from_bytes(
     out: *mut *mut SecretKeyHandle,
 ) -> c_int {
     ffi(|| {
-        let out = unsafe { handle_slot(out, "secret-key") }?;
+        let out = unsafe { key_slot(out) }?;
         let key = SecretKey::from_bytes(unsafe { bytes(data, len, "secret key") }?)
             .map_err(|e| e.to_string())?;
-        unsafe { put_handle(out, SecretKeyHandle(key)) };
+        unsafe { put_key(out, key) };
         Ok(())
     })
 }
@@ -189,10 +187,10 @@ pub unsafe extern "C" fn lxmss_secret_key_from_seed_pruned(
     out: *mut *mut SecretKeyHandle,
 ) -> c_int {
     ffi(|| {
-        let out = unsafe { handle_slot(out, "secret-key") }?;
+        let out = unsafe { key_slot(out) }?;
         let seed = ZeroizingSeed(unsafe { array(seed, seed_len, "seed") }?);
         let key = SecretKey::from_seed_pruned(seed.0, b).map_err(|e| e.to_string())?;
-        unsafe { put_handle(out, SecretKeyHandle(key)) };
+        unsafe { put_key(out, key) };
         Ok(())
     })
 }
@@ -203,8 +201,8 @@ pub unsafe extern "C" fn lxmss_secret_key_to_bytes(
     out: *mut LxmssBuffer,
 ) -> c_int {
     ffi(|| {
-        let seed = unsafe { handle(key, "secret-key") }?.0.to_bytes();
-        unsafe { put_buffer(out, seed.to_vec()) }
+        let seed = ZeroizingSeed(unsafe { secret_key(key) }?.to_bytes());
+        unsafe { put_buffer(out, seed.0.to_vec()) }
     })
 }
 
@@ -219,7 +217,7 @@ pub unsafe extern "C" fn lxmss_secret_key_from_cache_bytes(
     out: *mut *mut SecretKeyHandle,
 ) -> c_int {
     ffi(|| {
-        let out = unsafe { handle_slot(out, "secret-key") }?;
+        let out = unsafe { key_slot(out) }?;
         let seed = ZeroizingSeed(unsafe { array(seed, seed_len, "seed") }?);
         let public_key =
             PublicKey::from_bytes(unsafe { bytes(public_key, public_key_len, "public key") }?)
@@ -227,7 +225,7 @@ pub unsafe extern "C" fn lxmss_secret_key_from_cache_bytes(
         let cache = unsafe { bytes(cache, cache_len, "cache") }?;
         let key =
             SecretKey::from_cache_bytes(seed.0, &public_key, cache).map_err(|e| e.to_string())?;
-        unsafe { put_handle(out, SecretKeyHandle(key)) };
+        unsafe { put_key(out, key) };
         Ok(())
     })
 }
@@ -238,7 +236,7 @@ pub unsafe extern "C" fn lxmss_secret_key_cache_to_bytes(
     out: *mut LxmssBuffer,
 ) -> c_int {
     ffi(|| {
-        let cache = unsafe { handle(key, "secret-key") }?.0.cache_to_bytes();
+        let cache = unsafe { secret_key(key) }?.cache_to_bytes();
         unsafe { put_buffer(out, cache) }
     })
 }
@@ -249,10 +247,7 @@ pub unsafe extern "C" fn lxmss_secret_key_public_key(
     out: *mut LxmssBuffer,
 ) -> c_int {
     ffi(|| {
-        let public_key = unsafe { handle(key, "secret-key") }?
-            .0
-            .public_key()
-            .to_bytes();
+        let public_key = unsafe { secret_key(key) }?.public_key().to_bytes();
         unsafe { put_buffer(out, public_key.to_vec()) }
     })
 }
@@ -264,7 +259,7 @@ pub unsafe extern "C" fn lxmss_secret_key_leaf_indices(
     last: *mut u32,
 ) -> c_int {
     ffi(|| {
-        let range = unsafe { handle(key, "secret-key") }?.0.leaf_indices();
+        let range = unsafe { secret_key(key) }?.leaf_indices();
         // Raw writes, not references: the two pointers may be uninitialized or the same.
         let (Some(first), Some(last)) = (NonNull::new(first), NonNull::new(last)) else {
             return Err("leaf-index output pointers must not be null".to_owned());
@@ -287,10 +282,9 @@ pub unsafe extern "C" fn lxmss_secret_key_sign(
     out: *mut LxmssBuffer,
 ) -> c_int {
     ffi(|| {
-        let key = unsafe { handle(key, "secret-key") }?;
+        let key = unsafe { secret_key(key) }?;
         let message = unsafe { array(message, message_len, "message") }?;
         let signature = key
-            .0
             .sign(&message, leaf_index)
             .map_err(|e| e.to_string())?;
         unsafe { put_buffer(out, signature.to_bytes().to_vec()) }
@@ -299,7 +293,9 @@ pub unsafe extern "C" fn lxmss_secret_key_sign(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lxmss_secret_key_destroy(key: *mut SecretKeyHandle) {
-    unsafe { destroy(key) }
+    if !key.is_null() {
+        drop(unsafe { Box::from_raw(key) });
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -325,44 +321,42 @@ pub unsafe extern "C" fn lxmss_verify(
         use proved_xmss::RawVerifyResult::{
             InvalidSignature, MsgLen, MsgNull, PkLen, PkNull, SigLen, SigNull, Valid,
         };
-        let null = |name: &str| {
-            Err((
-                LXMSS_ERROR,
-                format!("{name} must not be null when its length is non-zero"),
-            ))
-        };
-        let length = |encoding, expected, actual| {
-            Err((
-                LXMSS_ERROR,
-                Error::InvalidLength {
-                    encoding,
-                    expected,
-                    actual,
-                }
-                .to_string(),
-            ))
-        };
         match result {
             Valid => Ok(()),
             InvalidSignature => {
-                // The lengths were verified (SIGNATURE_LEN == 2264 >= 4) and signature is non-null.
-                let sig = unsafe { bytes(signature, signature_len, "signature") }
-                    .map_err(|e| (LXMSS_ERROR, e))?;
-                let leaf_index = u32::from_be_bytes(sig[..4].try_into().expect("sig len >= 4"));
+                // SAFETY: `verify_raw` already verified `signature` is non-null with length 2264 >= 4.
+                let prefix = unsafe { std::slice::from_raw_parts(signature, 4) };
+                let leaf_index = u32::from_be_bytes(prefix.try_into().expect("4 bytes"));
                 Err((
                     LXMSS_INVALID_SIGNATURE,
                     Error::VerificationFailed { leaf_index }.to_string(),
                 ))
             }
-            PkNull => null("public key"),
-            PkLen => length(Encoding::PublicKey, PUBLIC_KEY_LEN, public_key_len),
-            MsgNull => null("message"),
+            PkNull => Err((LXMSS_ERROR, "public key must not be null when its length is non-zero".to_owned())),
+            MsgNull => Err((LXMSS_ERROR, "message must not be null when its length is non-zero".to_owned())),
+            SigNull => Err((LXMSS_ERROR, "signature must not be null when its length is non-zero".to_owned())),
+            PkLen => Err((
+                LXMSS_ERROR,
+                Error::InvalidLength {
+                    encoding: Encoding::PublicKey,
+                    expected: PUBLIC_KEY_LEN,
+                    actual: public_key_len,
+                }
+                .to_string(),
+            )),
             MsgLen => Err((
                 LXMSS_ERROR,
                 format!("message must be exactly {MESSAGE_LEN} bytes, got {message_len}"),
             )),
-            SigNull => null("signature"),
-            SigLen => length(Encoding::Signature, SIGNATURE_LEN, signature_len),
+            SigLen => Err((
+                LXMSS_ERROR,
+                Error::InvalidLength {
+                    encoding: Encoding::Signature,
+                    expected: SIGNATURE_LEN,
+                    actual: signature_len,
+                }
+                .to_string(),
+            )),
         }
     })
 }

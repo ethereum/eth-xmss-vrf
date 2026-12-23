@@ -48,6 +48,7 @@ fn spawn_secret_key<'a>(
     work: impl FnOnce() -> Result<CoreSecretKey> + Send + 'static,
 ) -> Result<Object<'a>> {
     let (deferred, promise) = env.create_deferred::<SecretKey, _>()?;
+    // Hand `deferred` to the worker only after spawn succeeds, so a spawn failure can still reject it.
     let (sender, receiver) = mpsc::channel::<JsDeferred<SecretKey, _>>();
     let spawned = thread::Builder::new().spawn(move || {
         let Ok(deferred) = receiver.recv() else {
@@ -143,9 +144,8 @@ impl SecretKey {
     /// Derives a full key from its 32-byte seed.
     #[napi(ts_return_type = "Promise<SecretKey>")]
     pub fn from_seed<'a>(env: &'a Env, seed: Uint8Array) -> Result<Object<'a>> {
-        let seed = match array(&seed, "seed") {
-            Ok(seed) => ZeroizingSeed(seed),
-            Err(err) => return reject_promise(env, err),
+        let Ok(seed) = array(&seed, "seed").map(ZeroizingSeed) else {
+            return reject_promise(env, array::<32>(&seed, "seed").unwrap_err());
         };
         spawn_secret_key(env, move || Ok(CoreSecretKey::from_seed(seed.0)))
     }
@@ -153,13 +153,13 @@ impl SecretKey {
     /// Derives a pruned key with leaf indices `[0, 2^b - 1]`. Fails if `b > 32`.
     #[napi(ts_return_type = "Promise<SecretKey>")]
     pub fn from_seed_pruned<'a>(env: &'a Env, seed: Uint8Array, b: f64) -> Result<Object<'a>> {
-        let b = match uint32(b, "b") {
-            Ok(b) if b <= lean_xmss::LOG_LIFETIME as u32 => b,
-            Ok(b) => return reject_promise(env, api_error(XmssError::InvalidPruning { b })),
-            Err(err) => return reject_promise(env, err),
-        };
-        let seed = match array(&seed, "seed") {
-            Ok(seed) => ZeroizingSeed(seed),
+        let parsed = (|| -> Result<(ZeroizingSeed, u32)> {
+            let b = uint32(b, "b")?;
+            let seed = ZeroizingSeed(array(&seed, "seed")?);
+            Ok((seed, b))
+        })();
+        let (seed, b) = match parsed {
+            Ok(v) => v,
             Err(err) => return reject_promise(env, err),
         };
         spawn_secret_key(env, move || {
@@ -181,12 +181,13 @@ impl SecretKey {
         public_key: Uint8Array,
         cache: Uint8Array,
     ) -> Result<Object<'a>> {
-        let public_key = match PublicKey::from_bytes(&public_key) {
-            Ok(pk) => pk,
-            Err(err) => return reject_promise(env, api_error(err)),
-        };
-        let seed = match array(&seed, "seed") {
-            Ok(seed) => ZeroizingSeed(seed),
+        let parsed = (|| -> Result<(ZeroizingSeed, PublicKey)> {
+            let public_key = PublicKey::from_bytes(&public_key).map_err(api_error)?;
+            let seed = ZeroizingSeed(array(&seed, "seed")?);
+            Ok((seed, public_key))
+        })();
+        let (seed, public_key) = match parsed {
+            Ok(v) => v,
             Err(err) => return reject_promise(env, err),
         };
         let cache = cache.to_vec();
@@ -198,7 +199,8 @@ impl SecretKey {
     /// SECRET KEY MATERIAL: the 32-byte seed.
     #[napi]
     pub fn to_bytes(&self) -> Buffer {
-        self.inner.to_bytes().to_vec().into()
+        let seed = ZeroizingSeed(self.inner.to_bytes());
+        seed.0.to_vec().into()
     }
 
     /// The key's cache, without any secret: its range, then the lowest level of its tree it stores.

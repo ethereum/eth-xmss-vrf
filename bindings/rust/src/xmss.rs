@@ -23,17 +23,12 @@
 use std::fmt;
 use std::ops::RangeInclusive;
 
-use lean_xmss_core::{
-    LeafIndex as UpstreamLeafIndex, LeanXmssExpandedSecretKey, LeanXmssPublicKey,
-    LeanXmssSignature, LOG_LIFETIME as UPSTREAM_LOG_LIFETIME,
-    SECRET_KEY_LEN as UPSTREAM_SECRET_KEY_LEN, SIG_SIZE, SecretKey as UpstreamSecretKey, key_gen,
-    sign as xmss_sign,
-};
+use lean_xmss_core::{LeanXmssExpandedSecretKey, LeanXmssPublicKey, key_gen, sign as xmss_sign};
 
 use crate::{Encoding, Error, Message, PUBLIC_KEY_LEN};
 
 /// Byte length of a seed, the whole secret material of a key.
-pub const SEED_LEN: usize = UPSTREAM_SECRET_KEY_LEN;
+pub const SEED_LEN: usize = lean_xmss_core::SECRET_KEY_LEN;
 
 /// Byte length of an encoded signature.
 ///
@@ -44,28 +39,25 @@ pub const SEED_LEN: usize = UPSTREAM_SECRET_KEY_LEN;
 ///     path           640 = 32 * 20
 ///     total         2264
 /// ```
-pub const SIGNATURE_LEN: usize = SIG_SIZE;
+pub const SIGNATURE_LEN: usize = lean_xmss_core::SIG_SIZE;
 
 /// Position of the one-time key a signature uses: a leaf of the tree.
-pub type LeafIndex = u32;
+pub type LeafIndex = lean_xmss_core::LeafIndex;
 
 /// The seed a key is derived from.
-pub type Seed = [u8; SEED_LEN];
+pub type Seed = lean_xmss_core::SecretKey;
 
 /// Height of the tree: a key signs at `2^LOG_LIFETIME` leaf indices, every `LeafIndex` from 0 to
 /// `LeafIndex::MAX`.
-pub const LOG_LIFETIME: usize = UPSTREAM_LOG_LIFETIME;
+pub const LOG_LIFETIME: usize = lean_xmss_core::LOG_LIFETIME;
 
-// The types above are `lean_xmss`'s.
 const _: () = assert!(LOG_LIFETIME == LeafIndex::BITS as usize);
-const _: fn(UpstreamLeafIndex) -> LeafIndex = |index| index;
-const _: fn(UpstreamSecretKey) -> Seed = |seed| seed;
 
 /// A leanXMSS public key: a public parameter and a Merkle root.
 ///
 /// Keys order by their encoded bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct PublicKey(pub(crate) LeanXmssPublicKey);
+pub struct PublicKey([u8; PUBLIC_KEY_LEN]);
 
 impl PublicKey {
     /// Decodes a public key.
@@ -76,18 +68,18 @@ impl PublicKey {
     ///
     /// Fails when the input is not 40 bytes long.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        let array: &[u8; PUBLIC_KEY_LEN] = bytes.try_into().map_err(|_| Error::InvalidLength {
+        let array = bytes.try_into().map_err(|_| Error::InvalidLength {
             encoding: Encoding::PublicKey,
             expected: PUBLIC_KEY_LEN,
             actual: bytes.len(),
         })?;
-        Ok(Self(LeanXmssPublicKey::from_bytes(array)))
+        Ok(Self(array))
     }
 
     /// Encodes the key as its public parameter followed by its root.
     #[must_use]
     pub fn to_bytes(&self) -> [u8; PUBLIC_KEY_LEN] {
-        self.0.to_bytes()
+        self.0
     }
 
     /// Checks a signature of a message under this key, at the signature's leaf index.
@@ -101,9 +93,7 @@ impl PublicKey {
     ///
     /// Fails, naming the leaf index, when the signature does not verify.
     pub fn verify(&self, message: &Message, signature: &Signature) -> Result<(), Error> {
-        let pk_bytes = self.0.to_bytes();
-        let sig_bytes = signature.0.to_bytes();
-        if proved_xmss::verify_bytes(&pk_bytes, message, &sig_bytes) {
+        if proved_xmss::verify_bytes(&self.0, message, &signature.0) {
             Ok(())
         } else {
             Err(Error::VerificationFailed {
@@ -115,13 +105,13 @@ impl PublicKey {
 
 impl From<[u8; PUBLIC_KEY_LEN]> for PublicKey {
     fn from(bytes: [u8; PUBLIC_KEY_LEN]) -> Self {
-        Self(LeanXmssPublicKey::from_bytes(&bytes))
+        Self(bytes)
     }
 }
 
 impl From<PublicKey> for [u8; PUBLIC_KEY_LEN] {
     fn from(key: PublicKey) -> Self {
-        key.to_bytes()
+        key.0
     }
 }
 
@@ -140,12 +130,7 @@ impl TryFrom<&[u8]> for PublicKey {
 /// - The key holds no record of used leaf indices: the caller must keep one.
 ///
 /// Dropping it wipes its seed, best effort.
-pub struct SecretKey {
-    /// The seed, all of the key.
-    seed: Seed,
-    /// The tree derived from the seed, which makes signing fast.
-    expanded: LeanXmssExpandedSecretKey,
-}
+pub struct SecretKey(LeanXmssExpandedSecretKey);
 
 impl SecretKey {
     /// Generates a key from the operating system's randomness.
@@ -166,9 +151,10 @@ impl SecretKey {
     ///
     /// The seed is the whole secret: never derive a second key from it.
     #[must_use]
-    pub fn from_seed(seed: Seed) -> Self {
+    pub fn from_seed(mut seed: Seed) -> Self {
         let (expanded, _) = key_gen(&seed);
-        Self { seed, expanded }
+        lean_xmss_core::internals::wipe(&mut seed);
+        Self(expanded)
     }
 
     /// A key with the leaf indices `0..2^b` only, for testnets (the specification's `keygen S b`).
@@ -178,11 +164,9 @@ impl SecretKey {
     ///
     /// Fails when `b` is above 32.
     pub fn from_seed_pruned(mut seed: Seed, b: u32) -> Result<Self, Error> {
-        let Some(expanded) = LeanXmssExpandedSecretKey::pruned(&seed, b) else {
-            lean_xmss_core::internals::wipe(&mut seed);
-            return Err(Error::InvalidPruning { b });
-        };
-        Ok(Self { seed, expanded })
+        let expanded = LeanXmssExpandedSecretKey::pruned(&seed, b);
+        lean_xmss_core::internals::wipe(&mut seed);
+        expanded.map(Self).ok_or(Error::InvalidPruning { b })
     }
 
     /// Decodes a key from its 32-byte seed, as slowly as [`Self::generate`].
@@ -207,7 +191,7 @@ impl SecretKey {
     /// The bytes are secret key material.
     #[must_use]
     pub fn to_bytes(&self) -> Seed {
-        self.seed
+        self.0.seed()
     }
 
     /// Encodes the key's cache: its range, then the lowest level of its tree it stores, 80 MiB
@@ -217,7 +201,7 @@ impl SecretKey {
     /// the tree again.
     #[must_use]
     pub fn cache_to_bytes(&self) -> Vec<u8> {
-        self.expanded.cache_to_bytes()
+        self.0.cache_to_bytes()
     }
 
     /// Loads a key, pruned or not, from its seed, its public key and the bytes of
@@ -235,25 +219,22 @@ impl SecretKey {
         public_key: &PublicKey,
         cache: &[u8],
     ) -> Result<Self, Error> {
-        let Some(expanded) =
-            LeanXmssExpandedSecretKey::from_cache_bytes(&seed, &public_key.0, cache)
-        else {
-            lean_xmss_core::internals::wipe(&mut seed);
-            return Err(Error::InvalidCache);
-        };
-        Ok(Self { seed, expanded })
+        let pk = LeanXmssPublicKey::from_bytes(&public_key.0);
+        let expanded = LeanXmssExpandedSecretKey::from_cache_bytes(&seed, &pk, cache);
+        lean_xmss_core::internals::wipe(&mut seed);
+        expanded.map(Self).ok_or(Error::InvalidCache)
     }
 
     /// Returns the key's public key.
     #[must_use]
     pub fn public_key(&self) -> PublicKey {
-        PublicKey(self.expanded.public_key())
+        PublicKey(self.0.public_key().to_bytes())
     }
 
     /// The leaf indices the key signs at: `0..=2^b - 1`.
     #[must_use]
     pub fn leaf_indices(&self) -> RangeInclusive<LeafIndex> {
-        self.expanded.leaf_indices()
+        self.0.leaf_indices()
     }
 
     /// Signs a message at a leaf index.
@@ -272,7 +253,7 @@ impl SecretKey {
         if !self.leaf_indices().contains(&leaf_index) {
             return Err(Error::InvalidLeafIndex { leaf_index });
         }
-        Ok(Signature(xmss_sign(&self.expanded, message, leaf_index)))
+        Ok(Signature(xmss_sign(&self.0, message, leaf_index).to_bytes()))
     }
 }
 
@@ -290,12 +271,6 @@ impl TryFrom<&[u8]> for SecretKey {
     }
 }
 
-impl Drop for SecretKey {
-    fn drop(&mut self) {
-        lean_xmss_core::internals::wipe(&mut self.seed);
-    }
-}
-
 impl fmt::Debug for SecretKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SecretKey")
@@ -306,7 +281,7 @@ impl fmt::Debug for SecretKey {
 
 /// A leanXMSS signature: its leaf index, a one-time signature and the leaf's path.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Signature(pub(crate) LeanXmssSignature);
+pub struct Signature([u8; SIGNATURE_LEN]);
 
 impl Signature {
     /// Decodes a signature from its bytes ([`Self::to_bytes`]), which start with its leaf index.
@@ -317,36 +292,36 @@ impl Signature {
     ///
     /// Fails when the input is not 2264 bytes long.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        let array: &[u8; SIGNATURE_LEN] = bytes.try_into().map_err(|_| Error::InvalidLength {
+        let array = bytes.try_into().map_err(|_| Error::InvalidLength {
             encoding: Encoding::Signature,
             expected: SIGNATURE_LEN,
             actual: bytes.len(),
         })?;
-        Ok(Self(LeanXmssSignature::from_bytes(array)))
+        Ok(Self(array))
     }
 
     /// Encodes the signature: its leaf index ([`Self::leaf_index`]) and the rest.
     #[must_use]
     pub fn to_bytes(&self) -> [u8; SIGNATURE_LEN] {
-        self.0.to_bytes()
+        self.0
     }
 
     /// Returns the leaf index the signature was made at.
     #[must_use]
     pub fn leaf_index(&self) -> LeafIndex {
-        self.0.leaf_index()
+        LeafIndex::from_be_bytes([self.0[0], self.0[1], self.0[2], self.0[3]])
     }
 }
 
 impl From<[u8; SIGNATURE_LEN]> for Signature {
     fn from(bytes: [u8; SIGNATURE_LEN]) -> Self {
-        Self(LeanXmssSignature::from_bytes(&bytes))
+        Self(bytes)
     }
 }
 
 impl From<Signature> for [u8; SIGNATURE_LEN] {
     fn from(signature: Signature) -> Self {
-        signature.to_bytes()
+        signature.0
     }
 }
 

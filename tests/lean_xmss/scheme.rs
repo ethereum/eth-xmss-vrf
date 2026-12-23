@@ -1,3 +1,4 @@
+use crate::unhex;
 use lean_xmss::internals::*;
 use lean_xmss::*;
 use rand::{Rng, SeedableRng, rngs::StdRng};
@@ -8,13 +9,6 @@ fn test_message() -> Message {
 
 fn pruned(seed: &SecretKey, b: u32) -> LeanXmssExpandedSecretKey {
     LeanXmssExpandedSecretKey::pruned(seed, b).unwrap()
-}
-
-fn unhex(hex: &str) -> Vec<u8> {
-    (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-        .collect()
 }
 
 /// `pruned` matches the specification's test vectors: public keys for `b = 0, 1, 2`, and a signature at leaf 3 for
@@ -189,9 +183,9 @@ fn hash_layout() {
     let pp: PublicParam = std::array::from_fn(|i| i as u8 + 1);
     let th = |input: &[u8]| -> Digest { hash(input)[..N].try_into().unwrap() };
     // `P | layer 0 | tree 0 | type | keypair | word2 | word3`, big endian.
-    let prefix = |typ: u8, keypair: u32, word2: u32, word3: u32| {
+    let prefix = |pp: &[u8], typ: u8, keypair: u32, word2: u32, word3: u32| {
         [
-            &pp[..],
+            pp,
             &[0; 9],
             &[typ],
             &keypair.to_be_bytes(),
@@ -206,20 +200,20 @@ fn hash_layout() {
     );
 
     let (e, value) = (0x89ab_cdef, [9u8; N]);
-    let input = [prefix(0, e, 17, 2), value.to_vec()].concat();
+    let input = [prefix(&pp, 0, e, 17, 2), value.to_vec()].concat();
     assert_eq!(input.len(), 62);
     assert_eq!(chain_step(&pp, e, 17, 2, &value), th(&input));
     let steps = chain(&pp, e, 17, 1, 2, value);
-    let one = th(&[prefix(0, e, 17, 1), value.to_vec()].concat());
-    assert_eq!(steps, th(&[prefix(0, e, 17, 2), one.to_vec()].concat()));
+    let one = th(&[prefix(&pp, 0, e, 17, 1), value.to_vec()].concat());
+    assert_eq!(steps, th(&[prefix(&pp, 0, e, 17, 2), one.to_vec()].concat()));
 
     let (left, right) = ([3u8; N], [4u8; N]);
-    let input = [prefix(2, 0, 5, 0x0123_4567), left.to_vec(), right.to_vec()].concat();
+    let input = [prefix(&pp, 2, 0, 5, 0x0123_4567), left.to_vec(), right.to_vec()].concat();
     assert_eq!(input.len(), 82);
     assert_eq!(node(&pp, 5, 0x0123_4567, &[left, right]), th(&input));
 
     let ends: [Digest; V] = std::array::from_fn(|i| [i as u8; N]);
-    let input = [prefix(1, e, 0, 0), ends.as_flattened().to_vec()].concat();
+    let input = [prefix(&pp, 1, e, 0, 0), ends.as_flattened().to_vec()].concat();
     assert_eq!(input.len(), 1642);
     assert_eq!(wots_pk(&pp, e, &ends), th(&input));
 
@@ -242,17 +236,6 @@ fn hash_layout() {
     let (pk, leaf_index) = (sk.public_key().to_bytes(), 2u32);
     let bytes = sign(&sk, &test_message(), leaf_index).to_bytes();
     let (pp, root) = (&pk[..N], &pk[N..]);
-    let prefix = |typ: u8, keypair: u32, word2: u32, word3: u32| {
-        [
-            pp,
-            &[0; 9],
-            &[typ],
-            &keypair.to_be_bytes(),
-            &word2.to_be_bytes(),
-            &word3.to_be_bytes(),
-        ]
-        .concat()
-    };
     assert_eq!(bytes[..4], leaf_index.to_be_bytes());
     let shake = |parts: &[&[u8]], len: usize| {
         let mut out = vec![0; len];
@@ -261,7 +244,7 @@ fn hash_layout() {
     };
     // `P | SK.prf`: SHAKE256 of `"leanXMSS" | 0^4 | BE32(first) | BE32(last)`, the `KEYS` address, then the seed.
     let block = [&b"leanXMSS"[..], &[0; 4], &0u32.to_be_bytes(), &3u32.to_be_bytes()].concat();
-    let keys = shake(&[&block, &prefix(9, 0, 0, 0)[N..], &seed], N + 32);
+    let keys = shake(&[&block, &prefix(pp, 9, 0, 0, 0)[N..], &seed], N + 32);
     assert_eq!(keys[..N], *pp);
     // `R = R_0 + i`, big endian, `R_0` the first `n` bytes of Keccak-256(SK.prf | P | FRAME | M | BE32(e)), `i < 2^32`.
     let r_0 = [
@@ -276,10 +259,12 @@ fn hash_layout() {
     assert_eq!(r_0.len(), 116);
     let r_0 = hash(&r_0);
     let r = &bytes[4..4 + N];
-    let int = |bytes: &[u8]| bytes.iter().fold(0u128, |v, &b| v << 8 | u128::from(b));
     assert_eq!(r[..4], r_0[..4]);
-    assert!(int(&r[4..]).wrapping_sub(int(&r_0[4..N])) < 1 << 32);
-    let starts = shake(&[&prefix(5, leaf_index, 0, 0), &seed], V * N);
+    let r_lo = u128::from_be_bytes(r[4..].try_into().unwrap());
+    let r_0_lo = u128::from_be_bytes(r_0[4..N].try_into().unwrap());
+    assert!(r_lo.wrapping_sub(r_0_lo) < 1 << 32);
+
+    let starts = shake(&[&prefix(pp, 5, leaf_index, 0, 0), &seed], V * N);
     let input = [
         r,
         pp,
@@ -297,31 +282,33 @@ fn hash_layout() {
         .map(u32::from)
         .collect();
     assert_eq!(x.iter().sum::<u32>(), 160);
-    let values = bytes[4 + N..].chunks(N);
-    // A chain opened at digit 0 reveals its start.
-    for (i, value) in values.clone().take(V).enumerate().filter(|&(i, _)| x[i] == 0) {
-        assert_eq!(value, &starts[i * N..][..N]);
+
+    let (chains, path) = bytes[4 + N..].split_at(V * N);
+    let mut ends = Vec::with_capacity(V * N);
+    for (i, value) in chains.as_chunks::<N>().0.iter().enumerate() {
+        // A chain opened at digit 0 reveals its start.
+        if x[i] == 0 {
+            assert_eq!(value, &starts[i * N..][..N]);
+        }
+        let mut current = value.to_vec();
+        for j in x[i]..3 {
+            current = th(&[prefix(pp, 0, leaf_index, i as u32, j), current].concat()).to_vec();
+        }
+        ends.extend_from_slice(&current);
     }
-    let ends: Vec<u8> = (0..V as u32)
-        .zip(values.clone())
-        .flat_map(|(i, value)| {
-            (x[i as usize]..3).fold(value.to_vec(), |v, j| {
-                th(&[prefix(0, leaf_index, i, j), v].concat()).to_vec()
-            })
-        })
-        .collect();
-    let leaf = th(&[prefix(1, leaf_index, 0, 0), ends].concat());
-    let path = values.skip(V);
-    let top = (1..=32u32).zip(path).fold(leaf, |current, (z, sibling)| {
-        let i = u64::from(leaf_index) >> (z - 1);
-        let pair = if i & 1 == 0 {
+
+    let mut current = th(&[prefix(pp, 1, leaf_index, 0, 0), ends].concat());
+    for (step, sibling) in path.as_chunks::<N>().0.iter().enumerate() {
+        let z = step as u32 + 1;
+        let idx = u64::from(leaf_index) >> step;
+        let pair = if idx & 1 == 0 {
             [&current[..], sibling].concat()
         } else {
             [sibling, &current[..]].concat()
         };
-        th(&[prefix(2, 0, z, (i >> 1) as u32), pair].concat())
-    });
-    assert_eq!(top, root);
+        current = th(&[prefix(pp, 2, 0, z, (idx >> 1) as u32), pair].concat());
+    }
+    assert_eq!(current, root);
 }
 
 /// Detect changes to the encoding predicate through its grinding cost.

@@ -120,9 +120,7 @@ proc generate*(_: type SecretKey): Result[SecretKey, string] =
   wrapKey(h)
 
 proc fromSeed*(_: type SecretKey, seed: Seed): Result[SecretKey, string] =
-  var h: ptr LxmssSecretKey
-  ?checkStatus(lxmssSecretKeyFromBytes(unsafeAddr seed[0], csize_t(seed.len), addr h))
-  wrapKey(h)
+  SecretKey.fromBytes(seed)
 
 proc fromBytes*(_: type SecretKey, data: openArray[byte]): Result[SecretKey, string] =
   var h: ptr LxmssSecretKey

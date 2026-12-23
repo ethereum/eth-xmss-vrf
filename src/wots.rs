@@ -186,7 +186,7 @@ mod signing {
     use crate::{MAX_RANDOMIZER_TRIALS, SECRET_KEY_LEN};
 
     /// Candidate randomizers hashed per SIMD batch while grinding.
-    const GRIND_BATCH: usize = 64;
+    pub(super) const GRIND_BATCH: usize = 64;
 
     /// Finds the smallest `c < MAX_RANDOMIZER_TRIALS` such that `base + c` produces a valid codeword.
     pub(super) fn least_trial(
@@ -228,7 +228,7 @@ mod signing {
         wots_secrets(pp, seed, e, &mut chain_starts);
         let opened =
             core::array::from_fn(|i| chain(pp, e, i, 0, usize::from(x[i]), chain_starts[i]));
-        wipe(chain_starts.as_flattened_mut());
+        wipe(&mut chain_starts);
         opened
     }
 
@@ -263,7 +263,7 @@ mod signing {
                 (chain_adrs(leaf, chain_idx, step), [val])
             });
             let next = th_many(pp, inputs);
-            wipe(values.as_flattened_mut());
+            wipe(&mut values);
             values = next;
         }
 
@@ -274,7 +274,7 @@ mod signing {
             .enumerate()
             .map(|(k, &ends)| (wots_pk_adrs(first + k as u32), ends));
         let leaves = th_many(pp, pk_inputs);
-        wipe(values.as_flattened_mut());
+        wipe(&mut values);
         leaves
     }
 
@@ -296,14 +296,11 @@ mod signing {
         wipe(&mut inputs);
         out
     }
-
-    #[cfg(test)]
-    pub(super) const TEST_GRIND_BATCH: usize = GRIND_BATCH;
 }
 
 #[cfg(all(test, feature = "std"))]
 pub(crate) mod tests {
-    use super::signing::{TEST_GRIND_BATCH, least_trial};
+    use super::signing::{GRIND_BATCH, least_trial};
     use super::*;
     use crate::hash::{SkPrf, first_randomizer, key_values};
 
@@ -321,11 +318,14 @@ pub(crate) mod tests {
         message: &Message,
         sum: usize,
     ) -> (Randomizer, [u8; V]) {
-        let trials = (0..).map(|c| randomizer_plus(&[0; RANDOMIZER_LEN], c));
-        let mut trials = trials.map(|r| (r, digits(&message_digest(&r, pp, root, e, message))));
-        trials
-            .find(|(_, x)| x.iter().map(|&d| usize::from(d)).sum::<usize>() == sum)
-            .unwrap()
+        for c in 0u64.. {
+            let r = randomizer_plus(&[0; RANDOMIZER_LEN], c);
+            let x = digits(&message_digest(&r, pp, root, e, message));
+            if x.iter().map(|&d| usize::from(d)).sum::<usize>() == sum {
+                return (r, x);
+            }
+        }
+        unreachable!()
     }
 
     fn least_trial_key() -> (SkPrf, PublicParam, Digest, LeafIndex) {
@@ -360,7 +360,7 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(trial(least), Some(x));
         assert!((0..least).all(|c| trial(c).is_none()));
-        let batch_end = (least / TEST_GRIND_BATCH as u64 + 1) * TEST_GRIND_BATCH as u64;
+        let batch_end = (least / GRIND_BATCH as u64 + 1) * GRIND_BATCH as u64;
         assert!(
             (least + 1..batch_end).any(|c| trial(c).is_some()),
             "two codewords in one batch"
@@ -386,15 +386,14 @@ pub(crate) mod tests {
     #[test]
     fn randomizer_plus_carries() {
         let mut base = [0xff; RANDOMIZER_LEN];
-        assert_eq!(
-            randomizer_plus(&base, 2),
-            core::array::from_fn(|k| u8::from(k == RANDOMIZER_LEN - 1))
-        );
+        let mut expected = [0; RANDOMIZER_LEN];
+        expected[RANDOMIZER_LEN - 1] = 1;
+        assert_eq!(randomizer_plus(&base, 2), expected);
+
         base[..4].copy_from_slice(&[0, 0, 0, 7]);
-        assert_eq!(
-            randomizer_plus(&base, 1),
-            core::array::from_fn(|k| if k == 3 { 8 } else { 0 })
-        );
+        let mut expected = [0; RANDOMIZER_LEN];
+        expected[3] = 8;
+        assert_eq!(randomizer_plus(&base, 1), expected);
     }
 
     #[test]
@@ -404,8 +403,9 @@ pub(crate) mod tests {
         for (first, n) in [(3, 1), (0x1_0005, 18), (u32::MAX - 4, 5)] {
             let leaves = wots_public_leaves(&pp, &seed, first, n);
             assert_eq!(leaves.len(), n);
-            for (e, leaf) in (0..n).map(|k| first + k as u32).zip(&leaves) {
-                assert_eq!(*leaf, one_key_leaf(&pp, &seed, e), "key {e}");
+            for (k, &leaf) in leaves.iter().enumerate() {
+                let e = first + k as u32;
+                assert_eq!(leaf, one_key_leaf(&pp, &seed, e), "key {e}");
             }
         }
     }

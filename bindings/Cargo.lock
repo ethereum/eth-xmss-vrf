@@ -428,6 +428,7 @@ name = "py-lean-xmss"
 version = "0.1.0"
 dependencies = [
  "lean-xmss",
+ "lean_xmss",
  "pyo3",
 ]
 

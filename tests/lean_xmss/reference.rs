@@ -1,6 +1,7 @@
 //! Known-answer tests from the reference implementation (<https://github.com/ethereum/lean-xmss>),
 //! stored in `tests/lean_xmss/reference.hex`.
 
+use crate::unhex;
 use lean_xmss::internals::{N, RANDOMIZER_LEN, V, key_values, wots_sign};
 use lean_xmss::{
     LeafIndex, LeanXmssExpandedSecretKey, LeanXmssPublicKey, LeanXmssSignature, Message,
@@ -13,29 +14,21 @@ struct Case {
     fields: [Vec<u8>; 3],
 }
 
-fn unhex(hex: &str) -> Vec<u8> {
-    (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-        .collect()
-}
-
 fn cases() -> Vec<Case> {
     let mut cases: Vec<Case> = Vec::new();
     for line in include_str!("reference.hex")
         .lines()
         .filter(|l| !l.starts_with('#'))
     {
-        let p: Vec<&str> = line.split(' ').collect();
-        let fields = match p[2].strip_prefix('@') {
-            None => [unhex(p[2]), unhex(p[3]), unhex(p[4])],
+        let tokens: Vec<&str> = line.split(' ').collect();
+        let fields = match tokens[2].strip_prefix('@') {
+            None => [unhex(tokens[2]), unhex(tokens[3]), unhex(tokens[4])],
             Some(base) => {
                 let mut fields = cases.iter().find(|c| c.name == base).unwrap().fields.clone();
-                for (field, patch) in fields
-                    .iter_mut()
-                    .zip(&p[3..])
-                    .filter(|(_, patch)| **patch != "-")
-                {
+                for (field, patch) in fields.iter_mut().zip(&tokens[3..]) {
+                    if *patch == "-" {
+                        continue;
+                    }
                     for run in patch.split(',') {
                         let (offset, hex) = run.split_once(':').unwrap();
                         let offset = usize::from_str_radix(offset, 16).unwrap();
@@ -46,8 +39,8 @@ fn cases() -> Vec<Case> {
             }
         };
         cases.push(Case {
-            name: p[0].into(),
-            accept: p[1] == "accept",
+            name: tokens[0].into(),
+            accept: tokens[1] == "accept",
             fields,
         });
     }

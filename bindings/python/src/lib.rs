@@ -51,15 +51,15 @@ fn fixed<const N: usize>(bytes: &[u8], name: &str) -> PyResult<[u8; N]> {
     })
 }
 
-fn message(bytes: &[u8]) -> PyResult<Message> {
+fn parse_message(bytes: &[u8]) -> PyResult<Message> {
     fixed(bytes, "message")
 }
 
-fn public_key(bytes: &[u8]) -> PyResult<PublicKey> {
+fn parse_public_key(bytes: &[u8]) -> PyResult<PublicKey> {
     PublicKey::from_bytes(bytes).map_err(api_error)
 }
 
-fn signature(bytes: &[u8]) -> PyResult<Signature> {
+fn parse_signature(bytes: &[u8]) -> PyResult<Signature> {
     Signature::from_bytes(bytes).map_err(api_error)
 }
 
@@ -119,7 +119,7 @@ impl PySecretKey {
         public_key: &[u8],
         cache: &[u8],
     ) -> PyResult<Self> {
-        let public_key = self::public_key(public_key)?;
+        let public_key = parse_public_key(public_key)?;
         let seed = fixed(seed, "seed")?;
         Ok(Self {
             inner: native(py, move || {
@@ -131,7 +131,10 @@ impl PySecretKey {
 
     /// Returns the 32-byte secret seed.
     fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
-        PyBytes::new(py, &self.inner.to_bytes())
+        let mut seed = self.inner.to_bytes();
+        let bytes = PyBytes::new(py, &seed);
+        lean_xmss_core::internals::wipe(&mut seed);
+        bytes
     }
 
     /// Returns the key's tree cache (no secret material) for `from_cache_bytes`.
@@ -158,7 +161,7 @@ impl PySecretKey {
         message: &[u8],
         leaf_index: LeafIndex,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        let msg = self::message(message)?;
+        let msg = parse_message(message)?;
         let sig = native(py, || self.inner.sign(&msg, leaf_index))?.map_err(api_error)?;
         Ok(PyBytes::new(py, &sig.to_bytes()))
     }
@@ -183,9 +186,9 @@ fn verify(
     message: &[u8],
     signature: &[u8],
 ) -> PyResult<bool> {
-    let public_key = self::public_key(public_key)?;
-    let message = self::message(message)?;
-    let signature = self::signature(signature)?;
+    let public_key = parse_public_key(public_key)?;
+    let message = parse_message(message)?;
+    let signature = parse_signature(signature)?;
     match native(py, move || public_key.verify(&message, &signature))? {
         Ok(()) => Ok(true),
         Err(Error::VerificationFailed { .. }) => Ok(false),
