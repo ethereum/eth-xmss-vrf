@@ -14,14 +14,14 @@ func unhex(s: string): seq[byte] =
 suite "lean_xmss":
   test "signs, verifies, and reloads from cache":
     let
-      seed = filled[XmssSeedLen](7'u8)
-      message = filled[XmssMessageLen](0x42'u8)
-      other = filled[XmssMessageLen](0x43'u8)
+      seed = filled[SeedLen](7'u8)
+      message = filled[MessageLen](0x42'u8)
+      other = filled[MessageLen](0x43'u8)
 
     check:
-      XmssSecretKey.fromSeedPruned(seed, 33'u32).isErr()
-      XmssSecretKey.fromBytes(seed[0 .. ^2]).isErr()
-    let key = XmssSecretKey.fromSeedPruned(seed, 3'u32).expect("key")
+      SecretKey.fromSeedPruned(seed, 33'u32).isErr()
+      SecretKey.fromBytes(seed[0 .. ^2]).isErr()
+    let key = SecretKey.fromSeedPruned(seed, 3'u32).expect("key")
     check:
       key.leafIndices().expect("range") == (0'u32, 7'u32)
       key.toBytes().expect("seed") == seed
@@ -31,17 +31,17 @@ suite "lean_xmss":
       pk = key.publicKey().expect("pk")
       sig = key.sign(message, 5'u32).expect("sig")
     check:
-      xmssVerify(pk, message, sig)
-      not xmssVerify(pk, other, sig)
+      verify(pk, message, sig)
+      not verify(pk, other, sig)
 
     let
       cache = key.cacheToBytes().expect("cache")
-      loaded = XmssSecretKey.fromCacheBytes(seed, pk, cache).expect("loaded")
+      loaded = SecretKey.fromCacheBytes(seed, pk, cache).expect("loaded")
     check:
       loaded.publicKey().expect("pk") == pk
       loaded.sign(message, 5'u32).expect("sig") == sig
-      XmssSecretKey.fromCacheBytes(seed, pk, cache.toOpenArray(1, cache.high)).isErr()
-      leanXmssProtocolVersion() >= 1'u32
+      SecretKey.fromCacheBytes(seed, pk, cache.toOpenArray(1, cache.high)).isErr()
+      protocolVersion() >= 1'u32
 
     loaded.close()
     check loaded.publicKey().isErr()
@@ -53,14 +53,14 @@ suite "lean_xmss":
       pkBytes = unhex(parts[0])
       sigBytes = unhex(parts[1])
     var
-      pk: XmssPublicKey
-      msg: XmssMessage
-      sig: XmssSignature
+      pk: PublicKey
+      msg: Message
+      sig: Signature
     copyMem(addr pk[0], unsafeAddr pkBytes[0], pk.len)
     copyMem(addr sig[0], unsafeAddr sigBytes[0], sig.len)
     for i in 0 ..< msg.len:
       msg[i] = byte((7 * i + 3) mod 256)
-    check xmssVerify(pk, msg, sig)
+    check verify(pk, msg, sig)
 
     let lines = readFile(fixtures / "known_answer_rejects.hex").strip().splitLines()
     check lines.len == 11
@@ -69,10 +69,10 @@ suite "lean_xmss":
         fields = line.splitWhitespace()
         raw = unhex(fields[1 .. ^1].join(""))
       var
-        rpk: XmssPublicKey
-        rmsg: XmssMessage
-        rsig: XmssSignature
+        rpk: PublicKey
+        rmsg: Message
+        rsig: Signature
       copyMem(addr rpk[0], unsafeAddr raw[0], rpk.len)
       copyMem(addr rmsg[0], unsafeAddr raw[40], rmsg.len)
       copyMem(addr rsig[0], unsafeAddr raw[80], rsig.len)
-      check not xmssVerify(rpk, rmsg, rsig)
+      check not verify(rpk, rmsg, rsig)

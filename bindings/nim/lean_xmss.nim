@@ -4,11 +4,11 @@
 ##   different messages at the same leaf index.
 ## - Public keys and messages are 40 bytes; signatures are 2264-byte arrays whose first four bytes
 ##   are the leaf index, big-endian.
-## - Fallible calls return `Result[T, string]` and never raise; `xmssVerify` returns `bool`. A
-##   panic caught by the native library or an invalid native status raises a `Defect`.
-## - `XmssSecretKey` owns a native handle. The garbage collector frees the handle once nothing
-##   refers to it; `close` frees it immediately, after which every call on that value returns an
-##   error. **Do not `close` a value while another thread uses it.**
+## - Fallible calls return `Result[T, string]` and never raise; `verify` returns `bool`. A panic
+##   caught by the native library or an invalid native status raises a `Defect`.
+## - `SecretKey` owns a native handle. The garbage collector frees the handle once nothing refers
+##   to it; `close` frees it immediately, after which every call on that value returns an error.
+##   **Do not `close` a value while another thread uses it.**
 
 {.push raises: [], gcsafe.}
 
@@ -19,36 +19,35 @@ import
 export results
 
 const
-  XmssMessageLen* = 40
-  XmssPublicKeyLen* = 40
-  XmssSeedLen* = 32
-  XmssSecretKeyLen* = 32
-  XmssSignatureLen* = 2264
+  MessageLen* = 40
+  PublicKeyLen* = 40
+  SeedLen* = 32
+  SignatureLen* = 2264
 
 type
-  XmssMessage* = array[XmssMessageLen, byte]
-  XmssSeed* = array[XmssSeedLen, byte]
-  XmssPublicKey* = array[XmssPublicKeyLen, byte]
-  XmssSignature* = array[XmssSignatureLen, byte]
+  Message* = array[MessageLen, byte]
+  Seed* = array[SeedLen, byte]
+  PublicKey* = array[PublicKeyLen, byte]
+  Signature* = array[SignatureLen, byte]
 
-  XmssSecretKeyObj = object
+  SecretKeyObj = object
     handle: ptr LxmssSecretKey
 
-  XmssSecretKey* = ref XmssSecretKeyObj
+  SecretKey* = ref SecretKeyObj
 
 const
   statusOk = 0'i32
   statusError = 1'i32
-  statusPanic = 2'i32
+  statusInvalidSignature = 3'i32
 
-proc `=copy`(dest: var XmssSecretKeyObj, source: XmssSecretKeyObj) {.error.}
+proc `=copy`(dest: var SecretKeyObj, source: SecretKeyObj) {.error.}
 
-proc `=destroy`(x: var XmssSecretKeyObj) =
+proc `=destroy`(x: var SecretKeyObj) =
   if not x.handle.isNil:
     lxmssSecretKeyDestroy(x.handle)
     x.handle = nil
 
-proc close*(key: XmssSecretKey) =
+proc close*(key: SecretKey) =
   if not key.isNil and not key.handle.isNil:
     lxmssSecretKeyDestroy(key.handle)
     key.handle = nil
@@ -83,11 +82,11 @@ proc takeArray[N: static int](buf: LxmssBuffer, kind: string): Result[array[N, b
 proc lastErrorString(status: int32): string =
   var buf: LxmssBuffer
   if lxmssLastError(addr buf) == statusOk:
-    let rawRes = takeBytes(buf)
-    if rawRes.isOk and rawRes.get.len > 0:
-      let raw = rawRes.get
-      result = newString(raw.len)
-      copyMem(addr result[0], unsafeAddr raw[0], raw.len)
+    defer: freeBuffer(buf)
+    if not buf.data.isNil and buf.len > 0 and buf.len <= csize_t(high(int)):
+      let n = int(buf.len)
+      result = newString(n)
+      copyMem(addr result[0], buf.data, n)
       return
   result = "native lean-xmss operation failed with status " & $status
 
@@ -102,37 +101,42 @@ proc checkStatus(status: int32): Result[void, string] =
 proc ptrOrNil(s: openArray[byte]): ptr byte =
   if s.len == 0: nil else: unsafeAddr s[0]
 
-proc wrapKey(h: ptr LxmssSecretKey): Result[XmssSecretKey, string] =
+proc requireHandle(key: SecretKey): Result[ptr LxmssSecretKey, string] =
+  if key.isNil or key.handle.isNil:
+    return err("secret key is closed")
+  ok(key.handle)
+
+proc wrapKey(h: ptr LxmssSecretKey): Result[SecretKey, string] =
   if h.isNil:
     return err("native operation returned a null secret-key handle")
-  ok(XmssSecretKey(handle: h))
+  ok(SecretKey(handle: h))
 
-proc leanXmssProtocolVersion*(): uint32 =
+proc protocolVersion*(): uint32 =
   lxmssProtocolVersion()
 
-proc generate*(_: type XmssSecretKey): Result[XmssSecretKey, string] =
+proc generate*(_: type SecretKey): Result[SecretKey, string] =
   var h: ptr LxmssSecretKey
   ?checkStatus(lxmssSecretKeyGenerate(addr h))
   wrapKey(h)
 
-proc fromSeed*(_: type XmssSecretKey, seed: XmssSeed): Result[XmssSecretKey, string] =
+proc fromSeed*(_: type SecretKey, seed: Seed): Result[SecretKey, string] =
   var h: ptr LxmssSecretKey
   ?checkStatus(lxmssSecretKeyFromBytes(unsafeAddr seed[0], csize_t(seed.len), addr h))
   wrapKey(h)
 
-proc fromBytes*(_: type XmssSecretKey, data: openArray[byte]): Result[XmssSecretKey, string] =
+proc fromBytes*(_: type SecretKey, data: openArray[byte]): Result[SecretKey, string] =
   var h: ptr LxmssSecretKey
   ?checkStatus(lxmssSecretKeyFromBytes(ptrOrNil(data), csize_t(data.len), addr h))
   wrapKey(h)
 
-proc fromSeedPruned*(_: type XmssSecretKey, seed: XmssSeed, b: uint32): Result[XmssSecretKey, string] =
+proc fromSeedPruned*(_: type SecretKey, seed: Seed, b: uint32): Result[SecretKey, string] =
   var h: ptr LxmssSecretKey
   ?checkStatus(lxmssSecretKeyFromSeedPruned(unsafeAddr seed[0], csize_t(seed.len), b, addr h))
   wrapKey(h)
 
 proc fromCacheBytes*(
-    _: type XmssSecretKey, seed: XmssSeed, publicKey: XmssPublicKey, cache: openArray[byte]
-): Result[XmssSecretKey, string] =
+    _: type SecretKey, seed: Seed, publicKey: PublicKey, cache: openArray[byte]
+): Result[SecretKey, string] =
   var h: ptr LxmssSecretKey
   ?checkStatus(lxmssSecretKeyFromCacheBytes(
     unsafeAddr seed[0], csize_t(seed.len),
@@ -141,51 +145,44 @@ proc fromCacheBytes*(
     addr h))
   wrapKey(h)
 
-proc toBytes*(key: XmssSecretKey): Result[XmssSeed, string] =
-  if key.isNil or key.handle.isNil:
-    return err("secret key is closed")
+proc toBytes*(key: SecretKey): Result[Seed, string] =
+  let handle = ?requireHandle(key)
   var buf: LxmssBuffer
-  ?checkStatus(lxmssSecretKeyToBytes(key.handle, addr buf))
-  takeArray[XmssSeedLen](buf, "secret key")
+  ?checkStatus(lxmssSecretKeyToBytes(handle, addr buf))
+  takeArray[SeedLen](buf, "secret key")
 
-proc cacheToBytes*(key: XmssSecretKey): Result[seq[byte], string] =
-  if key.isNil or key.handle.isNil:
-    return err("secret key is closed")
+proc cacheToBytes*(key: SecretKey): Result[seq[byte], string] =
+  let handle = ?requireHandle(key)
   var buf: LxmssBuffer
-  ?checkStatus(lxmssSecretKeyCacheToBytes(key.handle, addr buf))
+  ?checkStatus(lxmssSecretKeyCacheToBytes(handle, addr buf))
   takeBytes(buf)
 
-proc publicKey*(key: XmssSecretKey): Result[XmssPublicKey, string] =
-  if key.isNil or key.handle.isNil:
-    return err("secret key is closed")
+proc publicKey*(key: SecretKey): Result[PublicKey, string] =
+  let handle = ?requireHandle(key)
   var buf: LxmssBuffer
-  ?checkStatus(lxmssSecretKeyPublicKey(key.handle, addr buf))
-  takeArray[XmssPublicKeyLen](buf, "public key")
+  ?checkStatus(lxmssSecretKeyPublicKey(handle, addr buf))
+  takeArray[PublicKeyLen](buf, "public key")
 
-proc leafIndices*(key: XmssSecretKey): Result[(uint32, uint32), string] =
-  if key.isNil or key.handle.isNil:
-    return err("secret key is closed")
+proc leafIndices*(key: SecretKey): Result[(uint32, uint32), string] =
+  let handle = ?requireHandle(key)
   var first, last: uint32
-  ?checkStatus(lxmssSecretKeyLeafIndices(key.handle, addr first, addr last))
+  ?checkStatus(lxmssSecretKeyLeafIndices(handle, addr first, addr last))
   ok((first, last))
 
-proc sign*(key: XmssSecretKey, message: XmssMessage, leafIndex: uint32): Result[XmssSignature, string] =
-  if key.isNil or key.handle.isNil:
-    return err("secret key is closed")
+proc sign*(key: SecretKey, message: Message, leafIndex: uint32): Result[Signature, string] =
+  let handle = ?requireHandle(key)
   var buf: LxmssBuffer
   ?checkStatus(lxmssSecretKeySign(
-    key.handle, unsafeAddr message[0], csize_t(message.len), leafIndex, addr buf))
-  takeArray[XmssSignatureLen](buf, "signature")
+    handle, unsafeAddr message[0], csize_t(message.len), leafIndex, addr buf))
+  takeArray[SignatureLen](buf, "signature")
 
-proc xmssVerify*(publicKey: XmssPublicKey, message: XmssMessage, signature: XmssSignature): bool =
+proc verify*(publicKey: PublicKey, message: Message, signature: Signature): bool =
   let status = lxmssVerify(
     unsafeAddr publicKey[0], csize_t(publicKey.len),
     unsafeAddr message[0], csize_t(message.len),
     unsafeAddr signature[0], csize_t(signature.len))
   if status == statusOk:
     return true
-  if status == statusError:
+  if status == statusInvalidSignature:
     return false
-  if status == statusPanic:
-    raise newException(Defect, lastErrorString(status))
-  raise newException(Defect, "invalid native lean-xmss status: " & $status)
+  raise newException(Defect, lastErrorString(status))

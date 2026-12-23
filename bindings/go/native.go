@@ -14,6 +14,7 @@ package leanxmss
 import "C"
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"runtime"
@@ -22,9 +23,26 @@ import (
 )
 
 const (
-	statusOK          = C.int32_t(0)
-	maxBufferLen      = uint64(1<<31 - 1)
-	nativeErrorFormat = "leanxmss: native operation failed with status %d"
+	// PublicKeyLen is the byte length of an encoded leanXMSS public key.
+	PublicKeyLen = 40
+	// MessageLen is the byte length of a message signed by leanXMSS.
+	MessageLen = 40
+	// SeedLen is the byte length of a leanXMSS secret seed.
+	SeedLen = 32
+	// SignatureLen is the byte length of an encoded leanXMSS signature.
+	SignatureLen = 2264
+
+	statusOK               = C.int32_t(0)
+	statusInvalidSignature = C.int32_t(3)
+	maxBufferLen           = uint64(1<<31 - 1)
+	nativeErrorFormat      = "leanxmss: native operation failed with status %d"
+)
+
+var (
+	// ErrClosed is returned when a method is called on a nil or closed SecretKey.
+	ErrClosed = errors.New("leanxmss: secret key is closed")
+	// ErrInvalidSignature is returned by Verify when a signature does not verify.
+	ErrInvalidSignature = errors.New("leanxmss: invalid signature")
 )
 
 func init() {
@@ -32,48 +50,41 @@ func init() {
 	C.lxmss_abi_1()
 }
 
-// Signature is an encoded leanXMSS signature. Its first four bytes are the leaf index it was
-// made at, big-endian.
-type Signature [2264]byte
+// PublicKey is an encoded 40-byte leanXMSS public key (public parameter || Merkle root).
+type PublicKey [PublicKeyLen]byte
+
+// Message is a 40-byte message signed by leanXMSS.
+type Message [MessageLen]byte
+
+// Seed is a 32-byte leanXMSS secret seed.
+type Seed [SeedLen]byte
+
+// Signature is an encoded 2264-byte leanXMSS signature. Its first four bytes are the leaf index
+// it was made at, big-endian.
+type Signature [SignatureLen]byte
+
+// LeafIndex returns the leaf index carried in the first four bytes of the signature.
+func (s Signature) LeafIndex() uint32 {
+	return binary.BigEndian.Uint32(s[:4])
+}
 
 // SecretKey owns a stateful leanXMSS secret key in the native bridge. Never sign two different
 // messages at the same leaf index. Call Close when finished.
 type SecretKey struct {
-	state *owned[*C.lxmss_secret_key]
-}
-
-type owned[P comparable] struct {
 	mu  sync.RWMutex
-	ptr P
+	ptr *C.lxmss_secret_key
 }
 
-func newOwned[P comparable](ptr P) *owned[P] {
-	return &owned[P]{ptr: ptr}
-}
-
-func (o *owned[P]) acquire(kind string) (P, func(), error) {
-	var none P
-	if o == nil {
-		return none, nil, errClosed(kind)
+func (k *SecretKey) acquire() (*C.lxmss_secret_key, func(), error) {
+	if k == nil {
+		return nil, nil, ErrClosed
 	}
-	o.mu.RLock()
-	if o.ptr == none {
-		o.mu.RUnlock()
-		return none, nil, errClosed(kind)
+	k.mu.RLock()
+	if k.ptr == nil {
+		k.mu.RUnlock()
+		return nil, nil, ErrClosed
 	}
-	return o.ptr, o.mu.RUnlock, nil
-}
-
-func (o *owned[P]) take() P {
-	var none P
-	if o == nil {
-		return none
-	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	ptr := o.ptr
-	o.ptr = none
-	return ptr
+	return k.ptr, k.mu.RUnlock, nil
 }
 
 // ProtocolVersion returns the wire-format protocol version.
@@ -92,13 +103,13 @@ func GenerateSecretKey() (*SecretKey, error) {
 }
 
 // SecretKeyFromSeed derives a full leanXMSS secret key from its 32-byte seed.
-func SecretKeyFromSeed(seed [32]byte) (*SecretKey, error) {
+func SecretKeyFromSeed(seed Seed) (*SecretKey, error) {
 	return SecretKeyFromBytes(seed[:])
 }
 
 // SecretKeyFromSeedPruned derives a leanXMSS secret key with leaf indices [0, 2^b - 1] only, for
 // testnets. Never use one seed with two values of b. Fails if b > 32.
-func SecretKeyFromSeedPruned(seed [32]byte, b uint32) (*SecretKey, error) {
+func SecretKeyFromSeedPruned(seed Seed, b uint32) (*SecretKey, error) {
 	var handle *C.lxmss_secret_key
 	err := call(func() C.int32_t {
 		return C.lxmss_secret_key_from_seed_pruned(bytesPtr(seed[:]), C.size_t(len(seed)), C.uint32_t(b), &handle)
@@ -123,7 +134,7 @@ func SecretKeyFromBytes(data []byte) (*SecretKey, error) {
 
 // SecretKeyFromCacheBytes loads a leanXMSS secret key, pruned or not, from its 32-byte seed,
 // authentic 40-byte public key, and tree cache from CacheToBytes.
-func SecretKeyFromCacheBytes(seed [32]byte, publicKey [40]byte, cache []byte) (*SecretKey, error) {
+func SecretKeyFromCacheBytes(seed Seed, publicKey PublicKey, cache []byte) (*SecretKey, error) {
 	var handle *C.lxmss_secret_key
 	err := call(func() C.int32_t {
 		return C.lxmss_secret_key_from_cache_bytes(
@@ -143,16 +154,13 @@ func wrapKey(handle *C.lxmss_secret_key) (*SecretKey, error) {
 	if handle == nil {
 		return nil, errors.New("leanxmss: native operation returned a null secret-key handle")
 	}
-	return &SecretKey{state: newOwned(handle)}, nil
+	return &SecretKey{ptr: handle}, nil
 }
 
 // ToBytes returns the 32-byte secret seed.
-func (k *SecretKey) ToBytes() ([32]byte, error) {
-	var out [32]byte
-	if k == nil {
-		return out, errClosed("secret key")
-	}
-	ptr, release, err := k.state.acquire("secret key")
+func (k *SecretKey) ToBytes() (Seed, error) {
+	var out Seed
+	ptr, release, err := k.acquire()
 	if err != nil {
 		return out, err
 	}
@@ -165,10 +173,7 @@ func (k *SecretKey) ToBytes() ([32]byte, error) {
 
 // CacheToBytes returns the key's cache (no secrets) for SecretKeyFromCacheBytes.
 func (k *SecretKey) CacheToBytes() ([]byte, error) {
-	if k == nil {
-		return nil, errClosed("secret key")
-	}
-	ptr, release, err := k.state.acquire("secret key")
+	ptr, release, err := k.acquire()
 	if err != nil {
 		return nil, err
 	}
@@ -179,12 +184,9 @@ func (k *SecretKey) CacheToBytes() ([]byte, error) {
 }
 
 // PublicKey returns the 40-byte public key.
-func (k *SecretKey) PublicKey() ([40]byte, error) {
-	var out [40]byte
-	if k == nil {
-		return out, errClosed("secret key")
-	}
-	ptr, release, err := k.state.acquire("secret key")
+func (k *SecretKey) PublicKey() (PublicKey, error) {
+	var out PublicKey
+	ptr, release, err := k.acquire()
 	if err != nil {
 		return out, err
 	}
@@ -197,10 +199,7 @@ func (k *SecretKey) PublicKey() ([40]byte, error) {
 
 // LeafIndices returns the inclusive range [first, last] of leaf indices the key signs at.
 func (k *SecretKey) LeafIndices() (uint32, uint32, error) {
-	if k == nil {
-		return 0, 0, errClosed("secret key")
-	}
-	ptr, release, err := k.state.acquire("secret key")
+	ptr, release, err := k.acquire()
 	if err != nil {
 		return 0, 0, err
 	}
@@ -213,12 +212,9 @@ func (k *SecretKey) LeafIndices() (uint32, uint32, error) {
 }
 
 // Sign signs a 40-byte message at leafIndex, returning a 2264-byte signature.
-func (k *SecretKey) Sign(message [40]byte, leafIndex uint32) (Signature, error) {
+func (k *SecretKey) Sign(message Message, leafIndex uint32) (Signature, error) {
 	var out Signature
-	if k == nil {
-		return out, errClosed("secret key")
-	}
-	ptr, release, err := k.state.acquire("secret key")
+	ptr, release, err := k.acquire()
 	if err != nil {
 		return out, err
 	}
@@ -230,28 +226,41 @@ func (k *SecretKey) Sign(message [40]byte, leafIndex uint32) (Signature, error) 
 }
 
 // Close frees the native secret key handle. Calling Close more than once is safe.
-func (k *SecretKey) Close() {
+// Implements io.Closer.
+func (k *SecretKey) Close() error {
 	if k == nil {
-		return
+		return nil
 	}
-	if ptr := k.state.take(); ptr != nil {
+	k.mu.Lock()
+	ptr := k.ptr
+	k.ptr = nil
+	k.mu.Unlock()
+	if ptr != nil {
 		C.lxmss_secret_key_destroy(ptr)
 	}
+	return nil
 }
 
 // Verify checks whether signature is a valid leanXMSS signature of message under publicKey.
-func Verify(publicKey [40]byte, message [40]byte, signature Signature) error {
-	return call(func() C.int32_t {
-		return C.lxmss_verify(
-			bytesPtr(publicKey[:]), C.size_t(len(publicKey)),
-			bytesPtr(message[:]), C.size_t(len(message)),
-			bytesPtr(signature[:]), C.size_t(len(signature)),
-		)
-	})
-}
-
-func errClosed(kind string) error {
-	return fmt.Errorf("leanxmss: %s is closed", kind)
+// Returns an error wrapping ErrInvalidSignature when the signature does not verify.
+func Verify(publicKey PublicKey, message Message, signature Signature) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	status := C.lxmss_verify(
+		bytesPtr(publicKey[:]), C.size_t(len(publicKey)),
+		bytesPtr(message[:]), C.size_t(len(message)),
+		bytesPtr(signature[:]), C.size_t(len(signature)),
+	)
+	if status == statusOK {
+		return nil
+	}
+	if status == statusInvalidSignature {
+		if msg := readLastErrorMessage(); msg != "" {
+			return fmt.Errorf("%w: %s", ErrInvalidSignature, msg)
+		}
+		return ErrInvalidSignature
+	}
+	return lastError(status)
 }
 
 func bytesPtr(b []byte) *C.uint8_t {
@@ -308,16 +317,23 @@ func callFixed(dst []byte, kind string, fn func(*C.lxmss_buffer) C.int32_t) erro
 	return nil
 }
 
-func lastError(status C.int32_t) error {
+func readLastErrorMessage() string {
 	var buf C.lxmss_buffer
 	if C.lxmss_last_error(&buf) != statusOK {
-		return fmt.Errorf(nativeErrorFormat, int(status))
+		return ""
 	}
 	raw, err := takeBuffer(buf)
 	if err != nil || len(raw) == 0 {
-		return fmt.Errorf(nativeErrorFormat, int(status))
+		return ""
 	}
-	return errors.New("leanxmss: " + string(raw))
+	return string(raw)
+}
+
+func lastError(status C.int32_t) error {
+	if msg := readLastErrorMessage(); msg != "" {
+		return errors.New("leanxmss: " + msg)
+	}
+	return fmt.Errorf(nativeErrorFormat, int(status))
 }
 
 func takeBuffer(buf C.lxmss_buffer) ([]byte, error) {

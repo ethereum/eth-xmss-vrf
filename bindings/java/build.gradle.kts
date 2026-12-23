@@ -31,7 +31,8 @@ val nativeLibraryName = when {
 val nativeLibrary = rootProject.projectDir.resolve("../target/release/$nativeLibraryName")
 
 val buildNative by tasks.registering(Exec::class) {
-    commandLine("cargo", "build", "--manifest-path", "../native/Cargo.toml", "--release")
+    workingDir(rootProject.projectDir.parentFile)
+    commandLine("cargo", "build", "-p", "lean-xmss-native", "--release")
 }
 
 tasks.test {

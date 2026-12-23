@@ -1,8 +1,8 @@
 using System.Buffers.Binary;
-using Ethereum.PostQuantum.Xmss;
+using Ethereum.LeanXmss;
 using NUnit.Framework;
 
-namespace Ethereum.PostQuantum.Xmss.Tests;
+namespace Ethereum.LeanXmss.Tests;
 
 public sealed class LeanXmssTests
 {
@@ -31,39 +31,44 @@ public sealed class LeanXmssTests
     [Test]
     public void SignsAndVerifiesAcrossRange()
     {
-        byte[] seed = Filled(32, 7);
-        byte[] message = Filled(40, 0x42);
-        byte[] other = Filled(40, 0x43);
+        byte[] seed = Filled(Xmss.SeedLength, 7);
+        byte[] message = Filled(Xmss.MessageLength, 0x42);
+        byte[] other = Filled(Xmss.MessageLength, 0x43);
 
-        Assert.Throws<LeanXmssException>(() => XmssSecretKey.FromSeedPruned(seed, 33));
+        Assert.Throws<LeanXmssException>(() => SecretKey.FromSeedPruned(seed, 33));
+        Assert.Throws<ArgumentException>(() => SecretKey.FromSeed(new byte[31]));
+        Assert.Throws<ArgumentException>(() => SecretKey.FromBytes(new byte[31]));
 
-        using XmssSecretKey key = XmssSecretKey.FromSeedPruned(seed, 3);
+        using SecretKey key = SecretKey.FromSeedPruned(seed, 3);
         Assert.That(key.GetLeafIndices(), Is.EqualTo((0u, 7u)));
         Assert.That(key.ToBytes(), Is.EqualTo(seed));
 
         byte[] pk = key.GetPublicKey();
-        Assert.That(pk, Has.Length.EqualTo(40));
+        Assert.That(pk, Has.Length.EqualTo(Xmss.PublicKeyLength));
 
         Assert.Throws<LeanXmssException>(() => key.Sign(message, 8));
 
         byte[] sig = key.Sign(message, 5);
-        Assert.That(sig, Has.Length.EqualTo(2264));
+        Assert.That(sig, Has.Length.EqualTo(Xmss.SignatureLength));
         Assert.That(BinaryPrimitives.ReadUInt32BigEndian(sig.AsSpan(0, 4)), Is.EqualTo(5u));
 
-        Assert.That(LeanXmss.Verify(pk, message, sig), Is.True);
-        Assert.That(LeanXmss.Verify(pk, other, sig), Is.False);
+        Assert.That(Xmss.Verify(pk, message, sig), Is.True);
+        Assert.That(Xmss.Verify(pk, other, sig), Is.False);
+        Assert.Throws<ArgumentException>(() => Xmss.Verify(new byte[10], message, sig));
+        Assert.Throws<ArgumentException>(() => Xmss.Verify(pk, new byte[10], sig));
+        Assert.Throws<ArgumentException>(() => Xmss.Verify(pk, message, new byte[10]));
 
         byte[] moved = (byte[])sig.Clone();
         BinaryPrimitives.WriteUInt32BigEndian(moved.AsSpan(0, 4), 6u);
-        Assert.That(LeanXmss.Verify(pk, message, moved), Is.False);
+        Assert.That(Xmss.Verify(pk, message, moved), Is.False);
 
         byte[] cache = key.CacheToBytes();
-        using XmssSecretKey loaded = XmssSecretKey.FromCacheBytes(seed, pk, cache);
+        using SecretKey loaded = SecretKey.FromCacheBytes(seed, pk, cache);
         Assert.That(loaded.GetPublicKey(), Is.EqualTo(pk));
         Assert.That(loaded.Sign(message, 5), Is.EqualTo(sig));
-        Assert.Throws<LeanXmssException>(() => XmssSecretKey.FromCacheBytes(seed, pk, cache.AsSpan(1)));
+        Assert.Throws<LeanXmssException>(() => SecretKey.FromCacheBytes(seed, pk, cache.AsSpan(1)));
 
-        Assert.That(LeanXmss.ProtocolVersion, Is.GreaterThanOrEqualTo(1u));
+        Assert.That(Xmss.ProtocolVersion, Is.GreaterThanOrEqualTo(1u));
     }
 
     [Test]
@@ -78,7 +83,7 @@ public sealed class LeanXmssTests
         {
             msg[i] = (byte)((7 * i + 3) % 256);
         }
-        Assert.That(LeanXmss.Verify(pk, msg, sig), Is.True);
+        Assert.That(Xmss.Verify(pk, msg, sig), Is.True);
 
         string[] lines = File.ReadAllLines(FixturePath("known_answer_rejects.hex"));
         Assert.That(lines, Has.Length.EqualTo(11));
@@ -89,7 +94,7 @@ public sealed class LeanXmssTests
             string hex = string.Concat(line[(sp + 1)..].Where(c => !char.IsWhiteSpace(c)));
             byte[] raw = Convert.FromHexString(hex);
             Assert.That(
-                LeanXmss.Verify(raw.AsSpan(0, 40), raw.AsSpan(40, 40), raw.AsSpan(80)),
+                Xmss.Verify(raw.AsSpan(0, 40), raw.AsSpan(40, 40), raw.AsSpan(80)),
                 Is.False,
                 $"reject vector unexpectedly verified: {name}");
         }

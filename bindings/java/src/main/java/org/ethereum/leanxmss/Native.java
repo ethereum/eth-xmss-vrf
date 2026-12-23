@@ -37,6 +37,7 @@ final class Native {
 
     private static final int OK = 0;
     private static final int CHECKED_ERROR = 1;
+    private static final int INVALID_SIGNATURE = 3;
     private static final long U32_MAX = 0xffff_ffffL;
     private static final Linker LINKER = Linker.nativeLinker();
     private static final ValueLayout.OfLong SIZE = sizeLayout();
@@ -72,7 +73,11 @@ final class Native {
     private static final MethodHandle VERIFY_FN = downcall("lxmss_verify", VERIFY);
 
     static {
-        invoke(ABI_MARKER);
+        try {
+            ABI_MARKER.invokeExact();
+        } catch (Throwable err) {
+            throw rethrow(err);
+        }
     }
 
     private Native() {}
@@ -86,7 +91,11 @@ final class Native {
     }
 
     static int protocolVersion() {
-        return (int) invoke(PROTOCOL_VERSION);
+        try {
+            return (int) PROTOCOL_VERSION.invokeExact();
+        } catch (Throwable err) {
+            throw rethrow(err);
+        }
     }
 
     static byte[] requireLength(byte[] bytes, int length, String name) {
@@ -105,17 +114,27 @@ final class Native {
     }
 
     static MemorySegment generate() {
-        return handle(GENERATE);
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ValueLayout.ADDRESS);
+            check((int) GENERATE.invokeExact(out));
+            return readHandle(out);
+        } catch (Throwable err) {
+            throw rethrow(err);
+        }
     }
 
     static MemorySegment fromBytes(byte[] bytes) {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment seedSeg = copy(arena, bytes);
+            MemorySegment out = arena.allocate(ValueLayout.ADDRESS);
             try {
-                return handle(FROM_BYTES, seedSeg, (long) bytes.length);
+                check((int) FROM_BYTES.invokeExact(seedSeg, (long) bytes.length, out));
+                return readHandle(out);
             } finally {
                 wipe(seedSeg);
             }
+        } catch (Throwable err) {
+            throw rethrow(err);
         }
     }
 
@@ -123,103 +142,124 @@ final class Native {
         int b32 = requireU32(b, "b");
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment seedSeg = copy(arena, seed);
+            MemorySegment out = arena.allocate(ValueLayout.ADDRESS);
             try {
-                return handle(FROM_SEED_PRUNED, seedSeg, (long) seed.length, b32);
+                check((int) FROM_SEED_PRUNED.invokeExact(seedSeg, (long) seed.length, b32, out));
+                return readHandle(out);
             } finally {
                 wipe(seedSeg);
             }
+        } catch (Throwable err) {
+            throw rethrow(err);
         }
     }
 
     static MemorySegment fromCacheBytes(byte[] seed, byte[] publicKey, byte[] cache) {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment seedSeg = copy(arena, seed);
+            MemorySegment pkSeg = copy(arena, publicKey);
+            MemorySegment cacheSeg = copy(arena, cache);
+            MemorySegment out = arena.allocate(ValueLayout.ADDRESS);
             try {
-                return handle(
-                    FROM_CACHE_BYTES,
+                check((int) FROM_CACHE_BYTES.invokeExact(
                     seedSeg, (long) seed.length,
-                    copy(arena, publicKey), (long) publicKey.length,
-                    copy(arena, cache), (long) cache.length);
+                    pkSeg, (long) publicKey.length,
+                    cacheSeg, (long) cache.length,
+                    out));
+                return readHandle(out);
             } finally {
                 wipe(seedSeg);
             }
+        } catch (Throwable err) {
+            throw rethrow(err);
         }
     }
 
     static byte[] toBytes(MemorySegment key) {
-        return buffer(TO_BYTES, key);
+        return handleToBuffer(TO_BYTES, key);
     }
 
     static byte[] cacheToBytes(MemorySegment key) {
-        return buffer(CACHE_TO_BYTES, key);
+        return handleToBuffer(CACHE_TO_BYTES, key);
     }
 
     static byte[] publicKey(MemorySegment key) {
-        return buffer(PUBLIC_KEY, key);
+        return handleToBuffer(PUBLIC_KEY, key);
     }
 
-    static long[] leafIndices(MemorySegment key) {
+    static SecretKey.LeafRange leafIndices(MemorySegment key) {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment first = arena.allocate(ValueLayout.JAVA_INT);
             MemorySegment last = arena.allocate(ValueLayout.JAVA_INT);
-            check(status(LEAF_INDICES, key, first, last));
-            return new long[] {
+            check((int) LEAF_INDICES.invokeExact(key, first, last));
+            return new SecretKey.LeafRange(
                 Integer.toUnsignedLong(first.get(ValueLayout.JAVA_INT, 0)),
-                Integer.toUnsignedLong(last.get(ValueLayout.JAVA_INT, 0))
-            };
+                Integer.toUnsignedLong(last.get(ValueLayout.JAVA_INT, 0)));
+        } catch (Throwable err) {
+            throw rethrow(err);
         }
     }
 
     static byte[] sign(MemorySegment key, byte[] message, long leafIndex) {
         int leaf = requireU32(leafIndex, "leafIndex");
         try (Arena arena = Arena.ofConfined()) {
-            return buffer(SIGN, key, copy(arena, message), (long) message.length, leaf);
+            MemorySegment msgSeg = copy(arena, message);
+            MemorySegment out = arena.allocate(BUFFER);
+            check((int) SIGN.invokeExact(key, msgSeg, (long) message.length, leaf, out));
+            return takeBuffer(out);
+        } catch (Throwable err) {
+            throw rethrow(err);
         }
     }
 
     static void destroyKey(MemorySegment key) {
-        invoke(KEY_DESTROY, key);
+        try {
+            KEY_DESTROY.invokeExact(key);
+        } catch (Throwable err) {
+            throw rethrow(err);
+        }
     }
 
     static boolean verify(byte[] publicKey, byte[] message, byte[] signature) {
         try (Arena arena = Arena.ofConfined()) {
-            int code = status(
-                VERIFY_FN,
-                copy(arena, publicKey), (long) publicKey.length,
-                copy(arena, message), (long) message.length,
-                copy(arena, signature), (long) signature.length);
+            MemorySegment pkSeg = copy(arena, publicKey);
+            MemorySegment msgSeg = copy(arena, message);
+            MemorySegment sigSeg = copy(arena, signature);
+            int code = (int) VERIFY_FN.invokeExact(
+                pkSeg, (long) publicKey.length,
+                msgSeg, (long) message.length,
+                sigSeg, (long) signature.length);
             if (code == OK) {
                 return true;
             }
-            if (code == CHECKED_ERROR) {
+            if (code == INVALID_SIGNATURE) {
                 return false;
             }
-            throw new IllegalStateException(lastError(code));
-        }
-    }
-
-    private static MemorySegment handle(MethodHandle fn, Object... args) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment out = arena.allocate(ValueLayout.ADDRESS);
-            Object[] full = Arrays.copyOf(args, args.length + 1);
-            full[args.length] = out;
-            check(status(fn, full));
-            MemorySegment result = out.get(ValueLayout.ADDRESS, 0);
-            if (result.address() == 0) {
-                throw new LeanXmssException("native operation returned a null handle");
+            if (code == CHECKED_ERROR) {
+                throw new LeanXmssException(lastError(code));
             }
-            return MemorySegment.ofAddress(result.address());
+            throw new IllegalStateException(lastError(code));
+        } catch (Throwable err) {
+            throw rethrow(err);
         }
     }
 
-    private static byte[] buffer(MethodHandle fn, Object... args) {
+    private static byte[] handleToBuffer(MethodHandle fn, MemorySegment key) {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(BUFFER);
-            Object[] full = Arrays.copyOf(args, args.length + 1);
-            full[args.length] = out;
-            check(status(fn, full));
+            check((int) fn.invokeExact(key, out));
             return takeBuffer(out);
+        } catch (Throwable err) {
+            throw rethrow(err);
         }
+    }
+
+    private static MemorySegment readHandle(MemorySegment out) {
+        MemorySegment result = out.get(ValueLayout.ADDRESS, 0);
+        if (result.address() == 0) {
+            throw new LeanXmssException("native operation returned a null handle");
+        }
+        return MemorySegment.ofAddress(result.address());
     }
 
     private static byte[] takeBuffer(MemorySegment buffer) {
@@ -238,7 +278,11 @@ final class Native {
             return data.reinterpret(len).toArray(ValueLayout.JAVA_BYTE);
         } finally {
             if (data.address() != 0 && len != 0) {
-                invoke(BUFFER_FREE, data, len);
+                try {
+                    BUFFER_FREE.invokeExact(data, len);
+                } catch (Throwable err) {
+                    throw rethrow(err);
+                }
             }
         }
     }
@@ -272,28 +316,26 @@ final class Native {
     private static String lastError(int code) {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(BUFFER);
-            if (status(LAST_ERROR, out) == OK) {
+            if ((int) LAST_ERROR.invokeExact(out) == OK) {
                 byte[] bytes = takeBuffer(out);
                 if (bytes.length > 0) {
                     return new String(bytes, StandardCharsets.UTF_8);
                 }
             }
+        } catch (Throwable err) {
+            throw rethrow(err);
         }
         return "native lean-xmss operation failed with status " + code;
     }
 
-    private static int status(MethodHandle fn, Object... args) {
-        return (int) invoke(fn, args);
-    }
-
-    private static Object invoke(MethodHandle fn, Object... args) {
-        try {
-            return fn.invokeWithArguments(args);
-        } catch (RuntimeException | Error err) {
-            throw err;
-        } catch (Throwable err) {
-            throw new IllegalStateException("FFM invocation failed", err);
+    private static RuntimeException rethrow(Throwable err) {
+        if (err instanceof RuntimeException runtime) {
+            return runtime;
         }
+        if (err instanceof Error error) {
+            throw error;
+        }
+        return new IllegalStateException("FFM invocation failed", err);
     }
 
     private static MethodHandle downcall(String name, FunctionDescriptor descriptor) {

@@ -3,13 +3,12 @@
 
 use std::sync::LazyLock;
 
-use lean_xmss::xmss::{PublicKey, SecretKey, Signature, SIGNATURE_LEN};
-use lean_xmss::{Error, MESSAGE_LEN, PUBLIC_KEY_LEN};
+use lean_xmss::{Error, PublicKey, SecretKey, Signature, MESSAGE_LEN, PUBLIC_KEY_LEN, SIGNATURE_LEN};
 use proptest::prelude::*;
 
 const LEAF: u32 = 1;
 
-static KEY: LazyLock<SecretKey> = LazyLock::new(|| SecretKey::pruned([0x5a; 32], 2).unwrap());
+static KEY: LazyLock<SecretKey> = LazyLock::new(|| SecretKey::from_seed_pruned([0x5a; 32], 2).unwrap());
 static MESSAGE: [u8; MESSAGE_LEN] = [0x3c; MESSAGE_LEN];
 static VALID_SIG: LazyLock<Signature> = LazyLock::new(|| KEY.sign(&MESSAGE, LEAF).unwrap());
 
@@ -111,7 +110,7 @@ fn single_bit_flips_across_all_regions_rejected() {
         msg[bit / 8] ^= 1 << (bit % 8);
         assert_eq!(
             KEY.public_key().verify(&msg, &VALID_SIG),
-            Err(Error::XmssVerify { leaf_index: LEAF })
+            Err(Error::VerificationFailed { leaf_index: LEAF })
         );
         assert!(!reference_verify(&pk_bytes, &msg, &sig_bytes));
     }
@@ -163,7 +162,7 @@ fn a_signature_moved_to_another_leaf_index_is_rejected() {
 #[test]
 fn concurrent_verification_stress_32_threads() {
     let keys: Vec<SecretKey> = (0u8..4)
-        .map(|i| SecretKey::pruned([i.wrapping_add(11); 32], 1).unwrap())
+        .map(|i| SecretKey::from_seed_pruned([i.wrapping_add(11); 32], 1).unwrap())
         .collect();
     let msgs: Vec<[u8; MESSAGE_LEN]> = (0u8..4)
         .map(|i| [i.wrapping_add(0x70); MESSAGE_LEN])
@@ -264,7 +263,7 @@ proptest! {
         seed in any::<[u8; 32]>(),
         msg in any::<[u8; MESSAGE_LEN]>(),
     ) {
-        let key = SecretKey::pruned(seed, 3).unwrap();
+        let key = SecretKey::from_seed_pruned(seed, 3).unwrap();
         let sig = key.sign(&msg, leaf).unwrap().to_bytes();
         let pk = key.public_key().to_bytes();
         prop_assert_eq!(&sig[..4], &leaf.to_be_bytes()[..]);

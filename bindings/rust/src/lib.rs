@@ -4,19 +4,19 @@
 //! messages at the same leaf index.
 //!
 //! - Public keys and messages are 40 bytes ([`PUBLIC_KEY_LEN`], [`MESSAGE_LEN`]).
-//! - Secret keys are 32-byte seeds ([`SECRET_KEY_LEN`]).
+//! - Secret keys are 32-byte seeds ([`SEED_LEN`]).
 //! - Signatures are 2264 bytes ([`SIGNATURE_LEN`]), starting with a 4-byte big-endian leaf index.
 //! - On Linux (`x86_64` and `aarch64`), verification runs the formally verified `xmss_verify`
 //!   assembly; other targets use the pure Rust verifier.
 
+#![forbid(unsafe_code)]
+#![warn(missing_debug_implementations)]
+
 mod error;
-pub mod xmss;
+mod xmss;
 
 pub use error::{Encoding, Error};
-pub use xmss::{
-    LeafIndex, PublicKey, SecretKey, Seed, Signature, LOG_LIFETIME, SECRET_KEY_LEN, SEED_LEN,
-    SIGNATURE_LEN,
-};
+pub use xmss::{LeafIndex, PublicKey, SecretKey, Seed, Signature, LOG_LIFETIME, SEED_LEN, SIGNATURE_LEN};
 
 /// Byte length of a message signed by leanXMSS.
 pub const MESSAGE_LEN: usize = lean_xmss_core::MESSAGE_LEN;

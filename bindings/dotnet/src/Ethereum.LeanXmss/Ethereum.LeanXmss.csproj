@@ -11,8 +11,7 @@
     <!-- Releases pass -p:Version=X.Y.Z; local builds are 0.1.0-dev. -->
     <Version>0.1.0-dev</Version>
     <PackageId>Ethereum.LeanXmss</PackageId>
-    <!-- Not Ethereum.LeanXmss: a namespace ending in LeanXmss would hide the LeanXmss class inside Ethereum.* namespaces. -->
-    <RootNamespace>Ethereum.PostQuantum.Xmss</RootNamespace>
+    <RootNamespace>Ethereum.LeanXmss</RootNamespace>
     <Authors>Ethereum</Authors>
     <Description>.NET bindings for leanXMSS post-quantum signatures</Description>
     <PackageLicenseExpression>MIT OR Apache-2.0</PackageLicenseExpression>

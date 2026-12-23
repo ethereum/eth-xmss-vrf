@@ -34,7 +34,7 @@ pub enum RawVerifyResult {
 }
 
 #[cfg(proved_xmss_asm)]
-extern "C" {
+unsafe extern "C" {
     #[link_name = "__leanvm_proved_xmss_verify_bool"]
     fn xmss_verify_bool(
         pk: *const [u8; PUB_KEY_SIZE],
@@ -132,7 +132,8 @@ impl RawVerifyResult {
             4 => Self::MsgNull,
             5 => Self::MsgLen,
             6 => Self::SigNull,
-            _ => Self::SigLen,
+            7 => Self::SigLen,
+            other => panic!("unexpected xmss_verify_checked status code: {other}"),
         }
     }
 }

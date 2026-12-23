@@ -11,3 +11,14 @@ npm install
 npm run build
 npm test
 ```
+
+## Example
+
+```js
+import { MESSAGE_LEN, SEED_LEN, SecretKey, verify } from '@ethereum/lean-xmss'
+
+const key = await SecretKey.fromSeedPruned(new Uint8Array(SEED_LEN).fill(1), 4)
+const message = new Uint8Array(MESSAGE_LEN).fill(0x42)
+const signature = await key.sign(message, 0)
+const valid = verify(key.publicKey, message, signature)
+```

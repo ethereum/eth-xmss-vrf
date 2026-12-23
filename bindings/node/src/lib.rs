@@ -1,13 +1,24 @@
-use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::{mpsc, Arc};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, mpsc};
 use std::thread;
 
-use lean_xmss::{Message, PublicKey, SecretKey, Signature};
-use napi::bindgen_prelude::{AsyncTask, Buffer, Error, Object, Result, Status, Task};
+use lean_xmss::{
+    Error as XmssError, Message, PublicKey, SecretKey as CoreSecretKey, Seed, Signature,
+};
+use napi::bindgen_prelude::{AsyncTask, Buffer, Error, Object, Result, Status, Task, Uint8Array};
 use napi::{Env, JsDeferred};
 use napi_derive::napi;
 
-/// libuv calls `Task::compute` through a C callback, which Rust cannot unwind across.
+/// Stack/heap seed wiped automatically on drop (including early returns and unwinds).
+struct ZeroizingSeed(Seed);
+
+impl Drop for ZeroizingSeed {
+    fn drop(&mut self) {
+        lean_xmss_core::internals::wipe(&mut self.0);
+    }
+}
+
+/// Runs `work` inside a panic boundary (required across C/libuv callbacks).
 fn native_work<T>(work: impl FnOnce() -> Result<T>) -> Result<T> {
     catch_unwind(AssertUnwindSafe(work)).map_err(|panic| {
         let reason = panic
@@ -22,20 +33,28 @@ fn native_work<T>(work: impl FnOnce() -> Result<T>) -> Result<T> {
     })?
 }
 
-/// Runs `task` on a thread of its own and returns its promise, which rejects if the thread does
-/// not start.
+fn reject_promise<'a>(env: &'a Env, error: Error) -> Result<Object<'a>> {
+    let (deferred, promise) = env.create_deferred::<(), fn(Env) -> Result<()>>()?;
+    deferred.reject(error);
+    Ok(promise)
+}
+
+/// Runs slow key generation on a dedicated OS thread and returns its Promise.
 ///
 /// Building a full or large pruned XMSS tree can hold a thread for seconds to hours, whereas
 /// `AsyncTask` shares libuv's small worker pool with Node's `fs`, `dns`, `zlib`, and `crypto`.
-fn on_own_thread<T: Task + 'static>(env: &Env, mut task: T) -> Result<Object<'_>> {
-    let (deferred, promise) = env.create_deferred()?;
-    let (sender, receiver) = mpsc::channel::<JsDeferred<_, _>>();
+fn spawn_secret_key<'a>(
+    env: &'a Env,
+    work: impl FnOnce() -> Result<CoreSecretKey> + Send + 'static,
+) -> Result<Object<'a>> {
+    let (deferred, promise) = env.create_deferred::<SecretKey, _>()?;
+    let (sender, receiver) = mpsc::channel::<JsDeferred<SecretKey, _>>();
     let spawned = thread::Builder::new().spawn(move || {
         let Ok(deferred) = receiver.recv() else {
             return;
         };
-        match native_work(|| task.compute()) {
-            Ok(output) => deferred.resolve(move |env| task.resolve(env, output)),
+        match native_work(work) {
+            Ok(key) => deferred.resolve(move |_env| Ok(SecretKey { inner: Arc::new(key) })),
             Err(error) => deferred.reject(error),
         }
     });
@@ -49,8 +68,15 @@ fn on_own_thread<T: Task + 'static>(env: &Env, mut task: T) -> Result<Object<'_>
     Ok(promise)
 }
 
-fn api_error(error: lean_xmss::Error) -> Error {
-    Error::new(Status::GenericFailure, error.to_string())
+fn api_error(error: XmssError) -> Error {
+    let status = match error {
+        XmssError::InvalidLength { .. }
+        | XmssError::InvalidPruning { .. }
+        | XmssError::InvalidCache
+        | XmssError::InvalidLeafIndex { .. } => Status::InvalidArg,
+        _ => Status::GenericFailure,
+    };
+    Error::new(status, error.to_string())
 }
 
 fn invalid_arg(reason: String) -> Error {
@@ -63,12 +89,8 @@ fn array<const N: usize>(bytes: &[u8], what: &str) -> Result<[u8; N]> {
         .map_err(|_| invalid_arg(format!("{what} must be {N} bytes, got {}", bytes.len())))
 }
 
-fn to_message(bytes: &[u8]) -> Result<Message> {
-    array(bytes, "message")
-}
-
 /// JavaScript numbers are doubles; reject anything that is not exactly a `u32` rather than
-/// let it wrap or truncate into a different leaf index.
+/// letting it wrap or truncate into a different leaf index.
 fn uint32(value: f64, what: &str) -> Result<u32> {
     if value.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&value) {
         Ok(value as u32)
@@ -84,14 +106,96 @@ fn uint32(value: f64, what: &str) -> Result<u32> {
 #[napi]
 pub const PROTOCOL_VERSION: u32 = lean_xmss::PROTOCOL_VERSION;
 
+/// Byte length of an encoded leanXMSS public key.
 #[napi]
-pub struct XmssSecretKey {
-    inner: Arc<SecretKey>,
+pub const PUBLIC_KEY_LEN: u32 = lean_xmss::PUBLIC_KEY_LEN as u32;
+
+/// Byte length of a message signed by leanXMSS.
+#[napi]
+pub const MESSAGE_LEN: u32 = lean_xmss::MESSAGE_LEN as u32;
+
+/// Byte length of a leanXMSS secret seed.
+#[napi]
+pub const SEED_LEN: u32 = lean_xmss::SEED_LEN as u32;
+
+/// Byte length of an encoded leanXMSS signature.
+#[napi]
+pub const SIGNATURE_LEN: u32 = lean_xmss::SIGNATURE_LEN as u32;
+
+/// Height of the XMSS Merkle tree (2^LOG_LIFETIME leaf indices).
+#[napi]
+pub const LOG_LIFETIME: u32 = lean_xmss::LOG_LIFETIME as u32;
+
+/// A stateful leanXMSS secret key. Never sign two different messages at the same leaf index.
+#[napi]
+pub struct SecretKey {
+    inner: Arc<CoreSecretKey>,
 }
 
 #[napi]
-impl XmssSecretKey {
-    /// SECRET KEY MATERIAL: the seed.
+impl SecretKey {
+    /// Generates a full key from OS randomness. Slow: keep its cache.
+    #[napi(ts_return_type = "Promise<SecretKey>")]
+    pub fn generate<'a>(env: &'a Env) -> Result<Object<'a>> {
+        spawn_secret_key(env, || Ok(CoreSecretKey::generate()))
+    }
+
+    /// Derives a full key from its 32-byte seed.
+    #[napi(ts_return_type = "Promise<SecretKey>")]
+    pub fn from_seed<'a>(env: &'a Env, seed: Uint8Array) -> Result<Object<'a>> {
+        let seed = match array(&seed, "seed") {
+            Ok(seed) => ZeroizingSeed(seed),
+            Err(err) => return reject_promise(env, err),
+        };
+        spawn_secret_key(env, move || Ok(CoreSecretKey::from_seed(seed.0)))
+    }
+
+    /// Derives a pruned key with leaf indices `[0, 2^b - 1]`. Fails if `b > 32`.
+    #[napi(ts_return_type = "Promise<SecretKey>")]
+    pub fn from_seed_pruned<'a>(env: &'a Env, seed: Uint8Array, b: f64) -> Result<Object<'a>> {
+        let b = match uint32(b, "b") {
+            Ok(b) if b <= lean_xmss::LOG_LIFETIME as u32 => b,
+            Ok(b) => return reject_promise(env, api_error(XmssError::InvalidPruning { b })),
+            Err(err) => return reject_promise(env, err),
+        };
+        let seed = match array(&seed, "seed") {
+            Ok(seed) => ZeroizingSeed(seed),
+            Err(err) => return reject_promise(env, err),
+        };
+        spawn_secret_key(env, move || {
+            CoreSecretKey::from_seed_pruned(seed.0, b).map_err(api_error)
+        })
+    }
+
+    /// Decodes a full key from its 32-byte seed (alias of `fromSeed`).
+    #[napi(ts_return_type = "Promise<SecretKey>")]
+    pub fn from_bytes<'a>(env: &'a Env, data: Uint8Array) -> Result<Object<'a>> {
+        Self::from_seed(env, data)
+    }
+
+    /// Loads a key from its 32-byte seed, authentic 40-byte public key, and tree cache.
+    #[napi(ts_return_type = "Promise<SecretKey>")]
+    pub fn from_cache_bytes<'a>(
+        env: &'a Env,
+        seed: Uint8Array,
+        public_key: Uint8Array,
+        cache: Uint8Array,
+    ) -> Result<Object<'a>> {
+        let public_key = match PublicKey::from_bytes(&public_key) {
+            Ok(pk) => pk,
+            Err(err) => return reject_promise(env, api_error(err)),
+        };
+        let seed = match array(&seed, "seed") {
+            Ok(seed) => ZeroizingSeed(seed),
+            Err(err) => return reject_promise(env, err),
+        };
+        let cache = cache.to_vec();
+        spawn_secret_key(env, move || {
+            CoreSecretKey::from_cache_bytes(seed.0, &public_key, &cache).map_err(api_error)
+        })
+    }
+
+    /// SECRET KEY MATERIAL: the 32-byte seed.
     #[napi]
     pub fn to_bytes(&self) -> Buffer {
         self.inner.to_bytes().to_vec().into()
@@ -103,6 +207,7 @@ impl XmssSecretKey {
         self.inner.cache_to_bytes().into()
     }
 
+    /// The 40-byte public key.
     #[napi(getter)]
     pub fn public_key(&self) -> Buffer {
         self.inner.public_key().to_bytes().to_vec().into()
@@ -120,9 +225,10 @@ impl XmssSecretKey {
         *self.inner.leaf_indices().end()
     }
 
+    /// Resolves to a 2264-byte signature, which starts with `leafIndex`.
     #[napi(ts_return_type = "Promise<Buffer>")]
-    pub fn sign(&self, message: Buffer, leaf_index: f64) -> AsyncTask<XmssSignTask> {
-        AsyncTask::new(XmssSignTask {
+    pub fn sign(&self, message: Uint8Array, leaf_index: f64) -> AsyncTask<SignTask> {
+        AsyncTask::new(SignTask {
             key: self.inner.clone(),
             message: message.to_vec(),
             leaf_index,
@@ -130,215 +236,20 @@ impl XmssSecretKey {
     }
 }
 
-pub struct XmssGenerateTask;
-
-#[napi]
-impl Task for XmssGenerateTask {
-    type Output = SecretKey;
-    type JsValue = XmssSecretKey;
-
-    fn compute(&mut self) -> Result<Self::Output> {
-        native_work(|| Ok(SecretKey::generate()))
-    }
-
-    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-        Ok(XmssSecretKey {
-            inner: Arc::new(output),
-        })
-    }
-}
-
-#[napi(ts_return_type = "Promise<XmssSecretKey>")]
-pub fn generate_xmss_secret_key<'a>(env: &'a Env) -> Result<Object<'a>> {
-    on_own_thread(env, XmssGenerateTask)
-}
-
-pub struct XmssFromSeedTask {
-    seed: Vec<u8>,
-}
-
-impl Drop for XmssFromSeedTask {
-    fn drop(&mut self) {
-        lean_xmss_core::internals::wipe(&mut self.seed);
-    }
-}
-
-#[napi]
-impl Task for XmssFromSeedTask {
-    type Output = SecretKey;
-    type JsValue = XmssSecretKey;
-
-    fn compute(&mut self) -> Result<Self::Output> {
-        native_work(|| {
-            let mut seed = array(&self.seed, "seed")?;
-            let key = SecretKey::from_seed(seed);
-            lean_xmss_core::internals::wipe(&mut seed);
-            Ok(key)
-        })
-    }
-
-    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-        Ok(XmssSecretKey {
-            inner: Arc::new(output),
-        })
-    }
-}
-
-#[napi(ts_return_type = "Promise<XmssSecretKey>")]
-pub fn xmss_secret_key_from_seed<'a>(env: &'a Env, seed: Buffer) -> Result<Object<'a>> {
-    on_own_thread(
-        env,
-        XmssFromSeedTask {
-            seed: seed.to_vec(),
-        },
-    )
-}
-
-pub struct XmssFromSeedPrunedTask {
-    seed: Vec<u8>,
-    b: f64,
-}
-
-impl Drop for XmssFromSeedPrunedTask {
-    fn drop(&mut self) {
-        lean_xmss_core::internals::wipe(&mut self.seed);
-    }
-}
-
-#[napi]
-impl Task for XmssFromSeedPrunedTask {
-    type Output = SecretKey;
-    type JsValue = XmssSecretKey;
-
-    fn compute(&mut self) -> Result<Self::Output> {
-        native_work(|| {
-            let b = uint32(self.b, "b")?;
-            let mut seed = array(&self.seed, "seed")?;
-            let res = SecretKey::pruned(seed, b).map_err(api_error);
-            lean_xmss_core::internals::wipe(&mut seed);
-            res
-        })
-    }
-
-    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-        Ok(XmssSecretKey {
-            inner: Arc::new(output),
-        })
-    }
-}
-
-#[napi(ts_return_type = "Promise<XmssSecretKey>")]
-pub fn xmss_secret_key_from_seed_pruned<'a>(
-    env: &'a Env,
-    seed: Buffer,
-    b: f64,
-) -> Result<Object<'a>> {
-    on_own_thread(
-        env,
-        XmssFromSeedPrunedTask {
-            seed: seed.to_vec(),
-            b,
-        },
-    )
-}
-
-pub struct XmssFromBytesTask {
-    data: Vec<u8>,
-}
-
-impl Drop for XmssFromBytesTask {
-    fn drop(&mut self) {
-        lean_xmss_core::internals::wipe(&mut self.data);
-    }
-}
-
-#[napi]
-impl Task for XmssFromBytesTask {
-    type Output = SecretKey;
-    type JsValue = XmssSecretKey;
-
-    fn compute(&mut self) -> Result<Self::Output> {
-        native_work(|| SecretKey::from_bytes(&self.data).map_err(api_error))
-    }
-
-    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-        Ok(XmssSecretKey {
-            inner: Arc::new(output),
-        })
-    }
-}
-
-#[napi(ts_return_type = "Promise<XmssSecretKey>")]
-pub fn xmss_secret_key_from_bytes<'a>(env: &'a Env, data: Buffer) -> Result<Object<'a>> {
-    on_own_thread(
-        env,
-        XmssFromBytesTask {
-            data: data.to_vec(),
-        },
-    )
-}
-
-pub struct XmssFromCacheBytesTask {
-    seed: Vec<u8>,
-    public_key: Vec<u8>,
-    cache: Vec<u8>,
-}
-
-impl Drop for XmssFromCacheBytesTask {
-    fn drop(&mut self) {
-        lean_xmss_core::internals::wipe(&mut self.seed);
-    }
-}
-
-#[napi]
-impl Task for XmssFromCacheBytesTask {
-    type Output = SecretKey;
-    type JsValue = XmssSecretKey;
-
-    fn compute(&mut self) -> Result<Self::Output> {
-        native_work(|| {
-            let public_key = PublicKey::from_bytes(&self.public_key).map_err(api_error)?;
-            let mut seed = array(&self.seed, "seed")?;
-            let res = SecretKey::from_cache_bytes(seed, &public_key, &self.cache).map_err(api_error);
-            lean_xmss_core::internals::wipe(&mut seed);
-            res
-        })
-    }
-
-    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-        Ok(XmssSecretKey {
-            inner: Arc::new(output),
-        })
-    }
-}
-
-#[napi(ts_return_type = "Promise<XmssSecretKey>")]
-pub fn xmss_secret_key_from_cache_bytes(
-    seed: Buffer,
-    public_key: Buffer,
-    cache: Buffer,
-) -> AsyncTask<XmssFromCacheBytesTask> {
-    AsyncTask::new(XmssFromCacheBytesTask {
-        seed: seed.to_vec(),
-        public_key: public_key.to_vec(),
-        cache: cache.to_vec(),
-    })
-}
-
-pub struct XmssSignTask {
-    key: Arc<SecretKey>,
+pub struct SignTask {
+    key: Arc<CoreSecretKey>,
     message: Vec<u8>,
     leaf_index: f64,
 }
 
 #[napi]
-impl Task for XmssSignTask {
+impl Task for SignTask {
     type Output = Vec<u8>;
     type JsValue = Buffer;
 
     fn compute(&mut self) -> Result<Self::Output> {
         native_work(|| {
-            let message = to_message(&self.message)?;
+            let message: Message = array(&self.message, "message")?;
             let leaf_index = uint32(self.leaf_index, "leafIndex")?;
             let signature = self.key.sign(&message, leaf_index).map_err(api_error)?;
             Ok(signature.to_bytes().to_vec())
@@ -350,12 +261,19 @@ impl Task for XmssSignTask {
     }
 }
 
+/// Returns `true` if `signature` is a valid leanXMSS signature of `message` under `publicKey`.
+///
+/// Throws if any input has the wrong byte length.
 #[napi]
-pub fn verify(public_key: Buffer, message: Buffer, signature: Buffer) -> Result<()> {
+pub fn verify(public_key: Uint8Array, message: Uint8Array, signature: Uint8Array) -> Result<bool> {
     native_work(|| {
         let public_key = PublicKey::from_bytes(&public_key).map_err(api_error)?;
-        let message = to_message(&message)?;
+        let message: Message = array(&message, "message")?;
         let signature = Signature::from_bytes(&signature).map_err(api_error)?;
-        public_key.verify(&message, &signature).map_err(api_error)
+        match public_key.verify(&message, &signature) {
+            Ok(()) => Ok(true),
+            Err(XmssError::VerificationFailed { .. }) => Ok(false),
+            Err(error) => Err(api_error(error)),
+        }
     })
 }

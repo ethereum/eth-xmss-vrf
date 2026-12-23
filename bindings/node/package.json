@@ -19,11 +19,15 @@
     "ethereum",
     "napi-rs"
   ],
-  "main": "facade.js",
-  "types": "facade.d.ts",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
   "files": [
-    "facade.js",
-    "facade.d.ts",
     "index.js",
     "index.d.ts"
   ],

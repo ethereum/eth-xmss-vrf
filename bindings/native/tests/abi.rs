@@ -3,11 +3,14 @@ use std::ptr;
 
 const OK: i32 = 0;
 const ERROR: i32 = 1;
+const INVALID_SIGNATURE: i32 = 3;
 
 unsafe fn take(buffer: LxmssBuffer) -> Vec<u8> {
-    let bytes = std::slice::from_raw_parts(buffer.data, buffer.len).to_vec();
-    lxmss_buffer_free(buffer.data, buffer.len);
-    bytes
+    unsafe {
+        let bytes = std::slice::from_raw_parts(buffer.data, buffer.len).to_vec();
+        lxmss_buffer_free(buffer.data, buffer.len);
+        bytes
+    }
 }
 
 fn known_answer() -> (Vec<u8>, [u8; 40], Vec<u8>) {
@@ -88,8 +91,8 @@ fn native_abi_signs_and_verifies() {
         moved[..4].copy_from_slice(&6u32.to_be_bytes());
         for (signed, signature, expected) in [
             (&message, &sig, OK),
-            (&other, &sig, ERROR),
-            (&message, &moved, ERROR),
+            (&other, &sig, INVALID_SIGNATURE),
+            (&message, &moved, INVALID_SIGNATURE),
         ] {
             assert_eq!(
                 lxmss_verify(
@@ -176,5 +179,20 @@ fn native_abi_verifies_known_answer_and_rejects_bad_arguments() {
         assert_eq!(lxmss_secret_key_leaf_indices(ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), ERROR);
         lxmss_secret_key_destroy(ptr::null_mut());
         lxmss_buffer_free(ptr::null_mut(), 0);
+    }
+}
+
+#[test]
+fn copied_c_headers_stay_in_sync() {
+    let bindings_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let canonical = std::fs::read(bindings_dir.join("native/include/lean_xmss_native.h")).unwrap();
+    for rel in [
+        "go/internal/native/include/lean_xmss_native.h",
+        "nim/include/lean_xmss_native.h",
+        "zig/include/lean_xmss_native.h",
+    ] {
+        let copy = std::fs::read(bindings_dir.join(rel))
+            .unwrap_or_else(|e| panic!("failed to read {rel}: {e}"));
+        assert_eq!(copy, canonical, "{rel} drifted from native/include/lean_xmss_native.h");
     }
 }

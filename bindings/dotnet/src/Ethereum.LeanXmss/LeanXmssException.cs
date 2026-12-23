@@ -1,6 +1,6 @@
-namespace Ethereum.PostQuantum.Xmss;
+namespace Ethereum.LeanXmss;
 
-/// <summary>A checked native validation or cryptographic error from lean-xmss.</summary>
+/// <summary>A native validation or cryptographic error from lean-xmss.</summary>
 public sealed class LeanXmssException : Exception
 {
     internal LeanXmssException(string message) : base(message)

@@ -15,7 +15,6 @@ const c = @cImport({
 pub const message_len = 40;
 pub const public_key_len = 40;
 pub const seed_len = 32;
-pub const secret_key_len = 32;
 pub const signature_len = 2264;
 
 pub const PublicKey = [public_key_len]u8;
@@ -85,10 +84,10 @@ pub const SecretKey = struct {
         self.* = undefined;
     }
 
-    pub fn toBytes(self: *const SecretKey) Error![secret_key_len]u8 {
+    pub fn toBytes(self: *const SecretKey) Error!Seed {
         var output: c.lxmss_buffer = .{ .data = null, .len = 0 };
         try checkStatus(c.lxmss_secret_key_to_bytes(self.handle, &output));
-        return takeFixed(secret_key_len, output);
+        return takeFixed(seed_len, output);
     }
 
     pub fn cacheToBytes(self: *const SecretKey, allocator: std.mem.Allocator) (Error || std.mem.Allocator.Error)![]u8 {
@@ -121,9 +120,9 @@ pub fn verify(public_key: PublicKey, message: Message, signature: *const Signatu
     try checkVerification(c.lxmss_verify(&public_key, public_key.len, &message, message.len, signature, signature.len));
 }
 
-/// Called on every status so linking another ABI revision fails in every optimize mode.
-fn checkAbi() void {
-    c.lxmss_abi_1();
+/// Keeps a link-time reference to the ABI marker without making an FFI call on every operation.
+inline fn checkAbi() void {
+    std.mem.doNotOptimizeAway(&c.lxmss_abi_1);
 }
 
 fn checkStatus(status: i32) Error!void {
@@ -140,8 +139,9 @@ fn checkVerification(status: i32) Error!void {
     checkAbi();
     return switch (status) {
         0 => {},
-        1 => error.InvalidSignature,
+        1 => error.NativeFailure,
         2 => error.NativePanic,
+        3 => error.InvalidSignature,
         else => error.InvalidNativeStatus,
     };
 }
@@ -155,14 +155,14 @@ fn nativeBytes(buffer: c.lxmss_buffer) Error![]const u8 {
 }
 
 fn takeBuffer(allocator: std.mem.Allocator, buffer: c.lxmss_buffer) (Error || std.mem.Allocator.Error)![]u8 {
-    const data = try nativeBytes(buffer);
     defer freeBuffer(buffer);
+    const data = try nativeBytes(buffer);
     return allocator.dupe(u8, data);
 }
 
 fn takeFixed(comptime len: usize, buffer: c.lxmss_buffer) Error![len]u8 {
-    const data = try nativeBytes(buffer);
     defer freeBuffer(buffer);
+    const data = try nativeBytes(buffer);
     if (data.len != len) return error.InvalidNativeEncoding;
     return data[0..len].*;
 }

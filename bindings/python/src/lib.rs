@@ -1,19 +1,30 @@
-use std::panic::{catch_unwind, AssertUnwindSafe};
+//! Python bindings for leanXMSS post-quantum signatures.
 
-use lean_xmss::{LeafIndex, Message, PublicKey, SecretKey, Signature};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use lean_xmss::{
+    Error, LOG_LIFETIME, LeafIndex, MESSAGE_LEN, Message, PUBLIC_KEY_LEN, PublicKey, SEED_LEN,
+    SIGNATURE_LEN, SecretKey, Signature,
+};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyType};
 use pyo3::wrap_pyfunction;
 
-create_exception!(py_lean_xmss, LeanXmssError, PyException);
+create_exception!(
+    py_lean_xmss,
+    LeanXmssError,
+    PyException,
+    "Unexpected native error from lean-xmss."
+);
 
-fn api_error(error: lean_xmss::Error) -> PyErr {
+fn api_error(error: Error) -> PyErr {
     match error {
-        lean_xmss::Error::InvalidLength { .. } | lean_xmss::Error::InvalidXmssCache => {
-            PyValueError::new_err(error.to_string())
-        }
+        Error::InvalidLength { .. }
+        | Error::InvalidPruning { .. }
+        | Error::InvalidCache
+        | Error::InvalidLeafIndex { .. } => PyValueError::new_err(error.to_string()),
         _ => LeanXmssError::new_err(error.to_string()),
     }
 }
@@ -44,21 +55,25 @@ fn message(bytes: &[u8]) -> PyResult<Message> {
     fixed(bytes, "message")
 }
 
-fn xmss_public_key(bytes: &[u8]) -> PyResult<PublicKey> {
+fn public_key(bytes: &[u8]) -> PyResult<PublicKey> {
     PublicKey::from_bytes(bytes).map_err(api_error)
 }
 
-fn xmss_signature(bytes: &[u8]) -> PyResult<Signature> {
+fn signature(bytes: &[u8]) -> PyResult<Signature> {
     Signature::from_bytes(bytes).map_err(api_error)
 }
 
-#[pyclass(name = "XmssSecretKey", frozen, module = "py_lean_xmss")]
-struct PyXmssSecretKey {
+/// A stateful leanXMSS secret key.
+///
+/// Never sign two different messages at the same leaf index.
+#[pyclass(name = "SecretKey", frozen, module = "py_lean_xmss")]
+struct PySecretKey {
     inner: SecretKey,
 }
 
 #[pymethods]
-impl PyXmssSecretKey {
+impl PySecretKey {
+    /// Generates a full key from OS randomness. Slow: keep its cache.
     #[classmethod]
     fn generate(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
         Ok(Self {
@@ -66,6 +81,7 @@ impl PyXmssSecretKey {
         })
     }
 
+    /// Derives a full key from its 32-byte seed.
     #[classmethod]
     fn from_seed(_cls: &Bound<'_, PyType>, py: Python<'_>, seed: &[u8]) -> PyResult<Self> {
         let seed = fixed(seed, "seed")?;
@@ -74,6 +90,7 @@ impl PyXmssSecretKey {
         })
     }
 
+    /// Derives a pruned key with leaf indices `[0, 2^b - 1]`. Fails if `b > 32`.
     #[classmethod]
     fn from_seed_pruned(
         _cls: &Bound<'_, PyType>,
@@ -83,17 +100,17 @@ impl PyXmssSecretKey {
     ) -> PyResult<Self> {
         let seed = fixed(seed, "seed")?;
         Ok(Self {
-            inner: native(py, move || SecretKey::pruned(seed, b))?.map_err(api_error)?,
+            inner: native(py, move || SecretKey::from_seed_pruned(seed, b))?.map_err(api_error)?,
         })
     }
 
+    /// Decodes a full key from its 32-byte seed (alias of `from_seed`).
     #[classmethod]
-    fn from_bytes(_cls: &Bound<'_, PyType>, py: Python<'_>, data: &[u8]) -> PyResult<Self> {
-        Ok(Self {
-            inner: native(py, || SecretKey::from_bytes(data))?.map_err(api_error)?,
-        })
+    fn from_bytes(cls: &Bound<'_, PyType>, py: Python<'_>, data: &[u8]) -> PyResult<Self> {
+        Self::from_seed(cls, py, data)
     }
 
+    /// Loads a key from its 32-byte seed, authentic 40-byte public key, and tree cache.
     #[classmethod]
     fn from_cache_bytes(
         _cls: &Bound<'_, PyType>,
@@ -102,7 +119,7 @@ impl PyXmssSecretKey {
         public_key: &[u8],
         cache: &[u8],
     ) -> PyResult<Self> {
-        let public_key = xmss_public_key(public_key)?;
+        let public_key = self::public_key(public_key)?;
         let seed = fixed(seed, "seed")?;
         Ok(Self {
             inner: native(py, move || {
@@ -112,24 +129,29 @@ impl PyXmssSecretKey {
         })
     }
 
+    /// Returns the 32-byte secret seed.
     fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
         PyBytes::new(py, &self.inner.to_bytes())
     }
 
+    /// Returns the key's tree cache (no secret material) for `from_cache_bytes`.
     fn cache_to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
         PyBytes::new(py, &self.inner.cache_to_bytes())
     }
 
+    /// The 40-byte public key.
     #[getter]
     fn public_key<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
         PyBytes::new(py, &self.inner.public_key().to_bytes())
     }
 
+    /// Inclusive `(first, last)` leaf index range the key signs at.
     #[getter]
     fn leaf_indices(&self) -> (LeafIndex, LeafIndex) {
         self.inner.leaf_indices().into_inner()
     }
 
+    /// Signs a 40-byte message at `leaf_index`, returning a 2264-byte signature.
     fn sign<'py>(
         &self,
         py: Python<'py>,
@@ -137,23 +159,38 @@ impl PyXmssSecretKey {
         leaf_index: LeafIndex,
     ) -> PyResult<Bound<'py, PyBytes>> {
         let msg = self::message(message)?;
-        let signature =
-            native(py, || self.inner.sign(&msg, leaf_index))?.map_err(api_error)?;
-        Ok(PyBytes::new(py, &signature.to_bytes()))
+        let sig = native(py, || self.inner.sign(&msg, leaf_index))?.map_err(api_error)?;
+        Ok(PyBytes::new(py, &sig.to_bytes()))
+    }
+
+    fn __repr__(&self) -> String {
+        let pk = self.inner.public_key().to_bytes();
+        let (first, last) = self.inner.leaf_indices().into_inner();
+        format!(
+            "SecretKey(public_key=0x{:02x}{:02x}{:02x}{:02x}..., leaf_indices=({first}, {last}))",
+            pk[0], pk[1], pk[2], pk[3]
+        )
     }
 }
 
+/// Returns `True` if `signature` is a valid leanXMSS signature of `message` under `public_key`.
+///
+/// Raises `ValueError` if any input has the wrong byte length.
 #[pyfunction]
 fn verify(
     py: Python<'_>,
     public_key: &[u8],
     message: &[u8],
     signature: &[u8],
-) -> PyResult<()> {
-    let public_key = xmss_public_key(public_key)?;
+) -> PyResult<bool> {
+    let public_key = self::public_key(public_key)?;
     let message = self::message(message)?;
-    let signature = xmss_signature(signature)?;
-    native(py, move || public_key.verify(&message, &signature))?.map_err(api_error)
+    let signature = self::signature(signature)?;
+    match native(py, move || public_key.verify(&message, &signature))? {
+        Ok(()) => Ok(true),
+        Err(Error::VerificationFailed { .. }) => Ok(false),
+        Err(error) => Err(api_error(error)),
+    }
 }
 
 fn pep440_version(version: &str) -> String {
@@ -176,15 +213,25 @@ fn py_lean_xmss(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
         [
             "__version__",
             "PROTOCOL_VERSION",
+            "PUBLIC_KEY_LEN",
+            "MESSAGE_LEN",
+            "SEED_LEN",
+            "SIGNATURE_LEN",
+            "LOG_LIFETIME",
             "LeanXmssError",
-            "XmssSecretKey",
+            "SecretKey",
             "verify",
         ],
     )?;
     module.add("__version__", pep440_version(env!("CARGO_PKG_VERSION")))?;
     module.add("PROTOCOL_VERSION", lean_xmss::PROTOCOL_VERSION)?;
+    module.add("PUBLIC_KEY_LEN", PUBLIC_KEY_LEN)?;
+    module.add("MESSAGE_LEN", MESSAGE_LEN)?;
+    module.add("SEED_LEN", SEED_LEN)?;
+    module.add("SIGNATURE_LEN", SIGNATURE_LEN)?;
+    module.add("LOG_LIFETIME", LOG_LIFETIME)?;
     module.add("LeanXmssError", py.get_type::<LeanXmssError>())?;
-    module.add_class::<PyXmssSecretKey>()?;
+    module.add_class::<PySecretKey>()?;
     module.add_function(wrap_pyfunction!(verify, module)?)?;
     Ok(())
 }

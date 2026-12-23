@@ -145,22 +145,29 @@ fn run(cmd: &mut Command, what: &str) {
     assert!(status.success(), "failed to {what} ({cmd:?}): {status}");
 }
 
-fn find_llvm_tool(env_name: &str, tool: &str) -> String {
-    if let Ok(path) = env::var(env_name) {
-        if !path.is_empty() {
-            return path;
-        }
+fn try_find_llvm_tool(env_name: &str, tool: &str) -> Option<String> {
+    if let Ok(path) = env::var(env_name)
+        && !path.is_empty()
+    {
+        return Some(path);
     }
     if let Some(path) = rustc_llvm_bin(tool) {
-        return path.to_string_lossy().into_owned();
+        return Some(path.to_string_lossy().into_owned());
     }
-    if Command::new(tool).arg("--version").output().is_ok() {
-        return tool.to_owned();
-    }
-    panic!(
-        "{tool} not found: add the llvm-tools component to the Rust toolchain \
-         (`rustup component add llvm-tools`), put {tool} on PATH, or set {env_name}"
-    );
+    Command::new(tool)
+        .arg("--version")
+        .output()
+        .is_ok()
+        .then(|| tool.to_owned())
+}
+
+fn find_llvm_tool(env_name: &str, tool: &str) -> String {
+    try_find_llvm_tool(env_name, tool).unwrap_or_else(|| {
+        panic!(
+            "{tool} not found: add the llvm-tools component to the Rust toolchain \
+             (`rustup component add llvm-tools`), put {tool} on PATH, or set {env_name}"
+        )
+    })
 }
 
 /// Panics unless `objcopy` has `--set-symbol-visibility`, which `llvm-objcopy` gained in LLVM 19:
@@ -179,19 +186,7 @@ fn require_symbol_visibility(objcopy: &str) {
 }
 
 fn find_llvm_tool_or(env_name: &str, tool: &str, fallback: &str) -> String {
-    if let Ok(path) = env::var(env_name) {
-        if !path.is_empty() {
-            return path;
-        }
-    }
-    if let Some(path) = rustc_llvm_bin(tool) {
-        return path.to_string_lossy().into_owned();
-    }
-    if Command::new(tool).arg("--version").output().is_ok() {
-        tool.to_owned()
-    } else {
-        fallback.to_owned()
-    }
+    try_find_llvm_tool(env_name, tool).unwrap_or_else(|| fallback.to_owned())
 }
 
 fn rustc_llvm_bin(tool: &str) -> Option<PathBuf> {

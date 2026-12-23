@@ -24,18 +24,16 @@ use std::fmt;
 use std::ops::RangeInclusive;
 
 use lean_xmss_core::{
-    key_gen, sign as xmss_sign, LeafIndex as UpstreamLeafIndex, LeanXmssExpandedSecretKey,
-    LeanXmssPublicKey, LeanXmssSignature, SecretKey as UpstreamSecretKey,
-    LOG_LIFETIME as UPSTREAM_LOG_LIFETIME, SECRET_KEY_LEN as UPSTREAM_SECRET_KEY_LEN, SIG_SIZE,
+    LeafIndex as UpstreamLeafIndex, LeanXmssExpandedSecretKey, LeanXmssPublicKey,
+    LeanXmssSignature, LOG_LIFETIME as UPSTREAM_LOG_LIFETIME,
+    SECRET_KEY_LEN as UPSTREAM_SECRET_KEY_LEN, SIG_SIZE, SecretKey as UpstreamSecretKey, key_gen,
+    sign as xmss_sign,
 };
 
 use crate::{Encoding, Error, Message, PUBLIC_KEY_LEN};
 
 /// Byte length of a seed, the whole secret material of a key.
 pub const SEED_LEN: usize = UPSTREAM_SECRET_KEY_LEN;
-
-/// Byte length of an encoded secret key, which is its seed.
-pub const SECRET_KEY_LEN: usize = SEED_LEN;
 
 /// Byte length of an encoded signature.
 ///
@@ -78,8 +76,8 @@ impl PublicKey {
     ///
     /// Fails when the input is not 40 bytes long.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        let array = bytes.try_into().map_err(|_| Error::InvalidLength {
-            encoding: Encoding::XmssPublicKey,
+        let array: &[u8; PUBLIC_KEY_LEN] = bytes.try_into().map_err(|_| Error::InvalidLength {
+            encoding: Encoding::PublicKey,
             expected: PUBLIC_KEY_LEN,
             actual: bytes.len(),
         })?;
@@ -108,10 +106,30 @@ impl PublicKey {
         if proved_xmss::verify_bytes(&pk_bytes, message, &sig_bytes) {
             Ok(())
         } else {
-            Err(Error::XmssVerify {
+            Err(Error::VerificationFailed {
                 leaf_index: signature.leaf_index(),
             })
         }
+    }
+}
+
+impl From<[u8; PUBLIC_KEY_LEN]> for PublicKey {
+    fn from(bytes: [u8; PUBLIC_KEY_LEN]) -> Self {
+        Self(LeanXmssPublicKey::from_bytes(&bytes))
+    }
+}
+
+impl From<PublicKey> for [u8; PUBLIC_KEY_LEN] {
+    fn from(key: PublicKey) -> Self {
+        key.to_bytes()
+    }
+}
+
+impl TryFrom<&[u8]> for PublicKey {
+    type Error = Error;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
+        Self::from_bytes(bytes)
     }
 }
 
@@ -159,25 +177,26 @@ impl SecretKey {
     /// # Errors
     ///
     /// Fails when `b` is above 32.
-    pub fn pruned(mut seed: Seed, b: u32) -> Result<Self, Error> {
+    pub fn from_seed_pruned(mut seed: Seed, b: u32) -> Result<Self, Error> {
         let Some(expanded) = LeanXmssExpandedSecretKey::pruned(&seed, b) else {
             lean_xmss_core::internals::wipe(&mut seed);
-            return Err(Error::InvalidXmssPruning { b });
+            return Err(Error::InvalidPruning { b });
         };
         Ok(Self { seed, expanded })
     }
 
     /// Decodes a key from its 32-byte seed, as slowly as [`Self::generate`].
     ///
-    /// This builds the full key. Restore a pruned key with [`Self::pruned`] or from its cache.
+    /// This builds the full key. Restore a pruned key with [`Self::from_seed_pruned`] or from its
+    /// cache.
     ///
     /// # Errors
     ///
     /// Fails when the input is not 32 bytes long.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
         let seed = bytes.try_into().map_err(|_| Error::InvalidLength {
-            encoding: Encoding::XmssSecretKey,
-            expected: SECRET_KEY_LEN,
+            encoding: Encoding::SecretKey,
+            expected: SEED_LEN,
             actual: bytes.len(),
         })?;
         Ok(Self::from_seed(seed))
@@ -187,7 +206,7 @@ impl SecretKey {
     ///
     /// The bytes are secret key material.
     #[must_use]
-    pub fn to_bytes(&self) -> [u8; SECRET_KEY_LEN] {
+    pub fn to_bytes(&self) -> Seed {
         self.seed
     }
 
@@ -216,10 +235,11 @@ impl SecretKey {
         public_key: &PublicKey,
         cache: &[u8],
     ) -> Result<Self, Error> {
-        let Some(expanded) = LeanXmssExpandedSecretKey::from_cache_bytes(&seed, &public_key.0, cache)
+        let Some(expanded) =
+            LeanXmssExpandedSecretKey::from_cache_bytes(&seed, &public_key.0, cache)
         else {
             lean_xmss_core::internals::wipe(&mut seed);
-            return Err(Error::InvalidXmssCache);
+            return Err(Error::InvalidCache);
         };
         Ok(Self { seed, expanded })
     }
@@ -250,9 +270,23 @@ impl SecretKey {
     /// probability below `exp(-2^15)`.
     pub fn sign(&self, message: &Message, leaf_index: LeafIndex) -> Result<Signature, Error> {
         if !self.leaf_indices().contains(&leaf_index) {
-            return Err(Error::XmssLeafIndex { leaf_index });
+            return Err(Error::InvalidLeafIndex { leaf_index });
         }
         Ok(Signature(xmss_sign(&self.expanded, message, leaf_index)))
+    }
+}
+
+impl From<Seed> for SecretKey {
+    fn from(seed: Seed) -> Self {
+        Self::from_seed(seed)
+    }
+}
+
+impl TryFrom<&[u8]> for SecretKey {
+    type Error = Error;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
+        Self::from_bytes(bytes)
     }
 }
 
@@ -283,8 +317,8 @@ impl Signature {
     ///
     /// Fails when the input is not 2264 bytes long.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        let array = bytes.try_into().map_err(|_| Error::InvalidLength {
-            encoding: Encoding::XmssSignature,
+        let array: &[u8; SIGNATURE_LEN] = bytes.try_into().map_err(|_| Error::InvalidLength {
+            encoding: Encoding::Signature,
             expected: SIGNATURE_LEN,
             actual: bytes.len(),
         })?;
@@ -301,6 +335,26 @@ impl Signature {
     #[must_use]
     pub fn leaf_index(&self) -> LeafIndex {
         self.0.leaf_index()
+    }
+}
+
+impl From<[u8; SIGNATURE_LEN]> for Signature {
+    fn from(bytes: [u8; SIGNATURE_LEN]) -> Self {
+        Self(LeanXmssSignature::from_bytes(&bytes))
+    }
+}
+
+impl From<Signature> for [u8; SIGNATURE_LEN] {
+    fn from(signature: Signature) -> Self {
+        signature.to_bytes()
+    }
+}
+
+impl TryFrom<&[u8]> for Signature {
+    type Error = Error;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
+        Self::from_bytes(bytes)
     }
 }
 

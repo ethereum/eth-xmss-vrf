@@ -23,8 +23,6 @@ pub fn build(b: *std.Build) void {
         lean_xmss.linkSystemLibrary("dl", .{});
         lean_xmss.linkSystemLibrary("pthread", .{});
         lean_xmss.linkSystemLibrary("unwind", .{});
-    } else if (target.result.os.tag == .macos) {
-        lean_xmss.linkFramework("Foundation", .{});
     } else if (target.result.os.tag == .windows) {
         for ([_][]const u8{ "kernel32", "ntdll", "userenv", "ws2_32", "dbghelp", "api-ms-win-core-synch-l1-2-0", "unwind" }) |name| {
             lean_xmss.linkSystemLibrary(name, .{});

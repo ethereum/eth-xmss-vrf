@@ -6,8 +6,7 @@
 //! (reduced mod 256) at leaf index `0xA5C37E19`; in `known_answer_rejects.hex` one case per line, a
 //! name, then a public key, a message and a signature in hex, each of which the scheme rejects.
 
-use lean_xmss::xmss::{LeafIndex, PublicKey, Signature};
-use lean_xmss::{Error, Message};
+use lean_xmss::{Error, LeafIndex, Message, PublicKey, Signature};
 
 const KNOWN_ANSWER: &str = "tests/lean_xmss/known_answer.hex";
 const REJECTS: &str = "tests/lean_xmss/known_answer_rejects.hex";
@@ -50,7 +49,7 @@ fn the_known_answer_verifies_and_a_changed_leaf_index_does_not() {
     let moved = Signature::from_bytes(&moved).unwrap();
     assert_eq!(
         public_key.verify(&message(), &moved),
-        Err(Error::XmssVerify {
+        Err(Error::VerificationFailed {
             leaf_index: KNOWN_LEAF_INDEX + 1
         })
     );
@@ -69,6 +68,6 @@ fn every_rejected_case_is_rejected() {
         let signature = Signature::from_bytes(signature).unwrap();
         let verdict = public_key.verify(message.try_into().unwrap(), &signature);
         let leaf_index = signature.leaf_index();
-        assert_eq!(verdict, Err(Error::XmssVerify { leaf_index }), "{name}");
+        assert_eq!(verdict, Err(Error::VerificationFailed { leaf_index }), "{name}");
     }
 }

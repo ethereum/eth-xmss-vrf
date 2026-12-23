@@ -29,7 +29,7 @@ Issues = "https://github.com/ethereum/lean-xmss-signatures/issues"
 
 [tool.maturin]
 features = ["pyo3/extension-module"]
-include = ["py.typed", "py_lean_xmss.pyi"]
+include = [{ path = "py_lean_xmss.pyi", format = "sdist" }]
 # `uv run`'s editable install builds in release too: debug builds sign far slower.
 profile = "release"
 

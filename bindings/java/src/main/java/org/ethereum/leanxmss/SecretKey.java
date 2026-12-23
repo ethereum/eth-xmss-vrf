@@ -7,33 +7,44 @@ import java.util.Objects;
  * A stateful leanXMSS secret key that signs at unsigned 32-bit leaf indices. Never sign two
  * different messages at the same leaf index. Close it promptly to release its native allocation.
  */
-public final class XmssSecretKey implements AutoCloseable {
+public final class SecretKey implements AutoCloseable {
+    /** Inclusive range {@code [first, last]} of unsigned 32-bit leaf indices a key signs at. */
+    public record LeafRange(long first, long last) {}
+
     private final NativeHandle handle;
+    private final LeafRange leafRange;
 
-    private XmssSecretKey(MemorySegment pointer) {
+    private SecretKey(MemorySegment pointer) {
         handle = new NativeHandle(pointer, Native::destroyKey);
+        try (NativeHandle.Borrow borrowed = handle.borrow()) {
+            leafRange = Native.leafIndices(borrowed.pointer());
+        } catch (RuntimeException | Error err) {
+            handle.close();
+            throw err;
+        }
     }
 
-    public static XmssSecretKey generate() {
-        return new XmssSecretKey(Native.generate());
+    public static SecretKey generate() {
+        return new SecretKey(Native.generate());
     }
 
-    public static XmssSecretKey fromSeed(byte[] seed) {
-        return new XmssSecretKey(Native.fromBytes(Native.requireLength(seed, Native.SEED_LENGTH, "seed")));
+    public static SecretKey fromSeed(byte[] seed) {
+        return new SecretKey(Native.fromBytes(Native.requireLength(seed, Native.SEED_LENGTH, "seed")));
     }
 
-    public static XmssSecretKey fromSeedPruned(byte[] seed, long b) {
-        return new XmssSecretKey(Native.fromSeedPruned(Native.requireLength(seed, Native.SEED_LENGTH, "seed"), b));
+    public static SecretKey fromSeedPruned(byte[] seed, long b) {
+        return new SecretKey(Native.fromSeedPruned(Native.requireLength(seed, Native.SEED_LENGTH, "seed"), b));
     }
 
-    public static XmssSecretKey fromBytes(byte[] bytes) {
-        return new XmssSecretKey(Native.fromBytes(Objects.requireNonNull(bytes, "bytes")));
+    /** Alias of {@link #fromSeed(byte[])}. */
+    public static SecretKey fromBytes(byte[] bytes) {
+        return fromSeed(bytes);
     }
 
-    public static XmssSecretKey fromCacheBytes(byte[] seed, byte[] publicKey, byte[] cache) {
+    public static SecretKey fromCacheBytes(byte[] seed, byte[] publicKey, byte[] cache) {
         Native.requireLength(seed, Native.SEED_LENGTH, "seed");
         Native.requireLength(publicKey, Native.PUBLIC_KEY_LENGTH, "publicKey");
-        return new XmssSecretKey(Native.fromCacheBytes(seed, publicKey, Objects.requireNonNull(cache, "cache")));
+        return new SecretKey(Native.fromCacheBytes(seed, publicKey, Objects.requireNonNull(cache, "cache")));
     }
 
     public byte[] toBytes() {
@@ -54,16 +65,16 @@ public final class XmssSecretKey implements AutoCloseable {
         }
     }
 
+    public LeafRange leafIndices() {
+        return leafRange;
+    }
+
     public long firstLeafIndex() {
-        try (NativeHandle.Borrow borrowed = handle.borrow()) {
-            return Native.leafIndices(borrowed.pointer())[0];
-        }
+        return leafRange.first();
     }
 
     public long lastLeafIndex() {
-        try (NativeHandle.Borrow borrowed = handle.borrow()) {
-            return Native.leafIndices(borrowed.pointer())[1];
-        }
+        return leafRange.last();
     }
 
     public byte[] sign(byte[] message, long leafIndex) {

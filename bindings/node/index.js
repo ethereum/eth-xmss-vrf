@@ -896,11 +896,11 @@ function __napiStampBindingTarget(exportsObject, target) {
 // linked import resolves to `undefined`.
 module.exports.__napiBindingTarget = __napiStampBindingTarget(nativeBinding, __napiLoadedBindingTarget)
 module.exports = nativeBinding
-module.exports.XmssSecretKey = nativeBinding.XmssSecretKey
-module.exports.generateXmssSecretKey = nativeBinding.generateXmssSecretKey
+module.exports.SecretKey = nativeBinding.SecretKey
+module.exports.LOG_LIFETIME = nativeBinding.LOG_LIFETIME
+module.exports.MESSAGE_LEN = nativeBinding.MESSAGE_LEN
 module.exports.PROTOCOL_VERSION = nativeBinding.PROTOCOL_VERSION
+module.exports.PUBLIC_KEY_LEN = nativeBinding.PUBLIC_KEY_LEN
+module.exports.SEED_LEN = nativeBinding.SEED_LEN
+module.exports.SIGNATURE_LEN = nativeBinding.SIGNATURE_LEN
 module.exports.verify = nativeBinding.verify
-module.exports.xmssSecretKeyFromBytes = nativeBinding.xmssSecretKeyFromBytes
-module.exports.xmssSecretKeyFromCacheBytes = nativeBinding.xmssSecretKeyFromCacheBytes
-module.exports.xmssSecretKeyFromSeed = nativeBinding.xmssSecretKeyFromSeed
-module.exports.xmssSecretKeyFromSeedPruned = nativeBinding.xmssSecretKeyFromSeedPruned

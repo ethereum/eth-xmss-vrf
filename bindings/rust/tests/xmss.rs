@@ -1,7 +1,8 @@
 //! leanXMSS keys, signatures and their byte encodings.
 
-use lean_xmss::xmss::{LeafIndex, PublicKey, SecretKey, Signature, SIGNATURE_LEN};
-use lean_xmss::{Encoding, Error, PUBLIC_KEY_LEN};
+use lean_xmss::{
+    Encoding, Error, LeafIndex, PublicKey, SecretKey, Signature, PUBLIC_KEY_LEN, SIGNATURE_LEN,
+};
 use proptest::collection::vec;
 use proptest::prelude::*;
 
@@ -10,7 +11,7 @@ fn signs_and_verifies_across_its_range_only() {
     let message = [0x42; 40];
 
     // A key pruned at 3 signs at the leaf indices 0 to 7.
-    let key = SecretKey::pruned([1; 32], 3).unwrap();
+    let key = SecretKey::from_seed_pruned([1; 32], 3).unwrap();
     assert_eq!(key.leaf_indices(), 0..=7);
 
     for leaf_index in [0, 2, 7] {
@@ -24,28 +25,28 @@ fn signs_and_verifies_across_its_range_only() {
     // It signs at no leaf from 8 on.
     for leaf_index in [8, LeafIndex::MAX] {
         let error = key.sign(&message, leaf_index).unwrap_err();
-        assert_eq!(error, Error::XmssLeafIndex { leaf_index });
+        assert_eq!(error, Error::InvalidLeafIndex { leaf_index });
     }
 }
 
 #[test]
 fn rejects_a_pruning_above_32() {
-    let error = SecretKey::pruned([1; 32], 33).unwrap_err();
-    assert_eq!(error, Error::InvalidXmssPruning { b: 33 });
+    let error = SecretKey::from_seed_pruned([1; 32], 33).unwrap_err();
+    assert_eq!(error, Error::InvalidPruning { b: 33 });
     assert_eq!(error.to_string(), "leanXMSS pruning b = 33 is above 32");
 }
 
 #[test]
 fn a_pruned_public_key_depends_on_b() {
-    let key = SecretKey::pruned([1; 32], 3).unwrap();
-    let longer = SecretKey::pruned([1; 32], 4).unwrap();
+    let key = SecretKey::from_seed_pruned([1; 32], 3).unwrap();
+    let longer = SecretKey::from_seed_pruned([1; 32], 4).unwrap();
     assert_ne!(key.public_key(), longer.public_key());
 }
 
 #[test]
 fn verify_rejects_another_message_and_another_key() {
-    let key = SecretKey::pruned([2; 32], 3).unwrap();
-    let other_key = SecretKey::pruned([3; 32], 3).unwrap();
+    let key = SecretKey::from_seed_pruned([2; 32], 3).unwrap();
+    let other_key = SecretKey::from_seed_pruned([3; 32], 3).unwrap();
     let message = [0x42; 40];
     let signature = key.sign(&message, 7).unwrap();
 
@@ -60,20 +61,20 @@ fn verify_rejects_another_message_and_another_key() {
         (other_key.public_key(), message),
     ] {
         let error = public_key.verify(&message, &signature).unwrap_err();
-        assert_eq!(error, Error::XmssVerify { leaf_index: 7 });
+        assert_eq!(error, Error::VerificationFailed { leaf_index: 7 });
     }
 }
 
 #[test]
 fn secret_key_encodes_as_its_seed() {
     let seed = [4; 32];
-    let key = SecretKey::pruned(seed, 4).unwrap();
+    let key = SecretKey::from_seed_pruned(seed, 4).unwrap();
 
     // The encoding is the seed itself: 32 bytes, no expanded state.
     assert_eq!(key.to_bytes(), seed);
 
     // The seed and b rebuild the same key.
-    let restored = SecretKey::pruned(key.to_bytes(), 4).unwrap();
+    let restored = SecretKey::from_seed_pruned(key.to_bytes(), 4).unwrap();
     assert_eq!(restored.public_key(), key.public_key());
     let signature = restored.sign(&[7; 40], 9).unwrap();
     key.public_key().verify(&[7; 40], &signature).unwrap();
@@ -82,7 +83,7 @@ fn secret_key_encodes_as_its_seed() {
 #[test]
 fn key_loads_from_its_tree_cache() {
     let seed = [5; 32];
-    let key = SecretKey::pruned(seed, 4).unwrap();
+    let key = SecretKey::from_seed_pruned(seed, 4).unwrap();
     let message = [0x42; 40];
     let leaf_index = 9;
 
@@ -101,7 +102,7 @@ fn key_loads_from_its_tree_cache() {
     // A truncated cache, a tampered one, or another key's is refused.
     let mut tampered = cache.clone();
     *tampered.last_mut().unwrap() ^= 1;
-    let other = SecretKey::pruned([6; 32], 4).unwrap().public_key();
+    let other = SecretKey::from_seed_pruned([6; 32], 4).unwrap().public_key();
     for (public_key, bytes) in [
         (key.public_key(), &cache[1..]),
         (key.public_key(), &tampered[..]),
@@ -109,14 +110,14 @@ fn key_loads_from_its_tree_cache() {
     ] {
         assert_eq!(
             SecretKey::from_cache_bytes(seed, &public_key, bytes).unwrap_err(),
-            Error::InvalidXmssCache
+            Error::InvalidCache
         );
     }
 }
 
 #[test]
 fn debug_output_never_contains_the_seed() {
-    let key = SecretKey::pruned([0xab; 32], 0).unwrap();
+    let key = SecretKey::from_seed_pruned([0xab; 32], 0).unwrap();
 
     // The rendering is exactly the public key and an elision marker: nothing else.
     //
@@ -157,9 +158,9 @@ proptest! {
         // A 32-byte secret key is left undecoded: decoding it builds the whole tree.
         let secret_key = (len != 32).then(|| SecretKey::from_bytes(&bytes).err()).flatten();
         let cases = [
-            (Encoding::XmssPublicKey, PUBLIC_KEY_LEN, PublicKey::from_bytes(&bytes).err()),
-            (Encoding::XmssSecretKey, 32, secret_key),
-            (Encoding::XmssSignature, SIGNATURE_LEN, Signature::from_bytes(&bytes).err()),
+            (Encoding::PublicKey, PUBLIC_KEY_LEN, PublicKey::from_bytes(&bytes).err()),
+            (Encoding::SecretKey, 32, secret_key),
+            (Encoding::Signature, SIGNATURE_LEN, Signature::from_bytes(&bytes).err()),
         ];
         for (encoding, expected, error) in cases {
             // Any other length fails, and the error names all three facts.

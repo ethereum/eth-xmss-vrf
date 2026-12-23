@@ -3,20 +3,24 @@
 package leanxmss
 
 import (
-	"bytes"
 	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
+var _ io.Closer = (*SecretKey)(nil)
+
 func TestSignsAndVerifiesAcrossRange(t *testing.T) {
-	var seed [32]byte
+	var seed Seed
 	for i := range seed {
 		seed[i] = 7
 	}
-	var message, other [40]byte
+	var message, other Message
 	for i := range message {
 		message[i] = 0x42
 		other[i] = 0x43
@@ -61,20 +65,20 @@ func TestSignsAndVerifiesAcrossRange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binary.BigEndian.Uint32(sig[:4]) != 5 {
-		t.Fatalf("signature leaf index = %d, want 5", binary.BigEndian.Uint32(sig[:4]))
+	if sig.LeafIndex() != 5 {
+		t.Fatalf("signature leaf index = %d, want 5", sig.LeafIndex())
 	}
 
 	if err := Verify(pk, message, sig); err != nil {
 		t.Fatalf("valid signature rejected: %v", err)
 	}
-	if err := Verify(pk, other, sig); err == nil {
-		t.Fatal("wrong message accepted")
+	if err := Verify(pk, other, sig); !errors.Is(err, ErrInvalidSignature) {
+		t.Fatalf("wrong message: err = %v, want ErrInvalidSignature", err)
 	}
 	moved := sig
 	binary.BigEndian.PutUint32(moved[:4], 6)
-	if err := Verify(pk, message, moved); err == nil {
-		t.Fatal("moved leaf index accepted")
+	if err := Verify(pk, message, moved); !errors.Is(err, ErrInvalidSignature) {
+		t.Fatalf("moved leaf index: err = %v, want ErrInvalidSignature", err)
 	}
 
 	// Cache round trip.
@@ -98,11 +102,15 @@ func TestSignsAndVerifiesAcrossRange(t *testing.T) {
 		t.Fatal("truncated cache accepted")
 	}
 
-	// Closing invalidates subsequent calls.
-	loaded.Close()
-	loaded.Close()
-	if _, err := loaded.PublicKey(); err == nil {
-		t.Fatal("closed key still returned public key")
+	// Closing invalidates subsequent calls and is idempotent.
+	if err := loaded.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := loaded.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loaded.PublicKey(); !errors.Is(err, ErrClosed) {
+		t.Fatalf("closed key PublicKey err = %v, want ErrClosed", err)
 	}
 }
 
@@ -114,9 +122,9 @@ func TestKnownAnswer(t *testing.T) {
 	fields := strings.Fields(string(data))
 	pkBytes := unhex(t, fields[0])
 	sigBytes := unhex(t, fields[1])
-	var pk [40]byte
+	var pk PublicKey
 	var sig Signature
-	var msg [40]byte
+	var msg Message
 	copy(pk[:], pkBytes)
 	copy(sig[:], sigBytes)
 	for i := range msg {
@@ -128,14 +136,12 @@ func TestKnownAnswer(t *testing.T) {
 	if ProtocolVersion() < 1 {
 		t.Fatalf("ProtocolVersion = %d, want >= 1", ProtocolVersion())
 	}
-	// Verify rejects tampered pk
+
+	// Verify rejects tampered pk.
 	pkBad := pk
 	pkBad[0] ^= 1
-	if err := Verify(pkBad, msg, sig); err == nil {
-		t.Fatal("tampered pk accepted")
-	}
-	if bytes.Equal(pk[:], pkBad[:]) {
-		t.Fatal("unreachable")
+	if err := Verify(pkBad, msg, sig); !errors.Is(err, ErrInvalidSignature) {
+		t.Fatalf("tampered pk: err = %v, want ErrInvalidSignature", err)
 	}
 
 	// Every case in known_answer_rejects.hex must be rejected.
@@ -151,39 +157,23 @@ func TestKnownAnswer(t *testing.T) {
 		parts := strings.Fields(line)
 		name := parts[0]
 		raw := unhex(t, strings.Join(parts[1:], ""))
-		var rpk, rmsg [40]byte
+		var rpk PublicKey
+		var rmsg Message
 		var rsig Signature
-		copy(rpk[:], raw[:40])
-		copy(rmsg[:], raw[40:80])
-		copy(rsig[:], raw[80:])
-		if err := Verify(rpk, rmsg, rsig); err == nil {
-			t.Fatalf("reject vector %q unexpectedly verified", name)
+		copy(rpk[:], raw[:PublicKeyLen])
+		copy(rmsg[:], raw[PublicKeyLen:PublicKeyLen+MessageLen])
+		copy(rsig[:], raw[PublicKeyLen+MessageLen:])
+		if err := Verify(rpk, rmsg, rsig); !errors.Is(err, ErrInvalidSignature) {
+			t.Fatalf("reject vector %q: err = %v, want ErrInvalidSignature", name, err)
 		}
 	}
 }
 
 func unhex(t *testing.T, s string) []byte {
 	t.Helper()
-	out := make([]byte, len(s)/2)
-	for i := 0; i < len(out); i++ {
-		hi := fromHexNibble(t, s[2*i])
-		lo := fromHexNibble(t, s[2*i+1])
-		out[i] = (hi << 4) | lo
+	out, err := hex.DecodeString(s)
+	if err != nil {
+		t.Fatalf("invalid hex: %v", err)
 	}
 	return out
-}
-
-func fromHexNibble(t *testing.T, b byte) byte {
-	t.Helper()
-	switch {
-	case b >= '0' && b <= '9':
-		return b - '0'
-	case b >= 'a' && b <= 'f':
-		return b - 'a' + 10
-	case b >= 'A' && b <= 'F':
-		return b - 'A' + 10
-	default:
-		t.Fatalf("invalid hex char %q", b)
-		return 0
-	}
 }

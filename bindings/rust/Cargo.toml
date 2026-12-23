@@ -1,10 +1,11 @@
 [package]
 name = "lean-xmss"
 version.workspace = true
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 publish = false
 description = "Safe Rust API for leanXMSS post-quantum signatures"
-license = "MIT OR Apache-2.0"
+license.workspace = true
 repository = "https://github.com/ethereum/lean-xmss-signatures"
 readme = "README.md"
 keywords = ["cryptography", "signature", "xmss", "leanxmss", "post-quantum"]
@@ -23,11 +24,5 @@ proptest = { version = "1.12", default-features = false, features = ["std"] }
 name = "verify"
 harness = false
 
-[lints.rust]
-missing_debug_implementations = "warn"
-missing_docs = "warn"
-unreachable_pub = "warn"
-unsafe_code = "forbid"
-
-[lints.clippy]
-pedantic = { level = "warn", priority = -1 }
+[lints]
+workspace = true

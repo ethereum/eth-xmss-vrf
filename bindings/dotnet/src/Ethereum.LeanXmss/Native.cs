@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Ethereum.PostQuantum.Xmss;
+namespace Ethereum.LeanXmss;
 
 /// <summary>All P/Invoke is confined here; public types never expose native addresses.</summary>
 internal static unsafe partial class Native
@@ -11,6 +11,7 @@ internal static unsafe partial class Native
     private const string Library = "lean_xmss_native";
     private const int Ok = 0;
     private const int CheckedError = 1;
+    private const int InvalidSignature = 3;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Buffer
@@ -48,38 +49,38 @@ internal static unsafe partial class Native
     internal static partial uint ProtocolVersion();
 
     [LibraryImport(Library, EntryPoint = "lxmss_secret_key_generate")]
-    internal static partial int XmssGenerate(out XmssKeyHandle output);
+    internal static partial int Generate(out SecretKeyHandle output);
 
     [LibraryImport(Library, EntryPoint = "lxmss_secret_key_from_bytes")]
-    internal static partial int XmssFromBytes(byte* data, nuint length, out XmssKeyHandle output);
+    internal static partial int FromBytes(byte* data, nuint length, out SecretKeyHandle output);
 
     [LibraryImport(Library, EntryPoint = "lxmss_secret_key_from_seed_pruned")]
-    internal static partial int XmssFromSeedPruned(byte* seed, nuint seedLength, uint b, out XmssKeyHandle output);
+    internal static partial int FromSeedPruned(byte* seed, nuint seedLength, uint b, out SecretKeyHandle output);
 
     [LibraryImport(Library, EntryPoint = "lxmss_secret_key_to_bytes")]
-    internal static partial int XmssToBytes(XmssKeyHandle key, out Buffer output);
+    internal static partial int ToBytes(SecretKeyHandle key, out Buffer output);
 
     [LibraryImport(Library, EntryPoint = "lxmss_secret_key_cache_to_bytes")]
-    internal static partial int XmssCacheToBytes(XmssKeyHandle key, out Buffer output);
+    internal static partial int CacheToBytes(SecretKeyHandle key, out Buffer output);
 
     [LibraryImport(Library, EntryPoint = "lxmss_secret_key_from_cache_bytes")]
-    internal static partial int XmssFromCacheBytes(
-        byte* seed, nuint seedLength, byte* publicKey, nuint publicKeyLength, byte* cache, nuint cacheLength, out XmssKeyHandle output);
+    internal static partial int FromCacheBytes(
+        byte* seed, nuint seedLength, byte* publicKey, nuint publicKeyLength, byte* cache, nuint cacheLength, out SecretKeyHandle output);
 
     [LibraryImport(Library, EntryPoint = "lxmss_secret_key_public_key")]
-    internal static partial int XmssPublicKey(XmssKeyHandle key, out Buffer output);
+    internal static partial int PublicKey(SecretKeyHandle key, out Buffer output);
 
     [LibraryImport(Library, EntryPoint = "lxmss_secret_key_leaf_indices")]
-    internal static partial int XmssLeafIndices(XmssKeyHandle key, out uint first, out uint last);
+    internal static partial int LeafIndices(SecretKeyHandle key, out uint first, out uint last);
 
     [LibraryImport(Library, EntryPoint = "lxmss_secret_key_sign")]
-    internal static partial int XmssSign(XmssKeyHandle key, byte* message, nuint messageLength, uint leafIndex, out Buffer output);
+    internal static partial int Sign(SecretKeyHandle key, byte* message, nuint messageLength, uint leafIndex, out Buffer output);
 
     [LibraryImport(Library, EntryPoint = "lxmss_secret_key_destroy")]
-    internal static partial void XmssDestroy(nint key);
+    internal static partial void Destroy(nint key);
 
     [LibraryImport(Library, EntryPoint = "lxmss_verify")]
-    internal static partial int XmssVerify(byte* publicKey, nuint publicKeyLength, byte* message, nuint messageLength, byte* signature, nuint signatureLength);
+    internal static partial int Verify(byte* publicKey, nuint publicKeyLength, byte* message, nuint messageLength, byte* signature, nuint signatureLength);
 
     internal static void RequireLength(ReadOnlySpan<byte> bytes, int expected, string name)
     {
@@ -91,16 +92,18 @@ internal static unsafe partial class Native
 
     internal static void Check(int status)
     {
-        if (status == Ok)
+        if (status != Ok)
         {
-            return;
+            throw StatusException(status);
         }
+    }
+
+    private static Exception StatusException(int status)
+    {
         string message = ReadLastError(status);
-        if (status == CheckedError)
-        {
-            throw new LeanXmssException(message);
-        }
-        throw new InvalidOperationException(message);
+        return status == CheckedError
+            ? new LeanXmssException(message)
+            : new InvalidOperationException(message);
     }
 
     internal static bool VerifyStatus(int status)
@@ -109,11 +112,11 @@ internal static unsafe partial class Native
         {
             return true;
         }
-        if (status == CheckedError)
+        if (status == InvalidSignature)
         {
             return false;
         }
-        throw new InvalidOperationException(ReadLastError(status));
+        throw StatusException(status);
     }
 
     internal static T Created<T>(int status, T handle) where T : SafeHandle
@@ -128,8 +131,7 @@ internal static unsafe partial class Native
             return handle;
         }
         handle.Dispose();
-        Check(status);
-        throw new InvalidOperationException();
+        throw StatusException(status);
     }
 
     internal static byte[] Take(int status, Buffer buffer)

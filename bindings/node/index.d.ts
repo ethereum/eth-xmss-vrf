@@ -9,30 +9,53 @@
  */
 export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-wasip1'
 
-export declare class XmssSecretKey {
-  /** SECRET KEY MATERIAL: the seed. */
+/** A stateful leanXMSS secret key. Never sign two different messages at the same leaf index. */
+export declare class SecretKey {
+  /** Generates a full key from OS randomness. Slow: keep its cache. */
+  static generate(): Promise<SecretKey>
+  /** Derives a full key from its 32-byte seed. */
+  static fromSeed(seed: Uint8Array): Promise<SecretKey>
+  /** Derives a pruned key with leaf indices `[0, 2^b - 1]`. Fails if `b > 32`. */
+  static fromSeedPruned(seed: Uint8Array, b: number): Promise<SecretKey>
+  /** Decodes a full key from its 32-byte seed (alias of `fromSeed`). */
+  static fromBytes(data: Uint8Array): Promise<SecretKey>
+  /** Loads a key from its 32-byte seed, authentic 40-byte public key, and tree cache. */
+  static fromCacheBytes(seed: Uint8Array, publicKey: Uint8Array, cache: Uint8Array): Promise<SecretKey>
+  /** SECRET KEY MATERIAL: the 32-byte seed. */
   toBytes(): Buffer
   /** The key's cache, without any secret: its range, then the lowest level of its tree it stores. */
   cacheToBytes(): Buffer
+  /** The 40-byte public key. */
   get publicKey(): Buffer
   /** The first leaf index the key signs at: always 0. */
   get firstLeafIndex(): number
   /** The last leaf index the key signs at: `2^b - 1`. */
   get lastLeafIndex(): number
-  sign(message: Buffer, leafIndex: number): Promise<Buffer>
+  /** Resolves to a 2264-byte signature, which starts with `leafIndex`. */
+  sign(message: Uint8Array, leafIndex: number): Promise<Buffer>
 }
 
-export declare function generateXmssSecretKey(): Promise<XmssSecretKey>
+/** Height of the XMSS Merkle tree (2^LOG_LIFETIME leaf indices). */
+export declare const LOG_LIFETIME: number
+
+/** Byte length of a message signed by leanXMSS. */
+export declare const MESSAGE_LEN: number
 
 /** Wire-format protocol version. */
 export declare const PROTOCOL_VERSION: number
 
-export declare function verify(publicKey: Buffer, message: Buffer, signature: Buffer): void
+/** Byte length of an encoded leanXMSS public key. */
+export declare const PUBLIC_KEY_LEN: number
 
-export declare function xmssSecretKeyFromBytes(data: Buffer): Promise<XmssSecretKey>
+/** Byte length of a leanXMSS secret seed. */
+export declare const SEED_LEN: number
 
-export declare function xmssSecretKeyFromCacheBytes(seed: Buffer, publicKey: Buffer, cache: Buffer): Promise<XmssSecretKey>
+/** Byte length of an encoded leanXMSS signature. */
+export declare const SIGNATURE_LEN: number
 
-export declare function xmssSecretKeyFromSeed(seed: Buffer): Promise<XmssSecretKey>
-
-export declare function xmssSecretKeyFromSeedPruned(seed: Buffer, b: number): Promise<XmssSecretKey>
+/**
+ * Returns `true` if `signature` is a valid leanXMSS signature of `message` under `publicKey`.
+ *
+ * Throws if any input has the wrong byte length.
+ */
+export declare function verify(publicKey: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean

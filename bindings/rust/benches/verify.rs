@@ -35,7 +35,7 @@ fn main() {
         "leanXMSS bindings verify benchmark (USING_PROVED_ASM = {})",
         proved_xmss::USING_PROVED_ASM
     );
-    let sk = SecretKey::pruned([0x11; 32], 4).unwrap();
+    let sk = SecretKey::from_seed_pruned([0x11; 32], 4).unwrap();
     let pk = sk.public_key();
     let msg = [0x5Au8; 40];
     let sig = sk.sign(&msg, 0).unwrap();

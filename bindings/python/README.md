@@ -15,8 +15,8 @@ uv run --extra dev pytest tests/
 ```python
 import py_lean_xmss as xmss
 
-key = xmss.XmssSecretKey.from_seed_pruned(b"\x01" * 32, 4)
-message = b"\x42" * 40
+key = xmss.SecretKey.from_seed_pruned(b"\x01" * xmss.SEED_LEN, 4)
+message = b"\x42" * xmss.MESSAGE_LEN
 signature = key.sign(message, 0)
-xmss.verify(key.public_key, message, signature)
+assert xmss.verify(key.public_key, message, signature)
 ```

@@ -1,12 +1,12 @@
 using Microsoft.Win32.SafeHandles;
 
-namespace Ethereum.PostQuantum.Xmss;
+namespace Ethereum.LeanXmss;
 
-internal sealed class XmssKeyHandle() : SafeHandleZeroOrMinusOneIsInvalid(ownsHandle: true)
+internal sealed class SecretKeyHandle() : SafeHandleZeroOrMinusOneIsInvalid(ownsHandle: true)
 {
     protected override bool ReleaseHandle()
     {
-        Native.XmssDestroy(handle);
+        Native.Destroy(handle);
         return true;
     }
 }
