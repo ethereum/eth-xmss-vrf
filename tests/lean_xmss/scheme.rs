@@ -1,5 +1,4 @@
 use lean_xmss::internals::*;
-use lean_xmss::keccak256;
 use lean_xmss::*;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 
@@ -102,9 +101,9 @@ fn keys_of_one_seed_have_their_own_parameters() {
     let (seed, message) = ([4; SECRET_KEY_LEN], test_message());
     let (sk, other) = (pruned(&seed, 2), pruned(&seed, 3));
     let (pk, other_pk) = (sk.public_key(), other.public_key());
-    let params = [
-        *pk_public_param(&pk),
-        *pk_public_param(&other_pk),
+    let params: [PublicParam; 3] = [
+        pk.to_bytes()[..N].try_into().unwrap(),
+        other_pk.to_bytes()[..N].try_into().unwrap(),
         key_values(&seed, &(0..=LeafIndex::MAX)).0,
     ];
     assert!(params[0] != params[1] && params[0] != params[2] && params[1] != params[2]);
@@ -188,7 +187,7 @@ fn cache_round_trip() {
 #[test]
 fn hash_layout() {
     let pp: PublicParam = std::array::from_fn(|i| i as u8 + 1);
-    let th = |input: &[u8]| -> Digest { keccak256::hash(input)[..N].try_into().unwrap() };
+    let th = |input: &[u8]| -> Digest { hash(input)[..N].try_into().unwrap() };
     // `P | layer 0 | tree 0 | type | keypair | word2 | word3`, big endian.
     let prefix = |typ: u8, keypair: u32, word2: u32, word3: u32| {
         [
@@ -229,7 +228,7 @@ fn hash_layout() {
     let context = b"leanXMSS:160-v1\0\0\0";
     let input = [&r[..], &pp, &root, &[0x00, 0x12], context, &message, &e.to_be_bytes()].concat();
     assert_eq!(input.len(), 124);
-    let digest = keccak256::hash(&input);
+    let digest = hash(&input);
     assert_eq!(message_digest(&r, &pp, &root, e, &message), digest);
     let msb_first: Vec<u8> = digest[..N]
         .iter()
@@ -257,7 +256,7 @@ fn hash_layout() {
     assert_eq!(bytes[..4], leaf_index.to_be_bytes());
     let shake = |parts: &[&[u8]], len: usize| {
         let mut out = vec![0; len];
-        keccak256::shake256(parts, &mut out);
+        shake256(parts, &mut out);
         out
     };
     // `P | SK.prf`: SHAKE256 of `"leanXMSS" | 0^4 | BE32(first) | BE32(last)`, the `KEYS` address, then the seed.
@@ -275,7 +274,7 @@ fn hash_layout() {
     ]
     .concat();
     assert_eq!(r_0.len(), 116);
-    let r_0 = keccak256::hash(&r_0);
+    let r_0 = hash(&r_0);
     let r = &bytes[4..4 + N];
     let int = |bytes: &[u8]| bytes.iter().fold(0u128, |v, &b| v << 8 | u128::from(b));
     assert_eq!(r[..4], r_0[..4]);
@@ -291,7 +290,7 @@ fn hash_layout() {
         &leaf_index.to_be_bytes(),
     ]
     .concat();
-    let digest = keccak256::hash(&input);
+    let digest = hash(&input);
     let x: Vec<u32> = digest[..N]
         .iter()
         .flat_map(|b| [b >> 6, (b >> 4) & 3, (b >> 2) & 3, b & 3])

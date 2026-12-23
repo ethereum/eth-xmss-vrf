@@ -1,30 +1,29 @@
-//! Keys, signing and verification. The secret key holds its tree from [`CACHED_LEVEL`] up and recomputes the levels
-//! below for each path.
+//! Keys, signing, and verification.
+//!
+//! [`LeanXmssExpandedSecretKey`] caches its Merkle tree from level 10 up and recomputes the
+//! bottom `2^10` subtree on each signature.
 
 #[cfg(feature = "std")]
 use core::ops::RangeInclusive;
 
-use crate::*;
+use crate::hash::{Digest, N, PublicParam};
+#[cfg(feature = "std")]
+use crate::hash::{SkPrf, key_values, wipe};
+use crate::tree::tree_fold;
+#[cfg(feature = "std")]
+use crate::tree::Tree;
+use crate::wots::wots_leaf;
+#[cfg(feature = "std")]
+use crate::wots::wots_sign;
+#[cfg(feature = "std")]
+use crate::SecretKey;
+use crate::{LOG_LIFETIME, LeafIndex, Message, PUB_KEY_SIZE, Randomizer, SIG_SIZE, V};
 
-/// A leanXMSS public key: a public parameter and a Merkle root, ordered as its bytes.
-// The fields keep this order, not the bytes', so that the pinned verifier's layout stays the one the machine-code
-// proofs (`formal/Proofs/lean_sig_asm`) model: hence `Ord` by hand.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// A leanXMSS public key: 20-byte public parameter `P` followed by 20-byte Merkle `root`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LeanXmssPublicKey {
-    pub(crate) merkle_root: Digest,
     pub(crate) public_param: PublicParam,
-}
-
-impl Ord for LeanXmssPublicKey {
-    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
-        (self.public_param, self.merkle_root).cmp(&(other.public_param, other.merkle_root))
-    }
-}
-
-impl PartialOrd for LeanXmssPublicKey {
-    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
+    pub(crate) merkle_root: Digest,
 }
 
 impl LeanXmssPublicKey {
@@ -43,14 +42,14 @@ impl LeanXmssPublicKey {
     }
 }
 
-/// Pops the first `L` bytes of `rest`.
+/// Pops the next `L` bytes from `rest`.
 fn take<const L: usize>(rest: &mut &[u8]) -> [u8; L] {
     let (first, tail) = rest.split_first_chunk().unwrap();
     *rest = tail;
     *first
 }
 
-/// A leanXMSS signature, at one leaf index.
+/// A leanXMSS signature at one leaf index.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct LeanXmssSignature {
     pub(crate) leaf_index: LeafIndex,
@@ -64,10 +63,9 @@ impl LeanXmssSignature {
         self.leaf_index
     }
 
-    /// The [`SIG_SIZE`] bytes of the signature: its 4-byte big-endian leaf index, the randomizer, the chain values,
-    /// then the path.
+    /// Encodes as 2,264 bytes: `BE32(leaf_index) | randomizer | chain_values | path`.
     pub fn to_bytes(&self) -> [u8; SIG_SIZE] {
-        let mut out = [0; SIG_SIZE];
+        let mut out = [0u8; SIG_SIZE];
         let mut at = 0;
         let parts: [&[u8]; 4] = [
             &self.leaf_index.to_be_bytes(),
@@ -83,7 +81,7 @@ impl LeanXmssSignature {
         out
     }
 
-    /// The signature whose bytes are `bytes` ([`Self::to_bytes`]).
+    /// Decodes a 2,264-byte signature ([`Self::to_bytes`]).
     pub fn from_bytes(bytes: &[u8; SIG_SIZE]) -> Self {
         let mut rest = &bytes[..];
         let signature = Self {
@@ -97,8 +95,8 @@ impl LeanXmssSignature {
     }
 }
 
-/// A key that signs: its seed, `SK.prf`, its public key and its tree from level 10 up. Dropping it wipes the seed and
-/// `SK.prf` (best effort).
+/// Expanded leanXMSS signing key holding the seed, `SK.prf`, public key, and cached upper tree
+/// (from level 10 up). Wipes secret material on drop.
 #[cfg(feature = "std")]
 pub struct LeanXmssExpandedSecretKey {
     key_seed: SecretKey,
@@ -125,8 +123,11 @@ impl core::fmt::Debug for LeanXmssExpandedSecretKey {
     }
 }
 
-/// The full key of `key_seed` (`b = 32`) and its public key. Hashes all `2^32` one-time keys on one thread, which is
-/// slow and can't be interrupted or resumed: keep the key's cache ([`LeanXmssExpandedSecretKey::cache_to_bytes`]).
+/// Derives the full key (`b = 32`, `2^32` leaves) from `key_seed`.
+///
+/// Building the full tree hashes all `2^32` one-time keys on one thread; save its cache via
+/// [`LeanXmssExpandedSecretKey::cache_to_bytes`] so it can be reloaded with
+/// [`LeanXmssExpandedSecretKey::from_cache_bytes`].
 #[cfg(feature = "std")]
 pub fn key_gen(key_seed: &SecretKey) -> (LeanXmssExpandedSecretKey, LeanXmssPublicKey) {
     let sk = LeanXmssExpandedSecretKey::pruned(key_seed, LOG_LIFETIME as u32).expect("b = 32");
@@ -134,26 +135,32 @@ pub fn key_gen(key_seed: &SecretKey) -> (LeanXmssExpandedSecretKey, LeanXmssPubl
     (sk, pk)
 }
 
-/// `0..=2^b - 1`, or `None` if `b > 32`.
+/// Inclusive leaf range `0..=2^b - 1`, or `None` if `b > 32`.
 #[cfg(feature = "std")]
 fn pruned_leaves(b: u32) -> Option<RangeInclusive<LeafIndex>> {
     (b <= LOG_LIFETIME as u32).then(|| 0..=((1u64 << b) - 1) as LeafIndex)
 }
 
-/// Signs `message` at `leaf_index`, deterministically. A leaf index is a one-time key: never sign two different
-/// messages at one leaf index of a key.
+/// Signs `message` deterministically at `leaf_index`. Never sign two different messages at the
+/// same leaf index.
 ///
 /// # Panics
 ///
-/// When `leaf_index` is outside a pruned key's range. When none of the `2^32` randomizer trials gives a codeword, with
-/// probability below `exp(-2^15)`: impossible in practice.
+/// Panics if `leaf_index` is outside the key's range, or if `2^32` randomizer trials find no
+/// codeword (probability `< exp(-2^15)`).
 #[cfg(feature = "std")]
-pub fn sign(sk: &LeanXmssExpandedSecretKey, message: &Message, leaf_index: LeafIndex) -> LeanXmssSignature {
+pub fn sign(
+    sk: &LeanXmssExpandedSecretKey,
+    message: &Message,
+    leaf_index: LeafIndex,
+) -> LeanXmssSignature {
     assert!(
         sk.leaf_indices().contains(&leaf_index),
         "leaf index {leaf_index} is outside the pruned key's range"
     );
-    let (pp, root, seed) = (&sk.public_key.public_param, &sk.public_key.merkle_root, &sk.key_seed);
+    let pp = &sk.public_key.public_param;
+    let root = &sk.public_key.merkle_root;
+    let seed = &sk.key_seed;
     let (randomizer, chain_values) =
         wots_sign(pp, root, seed, &sk.sk_prf, leaf_index, message).expect("an admissible encoding");
     LeanXmssSignature {
@@ -166,37 +173,37 @@ pub fn sign(sk: &LeanXmssExpandedSecretKey, message: &Message, leaf_index: LeafI
 
 #[cfg(feature = "std")]
 impl LeanXmssExpandedSecretKey {
-    /// The key of `key_seed` pruned at `b`. Its tree is built, or loaded from `cached` (a public key and the cached
-    /// level's bytes). `None` if `b > 32` or `cached` doesn't match.
-    fn new(key_seed: &SecretKey, b: u32, cached: Option<(&LeanXmssPublicKey, &[u8])>) -> Option<Self> {
+    fn new(
+        key_seed: &SecretKey,
+        b: u32,
+        cached: Option<(&LeanXmssPublicKey, &[u8])>,
+    ) -> Option<Self> {
         let (public_param, mut sk_prf) = key_values(key_seed, &pruned_leaves(b)?);
         let tree = match cached {
             None => Some(Tree::build(&public_param, key_seed, b)),
-            // Cheap check first: a wrong seed or `b` gives a wrong public parameter.
             Some((public_key, _)) if public_key.public_param != public_param => None,
-            Some((_, cached)) => Tree::load(&public_param, key_seed, b, cached),
+            Some((_, bytes)) => Tree::load(&public_param, key_seed, b, bytes),
         };
         let key = tree.map(|tree| Self {
             key_seed: *key_seed,
             sk_prf,
             public_key: LeanXmssPublicKey {
-                merkle_root: tree.root(),
                 public_param,
+                merkle_root: tree.root(),
             },
             tree,
         });
-        // Only the key, if any, keeps `SK.prf`.
         wipe(&mut sk_prf);
         key
     }
 
-    /// The specification's `keygen S b`: a key with the leaf indices `0..2^b`. `b = 32` is the full key
-    /// ([`key_gen`]). Never use one seed with two values of `b`. `None` if `b > 32`.
+    /// Derives a pruned key over leaf indices `0..2^b` (`b <= 32`). Never use one seed with two
+    /// different values of `b`.
     pub fn pruned(key_seed: &SecretKey, b: u32) -> Option<Self> {
         Self::new(key_seed, b, None)
     }
 
-    /// The key's leaf indices and one level of its tree, which hold no secret.
+    /// Serializes the leaf range and cached tree level (contains no secret material).
     pub fn cache_to_bytes(&self) -> Vec<u8> {
         let leaves = self.leaf_indices();
         let mut out = [leaves.start().to_le_bytes(), leaves.end().to_le_bytes()].concat();
@@ -204,16 +211,19 @@ impl LeanXmssExpandedSecretKey {
         out
     }
 
-    /// Loads a key from its seed, its public key and the bytes of [`Self::cache_to_bytes`]. `None` if they don't
-    /// match.
+    /// Reloads a key from its seed, an authentic public key, and bytes from
+    /// [`Self::cache_to_bytes`]. Returns `None` if the cache does not match `public_key`.
     ///
-    /// `public_key` must come from a trusted place, not from next to the cache: nothing ties its root to the seed, so
-    /// a forged root and cache could make the key reuse a one-time key.
-    pub fn from_cache_bytes(key_seed: &SecretKey, public_key: &LeanXmssPublicKey, bytes: &[u8]) -> Option<Self> {
+    /// `public_key` must come from a trusted source: a forged root and matching cache could make
+    /// the key reuse a one-time key.
+    pub fn from_cache_bytes(
+        key_seed: &SecretKey,
+        public_key: &LeanXmssPublicKey,
+        bytes: &[u8],
+    ) -> Option<Self> {
         let (first, rest) = bytes.split_first_chunk()?;
         let (last, cached) = rest.split_first_chunk()?;
         let leaves = LeafIndex::from_le_bytes(*first)..=LeafIndex::from_le_bytes(*last);
-        // The last leaf index is `2^b - 1`: `b` one bits.
         let b = leaves.end().count_ones();
         if pruned_leaves(b) != Some(leaves) {
             return None;
@@ -225,15 +235,17 @@ impl LeanXmssExpandedSecretKey {
         self.public_key
     }
 
-    /// The leaf indices the key signs at: `0..=2^b - 1`.
+    /// Inclusive leaf range `0..=2^b - 1`.
     pub fn leaf_indices(&self) -> RangeInclusive<LeafIndex> {
         pruned_leaves(self.tree.b).expect("a key's b is at most 32")
     }
 }
 
-/// Whether `signature` signs `message` under `pk`, at the signature's leaf index.
+/// Returns whether `signature` is a valid leanXMSS signature of `message` under `pk`.
 pub fn verify(pk: &LeanXmssPublicKey, message: &Message, signature: &LeanXmssSignature) -> bool {
-    let (pp, root, e) = (&pk.public_param, &pk.merkle_root, signature.leaf_index);
+    let pp = &pk.public_param;
+    let root = &pk.merkle_root;
+    let e = signature.leaf_index;
     wots_leaf(pp, root, e, message, &signature.randomizer, &signature.chain_values)
         .is_some_and(|leaf| tree_fold(pp, e, leaf, &signature.path) == *root)
 }
@@ -241,10 +253,16 @@ pub fn verify(pk: &LeanXmssPublicKey, message: &Message, signature: &LeanXmssSig
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wots::{chain_ends, digits, message_digest, wots_pk};
     #[cfg(feature = "std")]
-    use crate::wots::tests::randomizer_of_sum;
+    use crate::{
+        LEAF_INDEX_SIZE, MESSAGE_LEN, RANDOMIZER_LEN, SECRET_KEY_LEN, TARGET_SUM,
+        tree::{CACHED_LEVEL, above, subtree},
+        wots::{codeword, tests::randomizer_of_sum, wots_open},
+    };
+    #[cfg(not(feature = "std"))]
+    use crate::{MESSAGE_LEN, SECRET_KEY_LEN, TARGET_SUM};
 
-    /// A made-up level of the tree at [`CACHED_LEVEL`], node `j` holding `j`.
     #[cfg(feature = "std")]
     fn made_up_level() -> Vec<Digest> {
         (0..1u32 << (LOG_LIFETIME - CACHED_LEVEL))
@@ -257,10 +275,8 @@ mod tests {
         (0..hex.len()).step_by(2).map(byte).collect()
     }
 
-    /// The known answer's leaf index.
     const KNOWN_LEAF_INDEX: LeafIndex = 0xA5C3_7E19;
 
-    /// The known answer's seed, `S[i] = 37 i + 11`, and message, `m[i] = 7 i + 3`.
     fn known_seed_and_message() -> (SecretKey, Message) {
         (
             core::array::from_fn(|i| (37 * i + 11) as u8),
@@ -268,7 +284,6 @@ mod tests {
         )
     }
 
-    /// The known answer: seed, message, the full key's public key and its signature at [`KNOWN_LEAF_INDEX`].
     fn known_answer() -> (SecretKey, Message, LeanXmssPublicKey, LeanXmssSignature) {
         let mut lines = include_str!("../tests/lean_xmss/known_answer.hex").lines().map(unhex);
         let pk = LeanXmssPublicKey::from_bytes(&lines.next().unwrap().try_into().unwrap());
@@ -278,8 +293,6 @@ mod tests {
         (seed, message, pk, signature)
     }
 
-    /// The digits of the signature's digest, codeword or not, and the root it folds to under them: `verify`
-    /// without the target-sum check.
     fn root_of_any_sum(
         pp: &PublicParam,
         root: &Digest,
@@ -292,9 +305,6 @@ mod tests {
         (x, tree_fold(pp, e, leaf, &signature.path))
     }
 
-    /// The digest binds the leaf index: a signature moved to leaf index 6, with the same randomizer and
-    /// message and that index's chains opened at the same codeword, does not verify, though its chains and its path
-    /// reach the root under that codeword.
     #[cfg(feature = "std")]
     #[test]
     fn verify_binds_the_leaf_index() {
@@ -316,11 +326,6 @@ mod tests {
         assert!(!verify(&pk, &message, &moved));
     }
 
-    /// The full key's known answer: the signature verifies, and the public parameter and the one-time signature are
-    /// the seed's.
-    ///
-    /// The fixture's root is over a made-up level of the tree at [`CACHED_LEVEL`] ([`write_known_answers`]), so
-    /// no test hashes all `2^32` one-time keys; below that level it is the seed's.
     #[cfg(feature = "std")]
     #[test]
     fn known_answer_verifies() {
@@ -328,13 +333,12 @@ mod tests {
         assert!(verify(&pk, &message, &signature));
         let (pp, sk_prf) = key_values(&seed, &(0..=LeafIndex::MAX));
         assert_eq!(pk.public_param, pp);
-        let one_time = wots_sign(&pp, &pk.merkle_root, &seed, &sk_prf, signature.leaf_index, &message).unwrap();
+        let one_time =
+            wots_sign(&pp, &pk.merkle_root, &seed, &sk_prf, signature.leaf_index, &message)
+                .unwrap();
         assert_eq!(one_time, (signature.randomizer, signature.chain_values));
     }
 
-    /// The full key over a made-up level of its tree (node `j` holding `j`, except the node on the known answer's
-    /// path). At the known answer's leaf index its signature is the known answer's below
-    /// that level, where the path's nodes are the seed's, and verifies under the root of the made-up level.
     #[cfg(feature = "std")]
     #[test]
     fn full_tree_over_a_made_up_level() {
@@ -350,7 +354,8 @@ mod tests {
             &signature.chain_values,
         )
         .unwrap();
-        level[above(e, CACHED_LEVEL) as usize] = tree_fold(pp, e, leaf, &signature.path[..CACHED_LEVEL]);
+        level[above(e, CACHED_LEVEL) as usize] =
+            tree_fold(pp, e, leaf, &signature.path[..CACHED_LEVEL]);
         let cached = Some((&pk, level.as_flattened()));
         let sk = LeanXmssExpandedSecretKey::new(&key_seed, LOG_LIFETIME as u32, cached).unwrap();
         let signed = sign(&sk, &message, e);
@@ -359,13 +364,6 @@ mod tests {
         assert_eq!(signed.to_bytes()[..below], signature.to_bytes()[..below]);
     }
 
-    /// `verify` rejects every case of `known_answer_rejects.hex`, each line a name, then a public key, a message and
-    /// a signature in hex. A case is the known answer with one byte changed: in each part of the signature, the leaf
-    /// index included, in the public key's public parameter and root, and in the message. The two `digit_sum` cases
-    /// are the known answer's key and path with every chain opened at the digit of a digest whose digits sum to one
-    /// less or one more than the target, so the target-sum check alone rejects them.
-    ///
-    /// The file was generated from the known answer by this crate's code ([`write_known_answers`]).
     #[test]
     fn known_answer_rejects() {
         let (_, message, pk, signature) = known_answer();
@@ -382,7 +380,8 @@ mod tests {
             let case_signature = LeanXmssSignature::from_bytes(case_signature.try_into().unwrap());
             assert!(!verify(&case_pk, case_message, &case_signature), "{name}");
             if name.starts_with("digit_sum") {
-                let (x, root) = root_of_any_sum(&pk.public_param, &pk.merkle_root, &message, &case_signature);
+                let (x, root) =
+                    root_of_any_sum(&pk.public_param, &pk.merkle_root, &message, &case_signature);
                 assert_eq!((case_pk, *case_message, root), (pk, message, pk.merkle_root), "{name}");
                 off_sums.push(x.iter().map(|&digit| usize::from(digit)).sum());
             } else {
@@ -392,9 +391,6 @@ mod tests {
         assert_eq!(off_sums, [TARGET_SUM - 1, TARGET_SUM + 1]);
     }
 
-    /// Writes the known-answer files: the full key of the known answer's seed, over a made-up level of
-    /// its tree at [`CACHED_LEVEL`] (node `j` holding `j`, but for the node above the known answer's leaf index,
-    /// the seed's), its signature at [`KNOWN_LEAF_INDEX`], and the reject cases. Run once with `--ignored`.
     #[cfg(feature = "std")]
     #[test]
     #[ignore]
@@ -408,8 +404,8 @@ mod tests {
         level[above(e, CACHED_LEVEL) as usize] = subtree(&pp, &seed, b, e)[CACHED_LEVEL][0];
         let tree = Tree::load(&pp, &seed, b, level.as_flattened()).unwrap();
         let pk = LeanXmssPublicKey {
-            merkle_root: tree.root(),
             public_param: pp,
+            merkle_root: tree.root(),
         };
         let sk = LeanXmssExpandedSecretKey {
             key_seed: seed,

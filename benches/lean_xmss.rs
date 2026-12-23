@@ -38,8 +38,8 @@ fn bench(name: &str, warmup: usize, iters: usize, mut f: impl FnMut()) {
 
 fn main() {
     println!(
-        "leanXMSS core benchmark (keccak256 SIMD lanes = {})",
-        lean_xmss::keccak256::lanes()
+        "leanXMSS core benchmark (Keccak SIMD lanes = {})",
+        lean_xmss::internals::lanes()
     );
     let seed = [0x11u8; SECRET_KEY_LEN];
     let message: Message = [0x5Au8; MESSAGE_LEN];

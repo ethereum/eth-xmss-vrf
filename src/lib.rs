@@ -1,132 +1,102 @@
-//! leanXMSS over Keccak-256: one XMSS tree of height 32 over WOTS+C keys, as specified in the [leanXMSS specification],
-//! so a key signs at up to `2^32` leaf indices. A public key is the specification's 40 bytes, `P | root`. A signature
-//! is the specification's 2264 bytes: its 4-byte big-endian leaf index, the randomizer, the chain values and the path.
-//! A verification is 114 Keccak-256 calls, 126 permutations.
+//! leanXMSS over Keccak-256: one height-32 Merkle tree over WOTS+C keys, conforming to the
+//! [leanXMSS specification](https://github.com/ethereum/lean-xmss).
 //!
-//! [`LeanXmssExpandedSecretKey::pruned`] is the specification's `keygen S b`: a key with the leaf indices `0..2^b`.
-//! [`key_gen`] is the full key, `b = 32`. Never use one seed with two values of `b`.
+//! - Public key: 40 bytes (`P | root`)
+//! - Secret seed: 32 bytes
+//! - Message: 40 bytes
+//! - Signature: 2,264 bytes (`BE32(leaf_index) | randomizer | chain_values | path`)
+//! - Verification: 114 Keccak-256 calls (126 permutations); works without `std`
 //!
-//! `Th(P, A, x) = H(P | A | x)` truncated to 20 bytes, `H` Keccak-256, with a 20-byte public parameter `P`, FIPS
-//! 205's 22-byte compressed address `A` and `x` the 20-byte values concatenated (the `hash` module). The message
-//! digest is `H(R | P | root | FRAME | M | BE32(leaf index))`, FIPS 205's pure framing of a fixed context, then the
-//! leaf index (the `wots` module).
-//!
-//! The default `std` feature provides the signing API. Verification works without std.
-//!
-//! [leanXMSS specification]: https://github.com/ethereum/lean-xmss
+//! [`LeanXmssExpandedSecretKey::pruned`] derives a key over leaf indices `0..2^b` (`b <= 32`);
+//! [`key_gen`] derives the full key (`b = 32`). Never reuse a seed across two values of `b`.
 
 #![cfg_attr(not(any(feature = "std", test)), no_std)]
 #![cfg_attr(not(feature = "std"), allow(dead_code))]
 #![cfg_attr(not(test), warn(unused_crate_dependencies))]
 
 mod hash;
-#[doc(hidden)]
-pub mod keccak256;
 #[cfg(test)]
 mod reference;
 mod scheme;
 mod tree;
 mod wots;
 
-use hash::*;
-use internals::*;
-use tree::*;
-use wots::*;
+use hash::{N, PUBLIC_PARAM_LEN, blocks, permutations};
+use wots::DIGEST_INPUT_LEN;
 
 #[cfg(feature = "std")]
 pub use scheme::{LeanXmssExpandedSecretKey, key_gen, sign};
 pub use scheme::{LeanXmssPublicKey, LeanXmssSignature, verify};
 
-/// The byte count of a [`SecretKey`].
+/// Byte length of a [`SecretKey`].
 pub const SECRET_KEY_LEN: usize = 32;
-/// A key's seed `S`, from which every secret of the key derives.
+/// 32-byte root secret seed `S`.
 pub type SecretKey = [u8; SECRET_KEY_LEN];
 
-/// The start of the key derivation's input ([`key_values`]), so no other scheme derives from the same bytes.
+/// Domain prefix for root key derivation (`key_values`).
 pub(crate) const SEED_TAG: &[u8] = b"leanXMSS";
 
-/// The randomizer of a signature's message digest.
+/// Byte length of a signature randomizer.
+pub(crate) const RANDOMIZER_LEN: usize = internals::RANDOMIZER_LEN;
+/// 20-byte randomizer of a signature's message digest.
 pub type Randomizer = [u8; RANDOMIZER_LEN];
 
-/// The byte count of a [`Message`].
+/// Byte length of a [`Message`].
 pub const MESSAGE_LEN: usize = 40;
-/// A signed message.
+/// 40-byte message signed by leanXMSS.
 pub type Message = [u8; MESSAGE_LEN];
 
-/// The index of a leaf of the tree, and of its one-time key.
+/// Index of a leaf in the Merkle tree (and of its one-time key).
 pub type LeafIndex = u32;
+pub(crate) const LEAF_INDEX_SIZE: usize = size_of::<LeafIndex>();
 
-/// Chain steps one verification walks.
-pub(crate) const CHAIN_HASHES: usize = V * (CHAIN_LEN - 1) - TARGET_SUM;
-/// Randomizers tried per signature.
-pub(crate) const MAX_RANDOMIZER_TRIALS: u64 = 1 << 32;
-
-/// log2 of the number of leaf indices: the tree's height.
+/// Height of the Merkle tree (`2^32` leaves).
 pub const LOG_LIFETIME: usize = 32;
 
-/// The byte count of a [`LeanXmssPublicKey`]: the public parameter, then the root.
-pub const PUB_KEY_SIZE: usize = N + PUBLIC_PARAM_LEN;
-pub(crate) const LEAF_INDEX_SIZE: usize = size_of::<LeafIndex>();
-/// The byte count of a [`LeanXmssSignature`]: its 4-byte big-endian leaf index, the randomizer, the chain values,
-/// then the path.
+// WOTS+C parameters (defined in `internals`).
+pub(crate) const W: usize = internals::W;
+pub(crate) const CHAIN_LEN: usize = internals::CHAIN_LEN;
+pub(crate) const V: usize = internals::V;
+pub(crate) const TARGET_SUM: usize = internals::TARGET_SUM;
+
+/// Chain steps walked during verification.
+pub(crate) const CHAIN_HASHES: usize = V * (CHAIN_LEN - 1) - TARGET_SUM;
+/// Maximum randomizer trials per signature.
+pub(crate) const MAX_RANDOMIZER_TRIALS: u64 = 1 << 32;
+
+/// Byte length of a [`LeanXmssPublicKey`]: `P | root` (40 bytes).
+pub const PUB_KEY_SIZE: usize = PUBLIC_PARAM_LEN + N;
+/// Byte length of a [`LeanXmssSignature`]: `BE32(leaf_index) | R | chain_values | path` (2,264 B).
 pub const SIG_SIZE: usize = LEAF_INDEX_SIZE + RANDOMIZER_LEN + V * N + LOG_LIFETIME * N;
 
-/// The scheme's parameters and building blocks, for the aggregation guest and the tests. Not the API: that is the
-/// crate root.
+/// Internal parameters and building blocks exposed for tests and bindings.
+#[doc(hidden)]
 pub mod internals {
     pub use crate::hash::*;
     pub use crate::tree::{node, node_adrs};
     pub use crate::wots::*;
-    use crate::{LOG_LIFETIME, LeanXmssPublicKey, LeanXmssSignature, Randomizer};
 
-    /// The randomizer the message digest is computed under.
+    /// Byte length of a signature randomizer.
     pub const RANDOMIZER_LEN: usize = N;
-
-    // WOTS+C
-    /// The bits of a digit.
+    /// Bits per WOTS+C digit (`w = 2^W = 4`).
     pub const W: usize = 2;
-    /// `w`: the positions of a hash chain, one more than its steps.
+    /// Number of positions per WOTS+C hash chain (`w = 4`).
     pub const CHAIN_LEN: usize = 1 << W;
-    /// `v`: the chains of a one-time key, one per base-`w` digit of the digest's first `n` bytes.
+    /// Number of WOTS+C chains per one-time key (`v = 80`).
     pub const V: usize = 8 * N / W;
-    /// `T`: the sum of every codeword's `v` digits. Above the mean, so verification walks fewer chain steps.
+    /// Required sum of all `v` digits for a valid codeword (`T = 160`).
     pub const TARGET_SUM: usize = 160;
-
-    /// The public key's public parameter.
-    pub fn pk_public_param(pk: &LeanXmssPublicKey) -> &PublicParam {
-        &pk.public_param
-    }
-
-    /// The public key's Merkle root.
-    pub fn pk_root(pk: &LeanXmssPublicKey) -> &Digest {
-        &pk.merkle_root
-    }
-
-    /// The signature's randomizer.
-    pub fn sig_randomizer(sig: &LeanXmssSignature) -> &Randomizer {
-        &sig.randomizer
-    }
-
-    /// The signature's chain values.
-    pub fn sig_chain_values(sig: &LeanXmssSignature) -> &[Digest; V] {
-        &sig.chain_values
-    }
-
-    /// The sibling of each node on the signature's path, from the leaf up.
-    pub fn sig_path(sig: &LeanXmssSignature) -> &[Digest; LOG_LIFETIME] {
-        &sig.path
-    }
 }
 
-/// Keccak-256 calls of one verification: the message digest, the chains, the one-time leaf and the path.
+/// Keccak-256 calls in one verification (digest + chains + WOTS leaf + Merkle path).
 pub(crate) const VERIFY_CALLS: usize = 1 + CHAIN_HASHES + 1 + LOG_LIFETIME;
-
-/// Permutations of one verification, the same calls.
-pub(crate) const VERIFY_PERMUTATIONS: usize =
-    keccak256::permutations(DIGEST_INPUT_LEN) + CHAIN_HASHES * blocks(N) + blocks(V * N) + LOG_LIFETIME * blocks(2 * N);
+/// Keccak-f\[1600\] permutations in one verification.
+pub(crate) const VERIFY_PERMUTATIONS: usize = permutations(DIGEST_INPUT_LEN)
+    + CHAIN_HASHES * blocks(N)
+    + blocks(V * N)
+    + LOG_LIFETIME * blocks(2 * N);
 
 const _: () = assert!(V == 80 && TARGET_SUM < V * (CHAIN_LEN - 1));
 const _: () = assert!(PUB_KEY_SIZE == 40 && SIG_SIZE == 2264);
 const _: () = assert!(VERIFY_CALLS == 114 && VERIFY_PERMUTATIONS == 126);
-// A leaf index is a leaf of the tree.
 const _: () = assert!(LOG_LIFETIME == 8 * LEAF_INDEX_SIZE);

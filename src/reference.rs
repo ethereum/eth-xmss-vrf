@@ -1,9 +1,11 @@
-//! The reference implementation's own known answers, <https://github.com/ethereum/lean-xmss>, in
-//! `tests/lean_xmss/reference.hex`: each line a name, a verdict, then a public key, a message and a signature in hex,
-//! or `@base`, an earlier line, and each field's changed bytes as `offset:hex`. Verification runs without std;
-//! signing needs it.
+//! Known-answer tests from the reference implementation (<https://github.com/ethereum/lean-xmss>),
+//! stored in `tests/lean_xmss/reference.hex`.
 
-use super::*;
+use crate::{LeanXmssPublicKey, LeanXmssSignature, Message, verify};
+#[cfg(feature = "std")]
+use crate::{
+    LeafIndex, LeanXmssExpandedSecretKey, SECRET_KEY_LEN, hash::key_values, sign, wots::wots_sign,
+};
 
 struct Case {
     name: String,
@@ -57,8 +59,6 @@ fn parts(c: &Case) -> (LeanXmssPublicKey, Message, LeanXmssSignature) {
     )
 }
 
-/// `verify` gives the reference's verdict on each case: the accepted ones, a second randomizer, and the rejected
-/// ones (a digit sum one below or above the target, a root with one bit flipped). The bytes round trip.
 #[test]
 fn reference_verdicts() {
     let cases = cases();
@@ -71,8 +71,6 @@ fn reference_verdicts() {
     }
 }
 
-/// Seed `[9; 32]` at `b = 10` gives the reference's public key and signatures. The reference's other keys use ranges
-/// the specification no longer has, so only their public parameters and one-time signatures are checked.
 #[cfg(feature = "std")]
 #[test]
 fn reference_keys_and_signatures() {
@@ -100,7 +98,9 @@ fn reference_keys_and_signatures() {
         for &name in names {
             let (pk, message, reference) = parts(cases.iter().find(|c| c.name == name).unwrap());
             assert_eq!(pk.public_param, pp, "{name}");
-            let one_time = wots_sign(&pp, &pk.merkle_root, &seed, &sk_prf, reference.leaf_index, &message).unwrap();
+            let one_time =
+                wots_sign(&pp, &pk.merkle_root, &seed, &sk_prf, reference.leaf_index, &message)
+                    .unwrap();
             assert_eq!(one_time, (reference.randomizer, reference.chain_values), "{name}");
         }
     }
