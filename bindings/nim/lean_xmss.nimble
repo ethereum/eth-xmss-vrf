@@ -4,7 +4,7 @@ from std/os import quoteShell
 from std/strutils import startsWith
 
 packageName   = "lean_xmss"
-version       = "0.1.0"
+version       = "0.1.0" # x-release-please-version
 author        = "The leanXMSS contributors"
 description   = "leanXMSS post-quantum signatures"
 license       = "MIT or Apache License 2.0"

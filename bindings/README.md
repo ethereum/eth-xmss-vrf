@@ -24,4 +24,14 @@ Building from source on Linux requires `clang` and Rust's `llvm-tools` component
 | [Java (`org.ethereum.leanxmss`)](java/README.md) | `gradle -p bindings/java test` |
 | [.NET (`Ethereum.LeanXmss`)](dotnet/README.md) | `dotnet test bindings/dotnet/Ethereum.LeanXmss.slnx` |
 | [Nim (`lean_xmss`)](nim/README.md) | stage static lib, then `(cd bindings/nim && nimble test -d:leanXmssNativeDir=...)` |
-| [Zig (`lean_xmss`)](zig/README.md) | stage static lib, then `(cd bindings/zig && zig build test -Dnative-dir=...)` |
+| [Zig (`lean_xmss`)](zig/README.md) | stage static lib, then `(cd bindings/zig && zig build test -Doptimize=ReleaseSafe -Dnative-dir=...)` |
+
+## Releases
+
+<!-- x-release-please-start-version -->
+Current release version: `0.1.0` (tag `v0.1.0`).
+<!-- x-release-please-end -->
+
+Merging the pull request maintained by [release-please](../release-please-config.json) bumps the
+versions across the core crate and bindings, updates [CHANGELOG.md](../CHANGELOG.md), and creates
+the `vX.Y.Z` tag.

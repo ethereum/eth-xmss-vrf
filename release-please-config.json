@@ -1,0 +1,85 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "include-component-in-tag": false,
+  "bump-minor-pre-major": true,
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "package-name": "lean-xmss-signatures",
+      "changelog-path": "CHANGELOG.md",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name==='lean_xmss' || @.name.value==='lean_xmss')].version"
+        },
+        {
+          "type": "toml",
+          "path": "bindings/Cargo.toml",
+          "jsonpath": "$.workspace.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "bindings/Cargo.lock",
+          "jsonpath": "$.package[?(@.name==='lean_xmss' || @.name.value==='lean_xmss')].version"
+        },
+        {
+          "type": "toml",
+          "path": "bindings/Cargo.lock",
+          "jsonpath": "$.package[?(@.name==='lean-xmss' || @.name.value==='lean-xmss')].version"
+        },
+        {
+          "type": "toml",
+          "path": "bindings/Cargo.lock",
+          "jsonpath": "$.package[?(@.name==='lean-xmss-native' || @.name.value==='lean-xmss-native')].version"
+        },
+        {
+          "type": "toml",
+          "path": "bindings/Cargo.lock",
+          "jsonpath": "$.package[?(@.name==='lean-xmss-node' || @.name.value==='lean-xmss-node')].version"
+        },
+        {
+          "type": "toml",
+          "path": "bindings/Cargo.lock",
+          "jsonpath": "$.package[?(@.name==='py-lean-xmss' || @.name.value==='py-lean-xmss')].version"
+        },
+        {
+          "type": "json",
+          "path": "bindings/node/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "bindings/node/package-lock.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "bindings/node/package-lock.json",
+          "jsonpath": "$.packages[''].version"
+        },
+        {
+          "type": "generic",
+          "path": "bindings/nim/lean_xmss.nimble"
+        },
+        {
+          "type": "generic",
+          "path": "bindings/zig/build.zig.zon"
+        },
+        {
+          "type": "generic",
+          "path": "bindings/README.md"
+        }
+      ],
+      "exclude-paths": [
+        ".github",
+        "benches"
+      ]
+    }
+  }
+}
