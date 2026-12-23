@@ -1,0 +1,190 @@
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+use lean_xmss::{LeafIndex, Message, PublicKey, SecretKey, Signature};
+use pyo3::create_exception;
+use pyo3::exceptions::{PyException, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyBytes, PyType};
+use pyo3::wrap_pyfunction;
+
+create_exception!(py_lean_xmss, LeanXmssError, PyException);
+
+fn api_error(error: lean_xmss::Error) -> PyErr {
+    match error {
+        lean_xmss::Error::InvalidLength { .. } | lean_xmss::Error::InvalidXmssCache => {
+            PyValueError::new_err(error.to_string())
+        }
+        _ => LeanXmssError::new_err(error.to_string()),
+    }
+}
+
+/// Runs `work` without the GIL, and reports a Rust panic as a `LeanXmssError`.
+fn native<T: Send>(py: Python<'_>, work: impl FnOnce() -> T + Send) -> PyResult<T> {
+    py.detach(|| catch_unwind(AssertUnwindSafe(work)))
+        .map_err(|panic| {
+            let reason = panic
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| panic.downcast_ref::<&str>().copied())
+                .unwrap_or("");
+            LeanXmssError::new_err(format!("lean-xmss panicked: {reason}"))
+        })
+}
+
+fn fixed<const N: usize>(bytes: &[u8], name: &str) -> PyResult<[u8; N]> {
+    bytes.try_into().map_err(|_| {
+        PyValueError::new_err(format!(
+            "{name} must be exactly {N} bytes, got {}",
+            bytes.len()
+        ))
+    })
+}
+
+fn message(bytes: &[u8]) -> PyResult<Message> {
+    fixed(bytes, "message")
+}
+
+fn xmss_public_key(bytes: &[u8]) -> PyResult<PublicKey> {
+    PublicKey::from_bytes(bytes).map_err(api_error)
+}
+
+fn xmss_signature(bytes: &[u8]) -> PyResult<Signature> {
+    Signature::from_bytes(bytes).map_err(api_error)
+}
+
+#[pyclass(name = "XmssSecretKey", frozen, module = "py_lean_xmss")]
+struct PyXmssSecretKey {
+    inner: SecretKey,
+}
+
+#[pymethods]
+impl PyXmssSecretKey {
+    #[classmethod]
+    fn generate(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
+        Ok(Self {
+            inner: native(py, SecretKey::generate)?,
+        })
+    }
+
+    #[classmethod]
+    fn from_seed(_cls: &Bound<'_, PyType>, py: Python<'_>, seed: &[u8]) -> PyResult<Self> {
+        let seed = fixed(seed, "seed")?;
+        Ok(Self {
+            inner: native(py, move || SecretKey::from_seed(seed))?,
+        })
+    }
+
+    #[classmethod]
+    fn from_seed_pruned(
+        _cls: &Bound<'_, PyType>,
+        py: Python<'_>,
+        seed: &[u8],
+        b: u32,
+    ) -> PyResult<Self> {
+        let seed = fixed(seed, "seed")?;
+        Ok(Self {
+            inner: native(py, move || SecretKey::pruned(seed, b))?.map_err(api_error)?,
+        })
+    }
+
+    #[classmethod]
+    fn from_bytes(_cls: &Bound<'_, PyType>, py: Python<'_>, data: &[u8]) -> PyResult<Self> {
+        Ok(Self {
+            inner: native(py, || SecretKey::from_bytes(data))?.map_err(api_error)?,
+        })
+    }
+
+    #[classmethod]
+    fn from_cache_bytes(
+        _cls: &Bound<'_, PyType>,
+        py: Python<'_>,
+        seed: &[u8],
+        public_key: &[u8],
+        cache: &[u8],
+    ) -> PyResult<Self> {
+        let public_key = xmss_public_key(public_key)?;
+        let seed = fixed(seed, "seed")?;
+        Ok(Self {
+            inner: native(py, move || {
+                SecretKey::from_cache_bytes(seed, &public_key, cache)
+            })?
+            .map_err(api_error)?,
+        })
+    }
+
+    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &self.inner.to_bytes())
+    }
+
+    fn cache_to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &self.inner.cache_to_bytes())
+    }
+
+    #[getter]
+    fn public_key<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &self.inner.public_key().to_bytes())
+    }
+
+    #[getter]
+    fn leaf_indices(&self) -> (LeafIndex, LeafIndex) {
+        self.inner.leaf_indices().into_inner()
+    }
+
+    fn sign<'py>(
+        &self,
+        py: Python<'py>,
+        message: &[u8],
+        leaf_index: LeafIndex,
+    ) -> PyResult<Bound<'py, PyBytes>> {
+        let msg = self::message(message)?;
+        let signature =
+            native(py, || self.inner.sign(&msg, leaf_index))?.map_err(api_error)?;
+        Ok(PyBytes::new(py, &signature.to_bytes()))
+    }
+}
+
+#[pyfunction]
+fn verify(
+    py: Python<'_>,
+    public_key: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> PyResult<()> {
+    let public_key = xmss_public_key(public_key)?;
+    let message = self::message(message)?;
+    let signature = xmss_signature(signature)?;
+    native(py, move || public_key.verify(&message, &signature))?.map_err(api_error)
+}
+
+fn pep440_version(version: &str) -> String {
+    let Some((release, pre)) = version.split_once('-') else {
+        return version.to_owned();
+    };
+    let (stage, number) = pre.split_once('.').unwrap_or((pre, "0"));
+    let stage = match stage {
+        "alpha" => "a",
+        "beta" => "b",
+        other => other,
+    };
+    format!("{release}{stage}{number}")
+}
+
+#[pymodule]
+fn py_lean_xmss(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add(
+        "__all__",
+        [
+            "__version__",
+            "PROTOCOL_VERSION",
+            "LeanXmssError",
+            "XmssSecretKey",
+            "verify",
+        ],
+    )?;
+    module.add("__version__", pep440_version(env!("CARGO_PKG_VERSION")))?;
+    module.add("PROTOCOL_VERSION", lean_xmss::PROTOCOL_VERSION)?;
+    module.add("LeanXmssError", py.get_type::<LeanXmssError>())?;
+    module.add_class::<PyXmssSecretKey>()?;
+    module.add_function(wrap_pyfunction!(verify, module)?)?;
+    Ok(())
+}

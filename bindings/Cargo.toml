@@ -1,0 +1,22 @@
+[workspace]
+# Its own workspace, separate from the root `lean_xmss` crate.
+members = [
+    "proved_xmss",
+    "rust",
+    "native",
+    "python",
+    "node",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+
+[workspace.dependencies]
+lean_xmss_core = { package = "lean_xmss", path = ".." }
+lean-xmss = { path = "rust" }
+proved-xmss = { path = "proved_xmss" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

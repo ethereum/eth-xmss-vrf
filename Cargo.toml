@@ -1,0 +1,36 @@
+[package]
+name = "lean_xmss"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "leanXMSS post-quantum stateful hash-based signature scheme over Keccak-256"
+repository = "https://github.com/ethereum/lean-xmss-signatures"
+readme = "README.md"
+keywords = ["cryptography", "signature", "xmss", "leanxmss", "post-quantum"]
+categories = ["cryptography", "no-std"]
+
+[features]
+default = ["std"]
+std = []
+
+[lints.clippy]
+needless_range_loop = "allow"
+too_many_arguments = "allow"
+
+[dev-dependencies]
+rand = "0.9"
+sha3 = "0.11"
+
+[[test]]
+name = "lean_xmss"
+path = "tests/lean_xmss/main.rs"
+required-features = ["std"]
+
+[[bench]]
+name = "lean_xmss"
+harness = false
+required-features = ["std"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

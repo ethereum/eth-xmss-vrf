@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Ethereum.LeanXmss/Ethereum.LeanXmss.csproj" />
+  <Project Path="tests/Ethereum.LeanXmss.Tests/Ethereum.LeanXmss.Tests.csproj" />
+</Solution>
