@@ -1,0 +1,49 @@
+name: Release Please
+
+on:
+  push:
+    branches: [master, main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+      pr_branch: ${{ steps.rp.outputs.pr && fromJSON(steps.rp.outputs.pr).headBranchName || '' }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4.4.1
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # Safety net: keeps both Cargo.lock files in sync with the bumped workspace versions on the
+  # release PR branch if release-please's TOML updater ever misses an entry.
+  sync-cargo-lock:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.pr_branch != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-please.outputs.pr_branch }}
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Sync Cargo.lock files with the release version
+        run: |
+          cargo update --workspace
+          (cd bindings && cargo update --workspace)
+          if git diff --quiet -- Cargo.lock bindings/Cargo.lock; then
+            echo "Cargo.lock files are already in sync"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: sync Cargo.lock with the release version" -- Cargo.lock bindings/Cargo.lock
+          git push origin "HEAD:$PR_BRANCH"
+        env:
+          PR_BRANCH: ${{ needs.release-please.outputs.pr_branch }}
