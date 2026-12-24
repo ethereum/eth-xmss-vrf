@@ -62,53 +62,57 @@ pub(crate) use build::subtree;
 
 #[cfg(feature = "std")]
 mod build {
-    use super::{CACHED_LEVEL, above, node_adrs};
+    use super::{CACHED_LEVEL, above, node, node_adrs};
     use crate::hash::{ADRS_SURROGATE, Digest, N, PublicParam, adrs, secrets, th_many};
     use crate::wots::wots_public_leaves;
     use crate::{LOG_LIFETIME, LeafIndex, Seed};
 
-    fn node_or_surrogate(
-        pp: &PublicParam,
-        seed: &Seed,
-        nodes: &[Digest],
-        first: u32,
-        level: usize,
-        j: u32,
-    ) -> Digest {
-        j.checked_sub(first)
-            .and_then(|offset| nodes.get(offset as usize))
-            .copied()
-            .unwrap_or_else(|| surrogate(pp, seed, level, j))
-    }
-
-    fn surrogate(pp: &PublicParam, seed: &Seed, level: usize, j: u32) -> Digest {
+    /// Surrogate of node `1` at `level` (`level >= b`), standing in for the absent right subtree
+    /// above leaves `2^level..2^(level + 1)`.
+    fn surrogate(pp: &PublicParam, seed: &Seed, level: usize) -> Digest {
         let mut out = [[0u8; N]];
-        secrets(pp, seed, &adrs(ADRS_SURROGATE, 0, level as u32, j), &mut out);
+        secrets(pp, seed, &adrs(ADRS_SURROGATE, 0, level as u32, 1), &mut out);
         out[0]
     }
 
-    /// Builds tree levels `from..=to` upward from `base` (nodes at `from`, starting at `first`).
-    fn build_levels(
+    /// Builds real Merkle levels `from..=to` above `base` (starting at node index `first`).
+    fn build_merkle(
         pp: &PublicParam,
-        seed: &Seed,
         first: u32,
         from: usize,
         to: usize,
         base: Vec<Digest>,
     ) -> Vec<Vec<Digest>> {
+        debug_assert_eq!(base.len(), 1 << (to - from));
         let mut levels = vec![base];
         for level in from + 1..=to {
             let below = levels.last().unwrap();
-            let first_below = first >> (level - 1 - from);
             let first_here = first >> (level - from);
-            let parent_count = below.len().div_ceil(2) as u32;
-            let child = |c| node_or_surrogate(pp, seed, below, first_below, level - 1, c);
-
-            let inputs = (first_here..first_here + parent_count)
-                .map(|j| (node_adrs(level, j), [child(2 * j), child(2 * j + 1)]));
+            let inputs = below
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .enumerate()
+                .map(|(k, &pair)| (node_adrs(level, first_here + k as u32), pair));
             levels.push(th_many(pp, inputs));
         }
         levels
+    }
+
+    /// Extends `levels` (whose top is node `0` at `from`) up to level `to` by hashing with each
+    /// level's surrogate at node `1`.
+    fn extend_spine(
+        pp: &PublicParam,
+        seed: &Seed,
+        from: usize,
+        to: usize,
+        levels: &mut Vec<Vec<Digest>>,
+    ) {
+        for level in from..to {
+            let top = levels.last().unwrap()[0];
+            let parent = node(pp, level + 1, 0, &[top, surrogate(pp, seed, level)]);
+            levels.push(vec![parent]);
+        }
     }
 
     fn cached_nodes(b: u32) -> usize {
@@ -123,9 +127,11 @@ mod build {
         leaf: LeafIndex,
     ) -> Vec<Vec<Digest>> {
         let first = above(leaf, CACHED_LEVEL) << CACHED_LEVEL;
-        let leaf_count = 1 << (b as usize).min(CACHED_LEVEL);
-        let base = wots_public_leaves(pp, seed, first, leaf_count);
-        build_levels(pp, seed, first, 0, CACHED_LEVEL, base)
+        let real_top = (b as usize).min(CACHED_LEVEL);
+        let base = wots_public_leaves(pp, seed, first, 1 << real_top);
+        let mut levels = build_merkle(pp, first, 0, real_top, base);
+        extend_spine(pp, seed, real_top, CACHED_LEVEL, &mut levels);
+        levels
     }
 
     /// Cached upper tree (`CACHED_LEVEL..=LOG_LIFETIME`) of a key pruned at `b`.
@@ -176,22 +182,14 @@ mod build {
             Ok(Self::from_cached_level(pp, seed, b, cached))
         }
 
-        fn from_cached_level(
-            pp: &PublicParam,
-            seed: &Seed,
-            b: u32,
-            cached: Vec<Digest>,
-        ) -> Self {
-            let upper = build_levels(pp, seed, 0, CACHED_LEVEL, LOG_LIFETIME, cached);
+        fn from_cached_level(pp: &PublicParam, seed: &Seed, b: u32, cached: Vec<Digest>) -> Self {
+            let real_top = (b as usize).max(CACHED_LEVEL);
+            let mut upper = build_merkle(pp, 0, CACHED_LEVEL, real_top, cached);
+            extend_spine(pp, seed, real_top, LOG_LIFETIME, &mut upper);
             Self { b, upper }
         }
 
-        pub(crate) fn load(
-            pp: &PublicParam,
-            seed: &Seed,
-            b: u32,
-            cached: &[u8],
-        ) -> Option<Self> {
+        pub(crate) fn load(pp: &PublicParam, seed: &Seed, b: u32, cached: &[u8]) -> Option<Self> {
             let (cached, []) = cached.as_chunks::<N>() else {
                 return None;
             };
@@ -216,16 +214,17 @@ mod build {
         ) -> [Digest; LOG_LIFETIME] {
             let lower = subtree(pp, seed, self.b, leaf);
             core::array::from_fn(|level| {
-                let sibling_index = above(leaf, level) ^ 1;
-                let (nodes, first) = if level < CACHED_LEVEL {
-                    (
-                        &lower[level],
-                        above(leaf, CACHED_LEVEL) << (CACHED_LEVEL - level),
-                    )
+                if level >= self.b as usize {
+                    debug_assert_eq!(above(leaf, level), 0);
+                    return surrogate(pp, seed, level);
+                }
+                let sibling = above(leaf, level) ^ 1;
+                if level < CACHED_LEVEL {
+                    let first = above(leaf, CACHED_LEVEL) << (CACHED_LEVEL - level);
+                    lower[level][(sibling - first) as usize]
                 } else {
-                    (&self.upper[level - CACHED_LEVEL], 0)
-                };
-                node_or_surrogate(pp, seed, nodes, first, level, sibling_index)
+                    self.upper[level - CACHED_LEVEL][sibling as usize]
+                }
             })
         }
     }
@@ -234,17 +233,11 @@ mod build {
     mod tests {
         use super::*;
         use crate::hash::key_values;
-        use crate::tree::node;
 
-        fn by_the_rule(
-            pp: &PublicParam,
-            seed: &Seed,
-            b: u32,
-            level: usize,
-            j: u32,
-        ) -> Digest {
+        fn by_the_rule(pp: &PublicParam, seed: &Seed, b: u32, level: usize, j: u32) -> Digest {
             if u64::from(j) > ((1u64 << b) - 1) >> level {
-                node_or_surrogate(pp, seed, &[], 0, level, j)
+                assert_eq!(j, 1);
+                surrogate(pp, seed, level)
             } else if level == 0 {
                 crate::wots::tests::one_key_leaf(pp, seed, j)
             } else {
