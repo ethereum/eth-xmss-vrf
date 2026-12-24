@@ -1,0 +1,23 @@
+name = "spec-equiv"
+version = "0.1.0"
+defaultTargets = ["SpecEquiv"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+relaxedAutoImplicit = false
+pp.unicode.fun = true
+
+[[require]]
+name = "spec"
+path = "../Spec"
+
+[[require]]
+name = "leanxmss"
+git = "https://github.com/ethereum/lean-xmss-specs.git"
+subDir = "formal"
+rev = "v0.2"
+
+[[lean_lib]]
+name = "SpecEquiv"
+roots = ["SpecEquiv"]

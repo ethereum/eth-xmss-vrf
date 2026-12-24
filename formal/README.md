@@ -8,26 +8,35 @@ their stack frame and documented read-only input regions.
 ## Normative Specification & Security Proofs
 
 The authoritative leanXMSS specification and SUF-CMA security proof live in
-**[ethereum/lean-xmss-specs](https://github.com/ethereum/lean-xmss-specs)**:
+**[ethereum/lean-xmss-specs](https://github.com/ethereum/lean-xmss-specs)** (`v0.2`):
 
-- Normative scheme spec: [`formal/Scheme/Spec.lean`](https://github.com/ethereum/lean-xmss-specs/blob/main/formal/Scheme/Spec.lean)
-- Security proofs: [`formal/README.md`](https://github.com/ethereum/lean-xmss-specs/blob/main/formal/README.md)
-- Reference EVM verifier & Python signer: [`evm/`](https://github.com/ethereum/lean-xmss-specs/tree/main/evm)
+- Normative scheme spec: [`formal/Scheme/Spec.lean`](https://github.com/ethereum/lean-xmss-specs/blob/v0.2/formal/Scheme/Spec.lean)
+- Security proofs: [`formal/README.md`](https://github.com/ethereum/lean-xmss-specs/blob/v0.2/formal/README.md)
+- Reference EVM verifier & Python signer: [`evm/`](https://github.com/ethereum/lean-xmss-specs/tree/v0.2/evm)
 
 [`Spec/Schemes/LeanXmss.lean`](Spec/Schemes/LeanXmss.lean) states the pure Lean verifier
-specification (`LeanXmss.verify`) that the machine-code proofs target.
+specification (`LeanXmss.verify`) that the machine-code proofs target, and
+[`SpecEquiv/SpecEquiv.lean`](SpecEquiv/SpecEquiv.lean) proves it equal to the normative
+specification from `ethereum/lean-xmss-specs` (`v0.2`).
 
 ## What Is Proved
 
-Both architectures export two end theorems, each pinned by `#guard_msgs` to Lean's three standard
-axioms (`[propext, Classical.choice, Quot.sound]`, zero `sorry`):
+Every exported theorem is pinned by `#guard_msgs` to Lean's three standard axioms
+(`[propext, Classical.choice, Quot.sound]`, zero `sorry`):
 
-- [`Proofs/lean_sig_asm/XmssAsm/X64.lean`](Proofs/lean_sig_asm/XmssAsm/X64.lean):
+- [`SpecEquiv/SpecEquiv.lean`](SpecEquiv/SpecEquiv.lean) (normative spec ↔ local pure spec):
+  - `SpecEquiv.verify_eq_spec_of_impl` — for **any** oracle implementation whose forward
+    permutation is concrete `Keccak-f[1600]` (independent of coins or inverse queries),
+    `leanXMSS.Spec.verify` from `ethereum/lean-xmss-specs` (`v0.2`) equals `LeanXmss.verify`.
+  - `SpecEquiv.verify_eq_spec` — concrete specialization for `keccakFImpl`.
+  - `SpecEquiv.scheme_verify_eq_spec` — same equivalence for `(leanXMSS.Spec.scheme b).verify`
+    across every pruning height `b ≤ 32`.
+- [`Proofs/lean_sig_asm/XmssAsm/X64.lean`](Proofs/lean_sig_asm/XmssAsm/X64.lean) (local pure spec ↔ x86-64 binary):
   - `XmssAsm.X64.theorems_hold` — functional correctness, memory confinement, and System V ABI
     preservation of `xmss_verify`, `xmss_verify_bool`, and `xmss_verify_checked` on x86-64.
   - `XmssAsm.X64.linkedElfVerifyConfined` — any raw ELF64 binary accepted by the pure Lean
     validator `verifyX64Elf` satisfies the confined verification theorems.
-- [`Proofs/lean_sig_asm/XmssAsm/Arm.lean`](Proofs/lean_sig_asm/XmssAsm/Arm.lean):
+- [`Proofs/lean_sig_asm/XmssAsm/Arm.lean`](Proofs/lean_sig_asm/XmssAsm/Arm.lean) (local pure spec ↔ AArch64 binary):
   - `XmssAsm.Arm.theorems_hold` — functional correctness, memory confinement, and AAPCS64 ABI
     preservation of `xmss_verify`, `xmss_verify_bool`, and `xmss_verify_checked` on AArch64.
   - `XmssAsm.Arm.linkedElfVerifyConfined` — linked ELF64 binary theorem for AArch64.
