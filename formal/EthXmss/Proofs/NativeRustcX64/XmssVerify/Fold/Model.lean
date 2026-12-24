@@ -14,7 +14,7 @@ the leaf index saying which is left) at the node's address (`Run.nodeAdrs`)), an
 
 namespace NativeRustcX64.XmssVerifyProof
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss LeanVM.Protocol.KeccakHash
+open NativeRustc NativeRustc.Keccak NativeRustc.Xmss EthXmss.Protocol.KeccakHash
 
 @[expose] public section
 

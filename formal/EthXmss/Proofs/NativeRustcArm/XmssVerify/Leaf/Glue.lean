@@ -15,7 +15,7 @@ big-endian at `468`, X23 and X26) after a block (`Base.of_match`) and after a ca
 
 namespace NativeRustcArm.XmssVerifyProof.Leaf
 
-open NativeRustc NativeRustc.Xmss NativeRustcArm.Sym LeanVM.Protocol.KeccakHash
+open NativeRustc NativeRustc.Xmss NativeRustcArm.Sym EthXmss.Protocol.KeccakHash
 
 public section
 

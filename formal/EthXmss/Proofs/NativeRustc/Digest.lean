@@ -14,7 +14,7 @@ the first `m` bytes and the rest (`leNat_take`, `leNat_drop`).
 
 namespace NativeRustc
 
-open LeanVM.Protocol.KeccakHash Native Native.Keccak
+open EthXmss.Protocol.KeccakHash Native Native.Keccak
 
 theorem leNat_cons (x : UInt8) (b : List UInt8) : leNat (x :: b) = x.toNat + 256 * leNat b := rfl
 

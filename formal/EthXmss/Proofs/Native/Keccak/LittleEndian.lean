@@ -16,7 +16,7 @@ The little-endian number of the bytes `n / 256^k % 256`, `k < m`, is `n % 256^m`
 
 namespace Native.Keccak.Proof
 
-open LeanVM.Protocol LeanVM.Protocol.KeccakHash
+open EthXmss.Protocol EthXmss.Protocol.KeccakHash
 
 theorem getElem_eq_getD (l : List UInt8) {p : Nat} (h : p < l.length) : l[p] = l.getD p 0 := by
   simp [List.getD_eq_getElem?_getD, h]

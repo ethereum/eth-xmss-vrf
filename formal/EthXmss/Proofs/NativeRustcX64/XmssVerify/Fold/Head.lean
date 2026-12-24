@@ -21,7 +21,7 @@ does not write them (`kept_block`, `kept_call`); the level's registers (`Regs`) 
 namespace NativeRustcX64.XmssVerifyProof.Fold
 
 open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify
-  LeanVM.Protocol.KeccakHash
+  EthXmss.Protocol.KeccakHash
 
 @[expose] public section
 

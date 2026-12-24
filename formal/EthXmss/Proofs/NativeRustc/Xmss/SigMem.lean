@@ -14,7 +14,7 @@ little-endian), the randomizer. For the signature parsed from raw signature byte
 
 namespace NativeRustc.Xmss
 
-open LeanVM.Protocol.KeccakHash Native.Keccak
+open EthXmss.Protocol.KeccakHash Native.Keccak
 
 @[expose] public section
 

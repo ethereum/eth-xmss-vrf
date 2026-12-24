@@ -38,7 +38,7 @@ regions' statements (`NativeRustcX64.XmssVerify.End`).
 
 namespace NativeRustcX64.XmssVerifier
 
-open NativeRustc NativeRustc.Keccak NativeRustcX64.XmssVerifyProof Native.Keccak LeanVM.Protocol.KeccakHash
+open NativeRustc NativeRustc.Keccak NativeRustcX64.XmssVerifyProof Native.Keccak EthXmss.Protocol.KeccakHash
 
 @[expose] public section
 
@@ -104,7 +104,7 @@ theorem xmssStackSize_eq : xmssStackSize = 7328 := rfl
 /-- The round constants' byte length. The generated ELF witnesses (`run/xmss_witness.py`) use it. -/
 theorem roundConstsSize_eq : roundConstsSize = 192 := by
   show rcTable.length = 192
-  rw [rcTable_eq, show rcBytes.length = (Native.Keccak.wordsBytes LeanVM.Parameters.keccakRC).length
+  rw [rcTable_eq, show rcBytes.length = (Native.Keccak.wordsBytes EthXmss.Parameters.keccakRC).length
     from rfl, Native.Keccak.Proof.length_wordsBytes]
   rfl
 private theorem wordBytes_getElem_eq_byteOf (x : BitVec 64) {i : Nat} (hi : i < 8) :

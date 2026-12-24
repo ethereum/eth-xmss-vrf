@@ -14,7 +14,7 @@ Words at an address (`WordsAt`), their bytes (`wordsBytes`, `HoldsBytes`) and wo
 
 namespace Native.Keccak
 
-open LeanVM.Protocol.KeccakHash
+open EthXmss.Protocol.KeccakHash
 
 /-- The scratch area's words: `[rdi, rdi + 8 · scratchWords)`. -/
 def scratchWords : Nat := 84

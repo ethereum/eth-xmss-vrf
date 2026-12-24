@@ -16,7 +16,7 @@ bytes as regions of their own (`Exec`), their pointers `X28 * 20` plus a base (`
 namespace NativeRustcArm.XmssVerifyProof.Chains
 
 open NativeRustc NativeRustc.Xmss NativeRustcArm.Sym NativeRustcArm.Xmss.XmssVerify
-open LeanVM.Protocol.KeccakHash
+open EthXmss.Protocol.KeccakHash
 
 @[expose] public section
 

@@ -218,7 +218,7 @@ theorem rcAt (hpre : r.Pre) {m : MachineData} (hF : r.Frame m) {n : Nat}
     (hn : n ≤ hashStack) : RcAt m n := by
   obtain ⟨hrc, hw, hA⟩ := hpre.2.1
   have hlen : rcBytes.length = 192 := by
-    rw [show rcBytes = Native.Keccak.wordsBytes LeanVM.Parameters.keccakRC from rfl,
+    rw [show rcBytes = Native.Keccak.wordsBytes EthXmss.Parameters.keccakRC from rfl,
       Native.Keccak.Proof.length_wordsBytes]
     rfl
   exact ⟨r.bytesAt_entry hpre hF hrc (hlen ▸ hA) (hlen ▸ hw), hw, r.apart_below hpre hF hn hA⟩

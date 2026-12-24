@@ -15,7 +15,7 @@ four, `BE32(e)`, at `468`: `Copy r 0` at `b1` (`head_spec`).
 namespace NativeRustcArm.XmssVerifyProof.Parse
 
 open NativeRustc NativeRustc.Xmss NativeRustcArm.Sym NativeRustcArm.Xmss.XmssVerify
-  LeanVM.Protocol.KeccakHash Native.Keccak
+  EthXmss.Protocol.KeccakHash Native.Keccak
 
 @[expose] public section
 

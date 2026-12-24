@@ -27,7 +27,7 @@ message digest 32, the codeword 80 digits of a byte each; the integers are Rust'
 
 namespace NativeRustc.Xmss
 
-open LeanVM.Protocol.KeccakHash NativeRustc.Keccak Native.Keccak
+open EthXmss.Protocol.KeccakHash NativeRustc.Keccak Native.Keccak
 
 /-! ## The tweakable hash (`hash.rs`, `keccak256`'s `adrs` and `th`) -/
 

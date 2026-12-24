@@ -20,7 +20,7 @@ and its stack keeps them (`Keep.of_call`). The registers the chains keep (`Fixed
 namespace NativeRustcX64.XmssVerifyProof.Chains
 
 open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify
-open LeanVM.Protocol.KeccakHash
+open EthXmss.Protocol.KeccakHash
 
 @[expose] public section
 

@@ -18,7 +18,7 @@ keeps (`KeepRest.of_change`); the frame's addresses (`off_add_ofInt`); the index
 namespace NativeRustcX64.XmssVerifyProof.Chains
 
 open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify
-open LeanVM.Protocol.KeccakHash
+open EthXmss.Protocol.KeccakHash
 
 public section
 

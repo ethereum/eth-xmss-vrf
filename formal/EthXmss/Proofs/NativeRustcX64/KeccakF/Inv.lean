@@ -19,7 +19,7 @@ no write covers keep their word (`wordAt_keep`).
 
 namespace NativeRustcX64.KeccakF
 
-open NativeRustcX64.Sym NativeRustc NativeRustc.Keccak LeanVM.Semantics
+open NativeRustcX64.Sym NativeRustc NativeRustc.Keccak EthXmss.Semantics
 
 @[expose] public section
 

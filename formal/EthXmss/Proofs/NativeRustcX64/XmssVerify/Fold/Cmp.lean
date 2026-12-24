@@ -15,7 +15,7 @@ places it keeps (`movesFrom`) and compares byte `i` (`cmpStep`). After the 20 by
 namespace NativeRustcX64.XmssVerifyProof.Fold
 
 open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify
-  LeanVM.Protocol.KeccakHash
+  EthXmss.Protocol.KeccakHash
 
 @[expose] public section
 

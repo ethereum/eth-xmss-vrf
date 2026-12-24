@@ -14,7 +14,7 @@ addresses a range holds (`inRange_add_iff`).
 
 namespace NativeRustcArm.Hasher
 
-open NativeRustc NativeRustc.Keccak LeanVM.Semantics LeanVM.Protocol.KeccakHash Native.Keccak Native.Keccak.Proof
+open NativeRustc NativeRustc.Keccak EthXmss.Semantics EthXmss.Protocol.KeccakHash Native.Keccak Native.Keccak.Proof
 open NativeRustcArm.Sym
 
 public section

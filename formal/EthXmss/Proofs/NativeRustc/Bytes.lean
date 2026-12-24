@@ -18,7 +18,7 @@ and slices (`slice`), with the facts the models' proofs read them by.
 
 namespace NativeRustc
 
-open LeanVM.Protocol.KeccakHash Native.Keccak Native
+open EthXmss.Protocol.KeccakHash Native.Keccak Native
 
 /-! ## Writes -/
 

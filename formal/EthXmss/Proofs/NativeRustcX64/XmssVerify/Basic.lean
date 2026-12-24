@@ -94,7 +94,7 @@ them.
 
 namespace NativeRustcX64.XmssVerifyProof
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss LeanVM.Protocol.KeccakHash Native.Keccak
+open NativeRustc NativeRustc.Keccak NativeRustc.Xmss EthXmss.Protocol.KeccakHash Native.Keccak
 
 @[expose] public section
 

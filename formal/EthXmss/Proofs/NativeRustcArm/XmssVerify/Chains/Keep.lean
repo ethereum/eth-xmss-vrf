@@ -18,7 +18,7 @@ block run in regions of its own that writes two scratch or past-the-ends ranges
 
 namespace NativeRustcArm.XmssVerifyProof.Chains
 
-open NativeRustc NativeRustc.Xmss NativeRustcArm.Sym LeanVM.Protocol.KeccakHash Native.Keccak
+open NativeRustc NativeRustc.Xmss NativeRustcArm.Sym EthXmss.Protocol.KeccakHash Native.Keccak
 
 @[expose] public section
 

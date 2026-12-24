@@ -13,12 +13,12 @@ public section
 
 namespace LeanVrf
 
-private theorem rateBytes_length (s : LeanVM.Semantics.KeccakState) :
-    (EthVRF.Shake.rateBytes s).length = LeanVM.Protocol.KeccakHash.rate := by
-  unfold EthVRF.Shake.rateBytes LeanVM.Protocol.KeccakHash.wordBytes LeanVM.Protocol.KeccakHash.rate
+private theorem rateBytes_length (s : EthXmss.Semantics.KeccakState) :
+    (EthVRF.Shake.rateBytes s).length = EthXmss.Protocol.KeccakHash.rate := by
+  unfold EthVRF.Shake.rateBytes EthXmss.Protocol.KeccakHash.wordBytes EthXmss.Protocol.KeccakHash.rate
   rw [List.length_flatMap]
   have h : (List.map (fun i => (List.map
-      (fun k => (LeanVM.Semantics.Keccak.lane s i >>> (8 * k).toUInt64).toUInt8)
+      (fun k => (EthXmss.Semantics.Keccak.lane s i >>> (8 * k).toUInt64).toUInt8)
       (List.range 8)).length) (List.range 17)) = List.replicate 17 8 := by
     apply List.ext_getElem
     · simp
@@ -27,18 +27,18 @@ private theorem rateBytes_length (s : LeanVM.Semantics.KeccakState) :
   rw [h]
   decide
 
-private theorem squeezeWith_length : ∀ (k : Nat) (s : LeanVM.Semantics.KeccakState),
+private theorem squeezeWith_length : ∀ (k : Nat) (s : EthXmss.Semantics.KeccakState),
     (Id.run (EthVRF.Shake.squeezeWith (m := Id)
-      (fun st => (pure (LeanVM.Semantics.keccakF1600 st) : Id _)) k s)).length =
-    (k + 1) * LeanVM.Protocol.KeccakHash.rate
+      (fun st => (pure (EthXmss.Semantics.keccakF1600 st) : Id _)) k s)).length =
+    (k + 1) * EthXmss.Protocol.KeccakHash.rate
   | 0, s => by
     simp [EthVRF.Shake.squeezeWith, Id.run, pure, rateBytes_length]
   | k + 1, s => by
-    have ih := squeezeWith_length k (LeanVM.Semantics.keccakF1600 s)
+    have ih := squeezeWith_length k (EthXmss.Semantics.keccakF1600 s)
     change (EthVRF.Shake.rateBytes s ++
       Id.run (EthVRF.Shake.squeezeWith (m := Id)
-        (fun st => (pure (LeanVM.Semantics.keccakF1600 st) : Id _)) k
-        (LeanVM.Semantics.keccakF1600 s))).length = _
+        (fun st => (pure (EthXmss.Semantics.keccakF1600 st) : Id _)) k
+        (EthXmss.Semantics.keccakF1600 s))).length = _
     rw [List.length_append, rateBytes_length, ih]
     rw [Nat.add_mul (k + 1) 1, Nat.one_mul, Nat.add_comm]
 
@@ -48,13 +48,13 @@ private theorem shake256_length_pos (data : List UInt8) (n : Nat) (hn : 0 < n) :
   have hne : n ≠ 0 := Nat.ne_of_gt hn
   simp only [hne, ↓reduceIte]
   change (List.take n (Id.run (EthVRF.Shake.squeezeWith (m := Id)
-    (fun st => (pure (LeanVM.Semantics.keccakF1600 st) : Id _))
-    ((n - 1) / LeanVM.Protocol.KeccakHash.rate) _))).length = n
+    (fun st => (pure (EthXmss.Semantics.keccakF1600 st) : Id _))
+    ((n - 1) / EthXmss.Protocol.KeccakHash.rate) _))).length = n
   rw [List.length_take, squeezeWith_length]
-  have hpos : 0 < LeanVM.Protocol.KeccakHash.rate := by decide
-  have hdiv := Nat.div_add_mod (n - 1) LeanVM.Protocol.KeccakHash.rate
+  have hpos : 0 < EthXmss.Protocol.KeccakHash.rate := by decide
+  have hdiv := Nat.div_add_mod (n - 1) EthXmss.Protocol.KeccakHash.rate
   have hmod := Nat.mod_lt (n - 1) hpos
-  have hle : n ≤ ((n - 1) / LeanVM.Protocol.KeccakHash.rate + 1) * LeanVM.Protocol.KeccakHash.rate := by
+  have hle : n ≤ ((n - 1) / EthXmss.Protocol.KeccakHash.rate + 1) * EthXmss.Protocol.KeccakHash.rate := by
     rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm]
     omega
   exact Nat.min_eq_left hle

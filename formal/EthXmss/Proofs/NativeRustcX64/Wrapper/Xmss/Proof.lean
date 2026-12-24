@@ -28,7 +28,7 @@ Composes the symbolically executed wrapper blocks (`NativeRustcX64.Wrapper.Xmss.
 namespace NativeRustcX64.Wrapper.Xmss
 
 open NativeRustc NativeRustcX64 NativeRustcX64.Sym NativeRustcX64.XmssVerifier
-open LeanVM.Protocol.KeccakHash
+open EthXmss.Protocol.KeccakHash
 
 @[expose] public section
 

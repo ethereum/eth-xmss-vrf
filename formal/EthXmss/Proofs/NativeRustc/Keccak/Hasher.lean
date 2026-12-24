@@ -24,7 +24,7 @@ of `keccak256` of what was absorbed (`finalize_eq`).
 
 namespace NativeRustc.Keccak
 
-open LeanVM.Semantics LeanVM.Protocol.KeccakHash Native.Keccak Native.Keccak.Proof
+open EthXmss.Semantics EthXmss.Protocol.KeccakHash Native.Keccak Native.Keccak.Proof
 
 /-! ## The layout -/
 

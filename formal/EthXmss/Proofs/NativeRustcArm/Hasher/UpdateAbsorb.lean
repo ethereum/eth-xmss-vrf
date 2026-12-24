@@ -13,7 +13,7 @@ on its return the state is `absorb` of the state and the buffer (`Absorbed`, `b6
 
 namespace NativeRustcArm.Hasher.Update
 
-open NativeRustc NativeRustc.Keccak LeanVM.Protocol.KeccakHash NativeRustcArm.Sym
+open NativeRustc NativeRustc.Keccak EthXmss.Protocol.KeccakHash NativeRustcArm.Sym
 open NativeRustcArm.Common.Update NativeRustcArm
 
 @[expose] public section

@@ -17,7 +17,7 @@ byte `k` and branches to `b73` if the node's byte `k` differs (`cmp_step`, each 
 
 namespace NativeRustcArm.XmssVerifyProof.Fold
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcArm.Sym LeanVM.Protocol.KeccakHash
+open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcArm.Sym EthXmss.Protocol.KeccakHash
 open NativeRustcArm.Xmss.XmssVerify
 
 public section

@@ -16,8 +16,8 @@ from its 25 lanes' words (`bytesAt_stateBytes`).
 
 namespace NativeRustcArm.KeccakF
 
-open NativeRustcArm.Sym NativeRustc NativeRustc.Keccak LeanVM.Semantics LeanVM.Parameters
-  LeanVM.Protocol.KeccakHash Native.Keccak Native.Keccak.Proof
+open NativeRustcArm.Sym NativeRustc NativeRustc.Keccak EthXmss.Semantics EthXmss.Parameters
+  EthXmss.Protocol.KeccakHash Native.Keccak Native.Keccak.Proof
 
 @[expose] public section
 

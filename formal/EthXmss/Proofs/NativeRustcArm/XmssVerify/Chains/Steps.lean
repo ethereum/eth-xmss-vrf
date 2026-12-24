@@ -13,7 +13,7 @@ from position `pos` to 3 leave the chain's end, `chain` from `pos` (`steps`), at
 namespace NativeRustcArm.XmssVerifyProof.Chains
 
 open NativeRustc NativeRustc.Xmss NativeRustcArm.Sym NativeRustcArm.Xmss.XmssVerify
-open LeanVM.Protocol.KeccakHash NativeRustcArm.InlineTh
+open EthXmss.Protocol.KeccakHash NativeRustcArm.InlineTh
 
 public section
 

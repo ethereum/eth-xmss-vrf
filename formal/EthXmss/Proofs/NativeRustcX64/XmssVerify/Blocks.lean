@@ -23,7 +23,7 @@ reversed (`bswap_reverse`), `be32` of its low 32 bits (`be32_bswap`).
 
 namespace NativeRustcX64.XmssVerifyProof
 
-open NativeRustc NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify LeanVM.Protocol.KeccakHash
+open NativeRustc NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify EthXmss.Protocol.KeccakHash
 
 public section
 

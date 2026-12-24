@@ -15,7 +15,7 @@ X19 (`base + 2856`), X28 (the key `base + 472`) and X21 (`base + 6168`).
 namespace NativeRustcArm.XmssVerifyProof.Leaf
 
 open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcArm.Sym NativeRustcArm
-  LeanVM.Protocol.KeccakHash
+  EthXmss.Protocol.KeccakHash
 open NativeRustcArm.Xmss.XmssVerify
 
 public section

@@ -17,7 +17,7 @@ with the registers of the entry and RAX as it was (`epilogue`); with RAX the boo
 
 namespace NativeRustcX64.XmssVerifyProof
 
-open NativeRustc LeanVM.Protocol.KeccakHash
+open NativeRustc EthXmss.Protocol.KeccakHash
 
 -- One declaration at a time, to bound the memory of this module's kernel checks, as the generated modules do (`RustcIngest.Core.sequential`).
 set_option Elab.async false

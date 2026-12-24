@@ -14,7 +14,7 @@ parsed signature in rustc's layout (`sigMem_at`) and the state is `AtDigest`.
 namespace NativeRustcX64.XmssVerifyProof
 
 open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify
-  LeanVM.Protocol.KeccakHash Parse
+  EthXmss.Protocol.KeccakHash Parse
 
 public section
 

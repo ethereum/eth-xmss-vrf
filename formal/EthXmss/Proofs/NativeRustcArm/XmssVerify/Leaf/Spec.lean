@@ -15,7 +15,7 @@ level 0 with the leaf `wotsLeafHash` (`leaf_spec`).
 namespace NativeRustcArm.XmssVerifyProof
 
 open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcArm.Sym NativeRustcArm
-  LeanVM.Protocol.KeccakHash
+  EthXmss.Protocol.KeccakHash
 open NativeRustcArm.Xmss.XmssVerify
 
 public section

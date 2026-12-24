@@ -5,7 +5,7 @@ public import EthXmss.Spec.Keccak
 /-!
 # SHAKE256
 
-FIPS 202 SHAKE256 sponge over `LeanVM.Semantics.keccakF1600`: rate `136` bytes, domain-separation
+FIPS 202 SHAKE256 sponge over `EthXmss.Semantics.keccakF1600`: rate `136` bytes, domain-separation
 padding `0x1F ‖ 0^* ‖ 0x80` (or `0x9F` when `135` bytes remain in the last block), squeezed to any
 requested byte length.
 -/
@@ -14,7 +14,7 @@ requested byte length.
 
 namespace EthVRF.Shake
 
-open LeanVM.Semantics LeanVM.Protocol.KeccakHash
+open EthXmss.Semantics EthXmss.Protocol.KeccakHash
 
 /-- SHAKE256's first padding byte (FIPS 202, Sections 6.2 and B.2). -/
 def padFirst : UInt8 := 0x1F

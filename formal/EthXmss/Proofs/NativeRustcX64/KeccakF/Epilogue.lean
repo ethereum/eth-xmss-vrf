@@ -16,7 +16,7 @@ the frame's last 8 bytes hold, the entry's (`retOf`).
 
 namespace NativeRustcX64.KeccakF
 
-open NativeRustcX64.Sym NativeRustc NativeRustc.Keccak LeanVM.Semantics
+open NativeRustcX64.Sym NativeRustc NativeRustc.Keccak EthXmss.Semantics
 
 public section
 

@@ -13,7 +13,7 @@ zeroes the hasher at `4456` (`head`, to `AtHash`).
 
 namespace NativeRustcArm.XmssVerifyProof.Fold
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcArm.Sym LeanVM.Protocol.KeccakHash
+open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcArm.Sym EthXmss.Protocol.KeccakHash
 open NativeRustcArm.Xmss.XmssVerify
 
 public section

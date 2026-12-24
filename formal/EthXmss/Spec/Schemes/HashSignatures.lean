@@ -18,7 +18,7 @@ and pure framing (`frame`), the tweakable hash on `n = 20` bytes (`th`), a WOTS+
 
 namespace HashSig
 
-open LeanVM.Protocol.KeccakHash (keccak256 digestBytes)
+open EthXmss.Protocol.KeccakHash (keccak256 digestBytes)
 
 /-- A byte string. -/
 abbrev Bytes := List UInt8

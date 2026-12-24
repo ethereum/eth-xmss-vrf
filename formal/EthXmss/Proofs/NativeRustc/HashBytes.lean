@@ -17,7 +17,7 @@ it (`ofBigEndian_div_mod`); and the statement's climb up a path is `pathFold` wh
 
 namespace NativeRustc
 
-open LeanVM.Protocol.KeccakHash NativeRustc.Keccak Native.Keccak
+open EthXmss.Protocol.KeccakHash NativeRustc.Keccak Native.Keccak
 
 /-- **Keccak-256's bytes** are 32. -/
 theorem length_hashBytes (input : List UInt8) : (hashBytes input).length = 32 := by

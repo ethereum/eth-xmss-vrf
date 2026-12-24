@@ -15,7 +15,7 @@ lanes into registers and frame slots, and XORs the column parities.
 
 namespace NativeRustcArm.KeccakF
 
-open NativeRustcArm.Sym NativeRustc NativeRustc.Keccak LeanVM.Semantics NativeRustcArm
+open NativeRustcArm.Sym NativeRustc NativeRustc.Keccak EthXmss.Semantics NativeRustcArm
 
 public section
 

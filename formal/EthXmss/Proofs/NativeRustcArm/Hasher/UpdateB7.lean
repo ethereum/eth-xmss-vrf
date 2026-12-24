@@ -11,7 +11,7 @@ turn's (`updateStep` of a full buffer, `b7_spec`).
 
 namespace NativeRustcArm.Hasher.Update
 
-open NativeRustc NativeRustc.Keccak LeanVM.Protocol.KeccakHash NativeRustcArm.Sym
+open NativeRustc NativeRustc.Keccak EthXmss.Protocol.KeccakHash NativeRustcArm.Sym
 open NativeRustcArm.Common.Update NativeRustcArm
 
 public section

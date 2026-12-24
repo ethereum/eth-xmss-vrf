@@ -19,7 +19,7 @@ bytes no write covers keep their word (`wordAt_keep`).
 
 namespace NativeRustcArm.KeccakF
 
-open NativeRustcArm.Sym NativeRustc NativeRustc.Keccak LeanVM.Semantics
+open NativeRustcArm.Sym NativeRustc NativeRustc.Keccak EthXmss.Semantics
 
 @[expose] public section
 

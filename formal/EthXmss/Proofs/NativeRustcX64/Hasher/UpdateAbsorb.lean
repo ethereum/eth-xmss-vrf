@@ -13,7 +13,7 @@ on its return the state is `absorb` of the state and the buffer (`Absorbed`, `ab
 
 namespace NativeRustcX64.Hasher.Update
 
-open NativeRustc NativeRustc.Keccak LeanVM.Protocol.KeccakHash NativeRustcX64.Sym
+open NativeRustc NativeRustc.Keccak EthXmss.Protocol.KeccakHash NativeRustcX64.Sym
 open NativeRustcX64.Common.Update NativeRustcX64.KeccakF NativeRustcX64.Hasher
 
 @[expose] public section
@@ -37,7 +37,7 @@ end
 public section
 
 theorem rcBytes_length : rcBytes.length = 192 := by
-  rw [show rcBytes = Native.Keccak.wordsBytes LeanVM.Parameters.keccakRC from rfl,
+  rw [show rcBytes = Native.Keccak.wordsBytes EthXmss.Parameters.keccakRC from rfl,
     Native.Keccak.Proof.length_wordsBytes]
   rfl
 
