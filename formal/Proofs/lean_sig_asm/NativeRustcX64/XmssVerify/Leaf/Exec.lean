@@ -1,7 +1,7 @@
 module
 
 public import NativeRustcX64.XmssVerify.Blocks
-public meta import Bridge.NativeRustcX64.Code.Xmss.XmssVerify
+public meta import AsmModel.NativeRustcX64.Code.Xmss.XmssVerify
 public meta import NativeRustcX64.XmssVerify.Frame
 
 /-!

@@ -1,6 +1,6 @@
 module
 
-public import Bridge.NativeRustcArm.Rodata.Names
+public import AsmModel.NativeRustcArm.Rodata.Names
 
 public import NativeRustcArm.XmssVerify.Basic
 public import Elf.Arm.Sym.Run

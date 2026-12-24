@@ -1,9 +1,10 @@
 # Formal Verification
 
-Lean 4 machine-code proofs (using [Kraken](https://github.com/kevaundray/kraken)) that the pinned
-Linux `x86_64` and `aarch64` assembly verifiers in [`verified_asm/`](../verified_asm/) implement leanXMSS
-verification (`Spec.Schemes.LeanXmss.verify`), preserve the calling convention, and only touch
-their stack frame and documented read-only input regions.
+Lean 4 proofs (using [Kraken](https://github.com/kevaundray/kraken)) establishing the end-to-end
+chain from the normative specification in
+[ethereum/lean-xmss-specs](https://github.com/ethereum/lean-xmss-specs) (`v0.2`) to the pinned
+Linux `x86_64` and `aarch64` assembly verifiers in [`verified_asm/`](verified_asm/) and the linked
+ELF shared libraries shipped by the bindings.
 
 ## Normative Specification & Security Proofs
 
@@ -14,44 +15,49 @@ The authoritative leanXMSS specification and SUF-CMA security proof live in
 - Security proofs: [`formal/README.md`](https://github.com/ethereum/lean-xmss-specs/blob/v0.2/formal/README.md)
 - Reference EVM verifier & Python signer: [`evm/`](https://github.com/ethereum/lean-xmss-specs/tree/v0.2/evm)
 
-[`Spec/Schemes/LeanXmss.lean`](Spec/Schemes/LeanXmss.lean) states the pure Lean verifier
-specification (`LeanXmss.verify`) that the machine-code proofs target.
-[`SpecEquiv/Statement.lean`](SpecEquiv/Statement.lean) states its equivalence to the normative
-specification from `ethereum/lean-xmss-specs` (`v0.2`), proved in
-[`Proofs/spec_equiv/SpecEquivProof.lean`](Proofs/spec_equiv/SpecEquivProof.lean).
+## Package Layout
 
-## What Is Proved
+Everything lives in a single Lake package ([`lakefile.toml`](lakefile.toml)):
 
-Every exported theorem is pinned by `#guard_msgs` to Lean's three standard axioms
-(`[propext, Classical.choice, Quot.sound]`, zero `sorry`):
-
-- [`SpecEquiv/Statement.lean`](SpecEquiv/Statement.lean) &
-  [`Proofs/spec_equiv/SpecEquivProof.lean`](Proofs/spec_equiv/SpecEquivProof.lean) (normative spec ↔ local pure spec):
-  - `SpecEquiv.verify_eq_spec : VerifyEqSpec` — for every pruning height `b ≤ 32` and **any**
-    oracle implementation whose forward permutation is concrete `Keccak-f[1600]` (independent of
-    coins or inverse queries), `(leanXMSS.Spec.scheme b).verify` from `ethereum/lean-xmss-specs`
-    (`v0.2`) equals `LeanXmss.verify`.
-- [`Proofs/lean_sig_asm/XmssAsm/X64.lean`](Proofs/lean_sig_asm/XmssAsm/X64.lean) (local pure spec ↔ x86-64 binary):
-  - `XmssAsm.X64.theorems_hold` — functional correctness, memory confinement, and System V ABI
-    preservation of `xmss_verify`, `xmss_verify_bool`, and `xmss_verify_checked` on x86-64.
-  - `XmssAsm.X64.linkedElfVerifyConfined` — any raw ELF64 binary accepted by the pure Lean
-    validator `verifyX64Elf` satisfies the confined verification theorems.
-- [`Proofs/lean_sig_asm/XmssAsm/Arm.lean`](Proofs/lean_sig_asm/XmssAsm/Arm.lean) (local pure spec ↔ AArch64 binary):
-  - `XmssAsm.Arm.theorems_hold` — functional correctness, memory confinement, and AAPCS64 ABI
-    preservation of `xmss_verify`, `xmss_verify_bool`, and `xmss_verify_checked` on AArch64.
-  - `XmssAsm.Arm.linkedElfVerifyConfined` — linked ELF64 binary theorem for AArch64.
+- **[`Challenge/`](Challenge/)** & **`comparator-{spec,x64,arm}.json`** — imports only `Statement/`
+  (no `Proofs/` imports) and states all 5 headline theorems across three modules (x86-64 and
+  AArch64 are separate because Kraken defines the same root names per architecture).
+  `lake comparator` independently verifies in a `bwrap` sandbox that the proof modules
+  (`SpecEquivProof`, `XmssAsm.X64`, `XmssAsm.Arm`) prove those exact theorem types using only
+  `[propext, Quot.sound, Classical.choice]`:
+  1. `SpecEquiv.verify_eq_spec` — `(leanXMSS.Spec.scheme b).verify` from `ethereum/lean-xmss-specs`
+     (`v0.2`) agrees with `LeanXmss.verify` for every pruning height `b ≤ 32` under concrete
+     `Keccak-f[1600]`.
+  2. `XmssAsm.X64.theorems_hold` — functional correctness, memory confinement, and System V ABI
+     preservation of `xmss_verify`, `xmss_verify_bool`, and `xmss_verify_checked` on x86-64.
+  3. `XmssAsm.X64.linkedElfVerifyConfined` — any raw ELF64 binary accepted by `verifyX64Elf`
+     satisfies the confined verification theorems.
+  4. `XmssAsm.Arm.theorems_hold` — functional correctness, memory confinement, and AAPCS64 ABI
+     preservation of `xmss_verify`, `xmss_verify_bool`, and `xmss_verify_checked` on AArch64.
+  5. `XmssAsm.Arm.linkedElfVerifyConfined` — linked ELF64 binary theorem for AArch64.
+- **`Spec/`** — pure Lean verifier specification (`LeanXmss.verify`).
+- **`AsmModel/`** — assembly ingestion (`verified_asm/*.s`), ingested x86-64/AArch64 programs, and
+  ELF64 parser/decoders (`verifyX64Elf`, `verifyArmElf`). (Prefixed `AsmModel` to avoid colliding
+  with `lean-xmss-specs`'s cryptographic `Model` root.)
+- **`Statement/`** — all headline theorem statements (`SpecEquiv.lean`, `Sizes.lean`,
+  `{X64,BinaryX64,Arm,BinaryArm}.lean`).
+- **`Proofs/`** — all proofs (`spec_equiv/`, `lean_sig_asm/`, `elf/`, `fast/`).
+- **`verified_asm/`** — pinned rustc 1.99.1 assembly artifacts (`SHA256SUMS`).
 
 ## How the Pinned Assembly Is Checked
 
-1. **Ingest faithfulness** ([`scripts/faithful.sh`](scripts/faithful.sh)):
+1. **Comparator check** (`lake comparator --config comparator-{spec,x64,arm}.json`): sandboxed check
+   of [`Challenge/`](Challenge/) against `SpecEquivProof`, `XmssAsm.X64`, and `XmssAsm.Arm` for
+   statement equality, axioms, and kernel acceptance.
+2. **Ingest faithfulness** ([`scripts/faithful.sh`](scripts/faithful.sh)):
    Kraken re-prints the ingested Lean programs (`print-rustc-code-{x64,arm}`), assembles both the
    re-printed assembly and `verified_asm/{signatures,xmss-wrapper}-{x86_64,aarch64}.s` with `clang`, and
    checks byte-for-byte and relocation equality via `compare.py`.
-2. **Known-answer tests** (`check-xmss-bytes-kat`): cross-checks `LeanXmss.verify` and the byte
+3. **Known-answer tests** (`check-xmss-bytes-kat`): cross-checks `LeanXmss.verify` and the byte
    model against [`tests/lean_xmss/known_answer.hex`](../tests/lean_xmss/known_answer.hex),
    [`tests/lean_xmss/known_answer_rejects.hex`](../tests/lean_xmss/known_answer_rejects.hex), and
    derived single-byte mutations (23 vectors total).
-3. **Linked-ELF verification** (`check-linked-elf-xmss-{x64,arm}`): pure Lean ELF64 parser and
+4. **Linked-ELF verification** (`check-linked-elf-xmss-{x64,arm}`): pure Lean ELF64 parser and
    x86-64/AArch64 instruction decoder that verifies the compiled `libeth_xmss_vrf_native.so` directly
    from raw bytes.
 
@@ -63,8 +69,8 @@ Every exported theorem is pinned by `#guard_msgs` to Lean's three standard axiom
 
 ## Running the Proofs
 
-Requires Lean 4 (`elan`, toolchain `leanprover/lean4:v4.36.0` from `lean-toolchain`), `clang`, and
-`python3`:
+Requires Lean 4 (`elan`, toolchain `leanprover/lean4:v4.36.0` from `lean-toolchain`), `clang`,
+`bubblewrap` (`bwrap`), and `python3`:
 
 ```sh
 ./formal/scripts/check.sh

@@ -1,7 +1,7 @@
 module
 
-public import Bridge.NativeRustcArm.Code.Common.KeccakF.Names
-public import Bridge.NativeRustcArm.Code.Common.Memcpy.Names
+public import AsmModel.NativeRustcArm.Code.Common.KeccakF.Names
+public import AsmModel.NativeRustcArm.Code.Common.Memcpy.Names
 
 public import NativeRustcArm.Hasher.UpdateB1
 public import NativeRustcArm.Hasher.UpdateB7

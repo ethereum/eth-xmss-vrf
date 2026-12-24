@@ -1,6 +1,6 @@
 module
 
-public import Bridge.NativeRustcX64.Code.Common.KeccakF.Names
+public import AsmModel.NativeRustcX64.Code.Common.KeccakF.Names
 
 public import NativeRustcX64.Hasher.UpdateCount
 

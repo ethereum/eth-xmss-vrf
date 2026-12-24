@@ -1,7 +1,7 @@
 module
 
-public import Bridge.Elf.Arm.Basic
-public import Bridge.Elf.ReadRegions
+public import AsmModel.Elf.Arm.Basic
+public import AsmModel.Elf.ReadRegions
 
 /-!
 # Memory restriction helpers for AArch64 confinement proofs

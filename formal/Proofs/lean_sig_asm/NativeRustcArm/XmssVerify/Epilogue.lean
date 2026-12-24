@@ -3,7 +3,7 @@ module
 public import NativeRustcArm.XmssVerify.Frame
 public import Elf.Arm.Sym
 public import NativeRustcArm.Hasher.Bytes
-public meta import Bridge.NativeRustcArm.Code.Xmss.XmssVerify.Part3
+public meta import AsmModel.NativeRustcArm.Code.Xmss.XmssVerify.Part3
 
 /-!
 # `xmss_verify`'s epilogue

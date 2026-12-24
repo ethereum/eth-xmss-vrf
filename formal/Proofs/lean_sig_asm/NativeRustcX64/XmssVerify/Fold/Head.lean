@@ -1,6 +1,6 @@
 module
 
-public import Bridge.NativeRustcX64.Code.Common.Memset.Names
+public import AsmModel.NativeRustcX64.Code.Common.Memset.Names
 
 public import NativeRustcX64.XmssVerify.Fold.Exec
 public import NativeRustcX64.XmssVerify.Fold.Bytes

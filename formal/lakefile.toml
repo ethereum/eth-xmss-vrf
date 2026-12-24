@@ -1,0 +1,238 @@
+name = "eth-xmss-formal"
+version = "0.1.0"
+defaultTargets = [
+  "XmssAsm",
+  "SpecEquivProof",
+  "Native",
+  "NativeRustc",
+  "NativeRustcArm",
+  "NativeRustcX64",
+]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+relaxedAutoImplicit = false
+pp.unicode.fun = true
+# Kraken's `[Labels]` has no parameters; the loaded program supplies its instance.
+weak.linter.concreteInstances = false
+
+[[require]]
+name = "Kraken"
+git = "https://github.com/kevaundray/kraken"
+rev = "6930e39c710ac5e5307612e985f97520858023ab"
+
+[[require]]
+name = "leanxmss"
+git = "https://github.com/ethereum/lean-xmss-specs.git"
+subDir = "formal"
+rev = "v0.2"
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "v4.36.0"
+
+# Pinned assembly inputs inside `formal/verified_asm/` so `lake comparator`'s bwrap sandbox can read them.
+[[input_file]]
+name = "rustcArmInputs"
+path = "verified_asm/signatures-aarch64.s"
+
+[[input_file]]
+name = "rustcX64Inputs"
+path = "verified_asm/signatures-x86_64.s"
+
+[[input_file]]
+name = "rustcArmAligns"
+path = "verified_asm/signatures-aarch64.aligns"
+
+[[input_file]]
+name = "rustcX64Aligns"
+path = "verified_asm/signatures-x86_64.aligns"
+
+[[input_file]]
+name = "rustcArmXmssWrapperAligns"
+path = "verified_asm/xmss-wrapper-aarch64.aligns"
+
+[[input_file]]
+name = "rustcX64XmssWrapperAligns"
+path = "verified_asm/xmss-wrapper-x86_64.aligns"
+
+[[input_file]]
+name = "rustcArmXmssWrapperInputs"
+path = "verified_asm/xmss-wrapper-aarch64.s"
+
+[[input_file]]
+name = "rustcX64XmssWrapperInputs"
+path = "verified_asm/xmss-wrapper-x86_64.s"
+
+# ---- Spec, model & statement libraries (zero proof imports) ----
+
+[[lean_lib]]
+name = "Spec"
+globs = ["Spec.Keccak", "Spec.Schemes.HashSignatures", "Spec.Schemes.LeanXmss"]
+
+[[lean_lib]]
+name = "Statement"
+roots = []
+globs = ["Statement.+"]
+
+[[lean_lib]]
+name = "AsmModelElf"
+roots = []
+globs = ["AsmModel.Elf.+"]
+
+[[lean_lib]]
+name = "AsmModelRustcIngest"
+roots = []
+globs = ["AsmModel.RustcIngest.+"]
+
+[[lean_lib]]
+name = "AsmModelNative"
+roots = []
+globs = ["AsmModel.NativeRustcArm.Rodata.Names", "AsmModel.NativeRustcX64.Rodata.Names"]
+
+[[lean_lib]]
+name = "NativeRustcArmCode"
+roots = []
+globs = [
+  "AsmModel.NativeRustcArm.Code.Common.+",
+  "AsmModel.NativeRustcArm.Code.Xmss",
+  "AsmModel.NativeRustcArm.Code.Xmss.+",
+  "AsmModel.NativeRustcArm.Code.XmssAlign",
+  "AsmModel.NativeRustcArm.Wrapper.Code.XmssBool",
+  "AsmModel.NativeRustcArm.Wrapper.Code.XmssChecked",
+]
+needs = [
+  "@/rustcArmInputs",
+  "@/rustcArmAligns",
+  "@/rustcArmXmssWrapperInputs",
+  "@/rustcArmXmssWrapperAligns",
+]
+
+[[lean_lib]]
+name = "NativeRustcX64Code"
+roots = []
+globs = [
+  "AsmModel.NativeRustcX64.Code.Common.+",
+  "AsmModel.NativeRustcX64.Code.Xmss",
+  "AsmModel.NativeRustcX64.Code.Xmss.+",
+  "AsmModel.NativeRustcX64.Code.XmssAlign",
+  "AsmModel.NativeRustcX64.Wrapper.Code.XmssBool",
+  "AsmModel.NativeRustcX64.Wrapper.Code.XmssChecked",
+]
+needs = [
+  "@/rustcX64Inputs",
+  "@/rustcX64Aligns",
+  "@/rustcX64XmssWrapperInputs",
+  "@/rustcX64XmssWrapperAligns",
+]
+
+# ---- Proof libraries ----
+
+[[lean_lib]]
+name = "Elf"
+srcDir = "Proofs/elf"
+globs = ["Elf.+"]
+
+[[lean_lib]]
+name = "Fast"
+srcDir = "Proofs/fast"
+globs = ["Fast.Keccak", "Fast.Copy"]
+
+[[lean_lib]]
+name = "FastElaborators"
+srcDir = "Proofs/fast"
+roots = ["Fast.Copy"]
+precompileModules = true
+
+[[lean_lib]]
+name = "SpecEquivProof"
+srcDir = "Proofs/spec_equiv"
+roots = ["SpecEquivProof"]
+
+[[lean_lib]]
+name = "XmssAsm"
+srcDir = "Proofs/lean_sig_asm"
+roots = ["XmssAsm.X64", "XmssAsm.Arm"]
+
+[[lean_lib]]
+name = "Native"
+srcDir = "Proofs/lean_sig_asm"
+globs = ["Native.+"]
+
+[[lean_lib]]
+name = "NativeRustc"
+srcDir = "Proofs/lean_sig_asm"
+globs = ["NativeRustc.+"]
+
+[[lean_lib]]
+name = "NativeRustcArm"
+srcDir = "Proofs/lean_sig_asm"
+roots = []
+globs = [
+  "NativeRustcArm.Callees",
+  "NativeRustcArm.Hasher.+",
+  "NativeRustcArm.InlineTh.+",
+  "NativeRustcArm.KeccakF.+",
+  "NativeRustcArm.Mem.+",
+  "NativeRustcArm.Rodata",
+  "NativeRustcArm.Spec.+",
+  "NativeRustcArm.Wrapper.Xmss.+",
+  "NativeRustcArm.Xmss",
+  "NativeRustcArm.XmssVerify.+",
+]
+
+[[lean_lib]]
+name = "NativeRustcX64"
+srcDir = "Proofs/lean_sig_asm"
+roots = []
+globs = [
+  "NativeRustcX64.Callees",
+  "NativeRustcX64.Hasher.+",
+  "NativeRustcX64.InlineTh.+",
+  "NativeRustcX64.KeccakF.+",
+  "NativeRustcX64.Mem.+",
+  "NativeRustcX64.Rodata",
+  "NativeRustcX64.Spec.+",
+  "NativeRustcX64.Wrapper.Xmss.+",
+  "NativeRustcX64.Xmss",
+  "NativeRustcX64.XmssVerify.+",
+]
+
+# ---- Comparator challenges ----
+
+# Comparator challenge modules (excluded from `defaultTargets` because they state the headline
+# theorems with `sorry` proofs). Run `lake comparator --config comparator-{spec,x64,arm}.json`.
+[[lean_lib]]
+name = "Challenge"
+roots = ["Challenge.SpecEquiv", "Challenge.X64", "Challenge.Arm"]
+leanOptions = { warningAsError = false, autoImplicit = false, relaxedAutoImplicit = false, weak.linter.concreteInstances = false }
+
+# ---- Executable verification CLIs ----
+
+[[lean_exe]]
+name = "print-rustc-code-arm"
+root = "PrintRustcCodeArm"
+srcDir = "Proofs/lean_sig_asm/cli"
+
+[[lean_exe]]
+name = "print-rustc-code-x64"
+root = "PrintRustcCodeX64"
+srcDir = "Proofs/lean_sig_asm/cli"
+
+[[lean_exe]]
+name = "check-linked-elf-xmss-x64"
+root = "CheckLinkedElfXmssX64"
+srcDir = "Proofs/lean_sig_asm/cli"
+
+[[lean_exe]]
+name = "check-linked-elf-xmss-arm"
+root = "CheckLinkedElfXmssArm"
+srcDir = "Proofs/lean_sig_asm/cli"
+
+[[lean_exe]]
+name = "check-xmss-bytes-kat"
+root = "CheckXmssBytesKat"
+srcDir = "Proofs/lean_sig_asm/cli"

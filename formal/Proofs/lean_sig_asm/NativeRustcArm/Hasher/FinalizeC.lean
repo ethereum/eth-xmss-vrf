@@ -1,6 +1,6 @@
 module
 
-public import Bridge.NativeRustcArm.Code.Common.KeccakF.Names
+public import AsmModel.NativeRustcArm.Code.Common.KeccakF.Names
 
 public import NativeRustcArm.Hasher.FinalizeB
 

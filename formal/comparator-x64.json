@@ -1,0 +1,13 @@
+{
+  "challenge_module": "Challenge.X64",
+  "solution_module": "XmssAsm.X64",
+  "theorem_names": [
+    "XmssAsm.X64.theorems_hold",
+    "XmssAsm.X64.linkedElfVerifyConfined"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

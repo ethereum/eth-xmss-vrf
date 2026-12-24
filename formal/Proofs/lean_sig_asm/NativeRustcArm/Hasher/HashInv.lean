@@ -1,6 +1,6 @@
 module
 
-public import Bridge.NativeRustcArm.Code.Common.Hash.Names
+public import AsmModel.NativeRustcArm.Code.Common.Hash.Names
 
 public import NativeRustcArm.Hasher.FinalizeC
 public import NativeRustcArm.Hasher.HashExec

@@ -1,10 +1,10 @@
 module
 
 public import Elf.X64.Sym
-public import Bridge.NativeRustcX64.Wrapper.Code.XmssBool
-public meta import Bridge.NativeRustcX64.Wrapper.Code.XmssBool
-public import Bridge.NativeRustcX64.Wrapper.Code.XmssChecked
-public meta import Bridge.NativeRustcX64.Wrapper.Code.XmssChecked
+public import AsmModel.NativeRustcX64.Wrapper.Code.XmssBool
+public meta import AsmModel.NativeRustcX64.Wrapper.Code.XmssBool
+public import AsmModel.NativeRustcX64.Wrapper.Code.XmssChecked
+public meta import AsmModel.NativeRustcX64.Wrapper.Code.XmssChecked
 
 /-!
 # Symbolic execution of x86-64 wrapper blocks (`xmss_verify_bool`, `xmss_verify_checked`)

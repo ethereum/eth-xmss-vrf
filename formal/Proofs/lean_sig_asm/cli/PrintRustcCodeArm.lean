@@ -1,11 +1,11 @@
 module
 
 import Kraken.AArch64.Print
-import Bridge.NativeRustcArm.Code.Xmss
-import Bridge.NativeRustcArm.Code.XmssAlign
-import Bridge.NativeRustcArm.Wrapper.Code.XmssBool
-import Bridge.NativeRustcArm.Wrapper.Code.XmssChecked
-import Bridge.NativeRustcArm.Code.Common.Program
+import AsmModel.NativeRustcArm.Code.Xmss
+import AsmModel.NativeRustcArm.Code.XmssAlign
+import AsmModel.NativeRustcArm.Wrapper.Code.XmssBool
+import AsmModel.NativeRustcArm.Wrapper.Code.XmssChecked
+import AsmModel.NativeRustcArm.Code.Common.Program
 
 /-!
 # `print-rustc-code-arm`

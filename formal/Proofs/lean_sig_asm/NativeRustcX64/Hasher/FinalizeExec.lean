@@ -1,8 +1,8 @@
 module
 
 public import Elf.X64.Sym
-public import Bridge.NativeRustcX64.Code.Common.Finalize
-public meta import Bridge.NativeRustcX64.Code.Common.Finalize
+public import AsmModel.NativeRustcX64.Code.Common.Finalize
+public meta import AsmModel.NativeRustcX64.Code.Common.Finalize
 
 /-!
 # `Hasher::finalize`'s blocks, run by the symbolic executor (x86-64)

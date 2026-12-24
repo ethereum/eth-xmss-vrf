@@ -5,7 +5,7 @@ Rust implementation and multi-language bindings for Ethereum's post-quantum vali
 - **leanXMSS** (`eth_xmss_vrf::xmss`): stateful hash-based signature scheme over Keccak-256 (`h = 32`, WOTS+C `v = 80, w = 4, T = 160`, 40 B public key, 32 B seed, 40 B message, 2,264 B signature).
 - **leanVRF** (`eth_xmss_vrf::vrf`): slotted hash-based VRF over SHAKE256 (`h = 32`, `2^32` slots, 40 B public key / output, 32 B seed, 1,320 B proof, 33 SHAKE256 permutations to verify).
 
-The core crate is `#![forbid(unsafe_code)]` with `no_std` verification for both XMSS and VRF, parallel CPU keygen, and optional cross-platform `wgpu` GPU keygen (`--features gpu`). On Linux `x86_64` and `aarch64`, the bindings verify XMSS signatures using formally verified assembly in [`verified_asm/`](verified_asm/), with the Lean 4 machine-code proofs in [`formal/`](formal/).
+The core crate is `#![forbid(unsafe_code)]` with `no_std` verification for both XMSS and VRF, parallel CPU keygen, and optional cross-platform `wgpu` GPU keygen (`--features gpu`). On Linux `x86_64` and `aarch64`, the bindings verify XMSS signatures using formally verified assembly in [`formal/verified_asm/`](formal/verified_asm/), with the Lean 4 machine-code proofs and `lake comparator` challenge in [`formal/`](formal/).
 
 > Stateful XMSS: never sign two different messages at the same leaf index, and never reuse an XMSS seed across two pruning heights `b`.
 
@@ -152,7 +152,7 @@ Measurements on an AMD Ryzen 9 7950X3D (16c/32t) and NVIDIA GeForce RTX 5090 (Li
 
 - **leanXMSS specification & security proofs**: [ethereum/lean-xmss-specs](https://github.com/ethereum/lean-xmss-specs) ([`formal/Scheme/Spec.lean`](https://github.com/ethereum/lean-xmss-specs/blob/v0.2/formal/Scheme/Spec.lean)), conforming to `v0.2`.
 - **leanVRF specification**: [`doc/lean_vrf/main.tex`](doc/lean_vrf/main.tex).
-- **End-to-end verifier proofs**: [`formal/`](formal/README.md) proves [`ethereum/lean-xmss-specs`](https://github.com/ethereum/lean-xmss-specs) (`leanXMSS.Spec.verify`) equal to `Spec.Schemes.LeanXmss.verify` ([`Statement.lean`](formal/SpecEquiv/Statement.lean), [`SpecEquivProof.lean`](formal/Proofs/spec_equiv/SpecEquivProof.lean)) and proves the Linux `x86_64` and `aarch64` XMSS assembly verifiers in [`verified_asm/`](verified_asm/) against `Spec.Schemes.LeanXmss.verify` (`./formal/scripts/check.sh`).
+- **End-to-end verifier proofs**: [`formal/`](formal/README.md) proves [`ethereum/lean-xmss-specs`](https://github.com/ethereum/lean-xmss-specs) (`(leanXMSS.Spec.scheme b).verify`) equal to `Spec.Schemes.LeanXmss.verify` and proves the Linux `x86_64` and `aarch64` XMSS assembly verifiers in [`formal/verified_asm/`](formal/verified_asm/) against `Spec.Schemes.LeanXmss.verify` (all 5 headline theorems checked via [`formal/Challenge/`](formal/Challenge/) and `lake comparator` in `./formal/scripts/check.sh`).
 
 ## License
 

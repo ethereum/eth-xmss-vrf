@@ -1,8 +1,8 @@
 module
 
 public import Elf.Arm.Sym
-public import Bridge.NativeRustcArm.Code.Common.Hash
-public meta import Bridge.NativeRustcArm.Code.Common.Hash
+public import AsmModel.NativeRustcArm.Code.Common.Hash
+public meta import AsmModel.NativeRustcArm.Code.Common.Hash
 
 /-!
 # `keccak256::hash`'s blocks, run by the symbolic executor

@@ -1,9 +1,9 @@
 module
 
-public import Bridge.NativeRustcArm.Code.Common.Hash.Names
-public import Bridge.NativeRustcArm.Code.Common.KeccakF.Names
-public import Bridge.NativeRustcArm.Code.Common.Memcpy.Names
-public import Bridge.NativeRustcArm.Code.Common.Memset.Names
+public import AsmModel.NativeRustcArm.Code.Common.Hash.Names
+public import AsmModel.NativeRustcArm.Code.Common.KeccakF.Names
+public import AsmModel.NativeRustcArm.Code.Common.Memcpy.Names
+public import AsmModel.NativeRustcArm.Code.Common.Memset.Names
 
 public import NativeRustcArm.Hasher.HashInv
 

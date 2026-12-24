@@ -1,7 +1,7 @@
 module
 
 public import NativeRustcArm.Rodata
-public import Bridge.NativeRustcArm.Code.Xmss.XmssVerify.Names
+public import AsmModel.NativeRustcArm.Code.Xmss.XmssVerify.Names
 
 public import NativeRustcArm.XmssVerify.End
 public import NativeRustcArm.XmssVerify.Parse.Spec

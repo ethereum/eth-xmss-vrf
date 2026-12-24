@@ -1,8 +1,8 @@
 module
 
 public import Elf.X64.Sym
-public import Bridge.NativeRustcX64.Code.Common.Update
-public meta import Bridge.NativeRustcX64.Code.Common.Update
+public import AsmModel.NativeRustcX64.Code.Common.Update
+public meta import AsmModel.NativeRustcX64.Code.Common.Update
 
 /-!
 # `Hasher::update`'s blocks, run by the symbolic executor (x86-64)

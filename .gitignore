@@ -1,5 +1,6 @@
 /target
 /bindings/target
+/formal/.lake
 /formal/**/.lake
 /bindings/python/.venv
 /bindings/python/*.egg-info

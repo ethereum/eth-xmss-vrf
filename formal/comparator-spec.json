@@ -1,0 +1,12 @@
+{
+  "challenge_module": "Challenge.SpecEquiv",
+  "solution_module": "SpecEquivProof",
+  "theorem_names": [
+    "SpecEquiv.verify_eq_spec"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

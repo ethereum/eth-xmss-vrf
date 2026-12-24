@@ -1,8 +1,8 @@
 module
 
-public import Bridge.NativeRustcX64.Code.Common.KeccakF.Names
-public import Bridge.NativeRustcX64.Code.Common.Memcpy.Names
-public import Bridge.NativeRustcX64.Code.Common.Update.Names
+public import AsmModel.NativeRustcX64.Code.Common.KeccakF.Names
+public import AsmModel.NativeRustcX64.Code.Common.Memcpy.Names
+public import AsmModel.NativeRustcX64.Code.Common.Update.Names
 
 public import NativeRustcX64.Hasher.UpdateLoop
 

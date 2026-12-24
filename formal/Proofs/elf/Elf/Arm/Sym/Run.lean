@@ -1,7 +1,7 @@
 module
 
 public import Elf.Arm.Sym.Simp
-public import Bridge.Elf.Arm.Spec.Mem
+public import AsmModel.Elf.Arm.Spec.Mem
 
 /-!
 # Function proofs with the symbolic executor

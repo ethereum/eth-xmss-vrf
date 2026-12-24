@@ -1,6 +1,6 @@
 module
 
-public import Bridge.NativeRustcArm.Code.Common.Memset.Names
+public import AsmModel.NativeRustcArm.Code.Common.Memset.Names
 
 public import NativeRustcArm.Mem.MemsetBlocks
 

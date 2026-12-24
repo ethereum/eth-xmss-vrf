@@ -2,7 +2,7 @@ module
 
 public import NativeRustcX64.XmssVerify.Digest.State
 public import Elf.X64.Sym
-public meta import Bridge.NativeRustcX64.Code.Xmss.XmssVerify
+public meta import AsmModel.NativeRustcX64.Code.Xmss.XmssVerify
 public meta import NativeRustcX64.XmssVerify.Digest.State
 
 /-!

@@ -1,6 +1,6 @@
 module
 
-import Bridge.XmssAsm.Statement.BinaryArm
+import Statement.BinaryArm
 
 /-!
 # Pure Lean linked-ELF verifier CLI for AArch64 leanXMSS (`check-linked-elf-xmss-arm`)

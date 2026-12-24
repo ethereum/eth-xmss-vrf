@@ -2,7 +2,7 @@ module
 
 public import NativeRustcArm.XmssVerify.Blocks
 public import Elf.Arm.Sym
-public meta import Bridge.NativeRustcArm.Code.Xmss.XmssVerify
+public meta import AsmModel.NativeRustcArm.Code.Xmss.XmssVerify
 
 /-!
 # The digest's block, run by the symbolic executor in nine pieces

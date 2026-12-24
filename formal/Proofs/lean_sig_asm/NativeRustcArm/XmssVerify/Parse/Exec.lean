@@ -1,7 +1,7 @@
 module
 
 public import NativeRustcArm.XmssVerify.Blocks
-public meta import Bridge.NativeRustcArm.Code.Xmss.XmssVerify.Part0
+public meta import AsmModel.NativeRustcArm.Code.Xmss.XmssVerify.Part0
 
 /-!
 # The parse's blocks run by the executor (`b0` to `b3`)

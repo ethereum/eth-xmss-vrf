@@ -2,8 +2,8 @@ module
 
 public import NativeRustcX64.XmssVerify.Codeword.Checks
 public import NativeRustcX64.XmssVerify.Codeword.Digits
-meta import Bridge.NativeRustcX64.Code.Xmss.XmssVerify.Part0
-meta import Bridge.NativeRustcX64.Code.Xmss.XmssVerify.Part1
+meta import AsmModel.NativeRustcX64.Code.Xmss.XmssVerify.Part0
+meta import AsmModel.NativeRustcX64.Code.Xmss.XmssVerify.Part1
 meta import NativeRustcX64.XmssVerify.Frame
 
 /-!

@@ -7,7 +7,7 @@
 //!   notes. Direct `bl` calls from Rust wrappers work; indirect calls under enforced BTI require care.
 //! - Statically linked `AArch64` executables whose `.text` exceeds 128 MiB may cause the linker to
 //!   insert branch veneers (clobbering `x16`/`x17`). Check final linked binaries with
-//!   `check-linked-elf-xmss-arm` in `formal/Proofs/lean_sig_asm/` to verify exact proved bytes.
+//!   `check-linked-elf-xmss-arm` in `formal/` to verify exact proved bytes.
 
 use std::env;
 use std::fs;
@@ -47,7 +47,7 @@ fn main() {
     };
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    let asm_dir = manifest_dir.join("../../verified_asm");
+    let asm_dir = manifest_dir.join("../../formal/verified_asm");
     let sha_path = asm_dir.join("SHA256SUMS");
     let asm_path = asm_dir.join(asm_rel);
     let xmss_wrapper_path = asm_dir.join(xmss_wrapper_rel);
