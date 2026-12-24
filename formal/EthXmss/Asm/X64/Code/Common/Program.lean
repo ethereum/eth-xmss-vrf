@@ -11,8 +11,7 @@ public meta import EthXmss.Asm.Ingest.X64
 /-!
 # Ingested rustc code: `NativeRustcX64/Code/Common/Program.lean`
 
-Written by `Proofs/lean_sig_asm/ingest/wrappers.sh`. `ingest_x64` elaborates this module's declarations from
-committed rustc assembly. `wrappers.sh --check` fails when this file is stale.
+Elaborated by `ingest_x64` from pinned rustc assembly in `formal/verified_asm/`.
 -/
 
 ingest_x64 "NativeRustcX64" "NativeRustcX64/Code/Common/Program.lean"

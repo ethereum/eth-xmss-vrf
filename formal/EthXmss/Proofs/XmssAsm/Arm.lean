@@ -5,7 +5,7 @@ public import EthXmss.Statements.BinaryArm
 public import EthXmss.Proofs.Elf.Binary.Arm
 public import EthXmss.Proofs.Elf.Arm.Data
 public import EthXmss.Proofs.NativeRustcArm.Xmss
-public import EthXmss.Proofs.NativeRustcArm.Wrapper.Xmss.Proof
+public import EthXmss.Proofs.NativeRustcArm.XmssVerifyChecked.Proof
 public import EthXmss.Proofs.Elf.Arm.Frame
 
 /-!
@@ -92,9 +92,9 @@ theorem xmss_verify_checked :
     VerifyCheckedValidConfined ∧ VerifyCheckedValidCorrect := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro _ ⟨_, hpChk⟩ initState errCode _ hErr
-    exact Wrapper.Xmss.verify_checked_invalid hpChk initState errCode hErr
+    exact XmssVerifyCheckedProof.verify_checked_invalid hpChk initState errCode hErr
   · intro _ ⟨_, hpChk⟩ initState errCode _ hErr
-    have ⟨_, hev⟩ := Wrapper.Xmss.verify_checked_invalid hpChk initState errCode hErr
+    have ⟨_, hev⟩ := XmssVerifyCheckedProof.verify_checked_invalid hpChk initState errCode hErr
     refine Eventually.mono (Eventually.frame_restrict hev) ?_
     intro st₂ ⟨d₁', hframe, hpc, hx0, hdmem, ⟨hsavedRegs, hsp, _⟩⟩
     have hd1 : d₁' = NativeRustc.restrictMemory initState.dmem [] := hdmem
@@ -105,14 +105,14 @@ theorem xmss_verify_checked :
       pkBytes msgBytes sigBytes initState hValid
       ⟨_, hStackOk, hRoundConsts, hFramedContext, hPkBuf, hMsgBuf, hSigBuf⟩
     rw [framedContextBytes_eq] at hFramedContext
-    exact Wrapper.Xmss.verify_checked_valid_confined hpChk hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize hpHash pkBytes msgBytes sigBytes
+    exact XmssVerifyCheckedProof.verify_checked_valid_confined hpChk hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize hpHash pkBytes msgBytes sigBytes
       initState hValid hStackOk hRoundConsts hFramedContext hPkBuf hMsgBuf hSigBuf
   · intro _ ⟨_, hpChk⟩
       ⟨⟨_, hpVerify⟩, ⟨_, hpMemcpy⟩, ⟨_, hpMemset⟩, ⟨_, hpKeccakF⟩, ⟨_, hpUpdate⟩, ⟨_, hpFinalize⟩, ⟨_, hpHash⟩⟩
       pkBytes msgBytes sigBytes initState hValid
       ⟨_, hStackOk, hRoundConsts, hFramedContext, hPkBuf, hMsgBuf, hSigBuf⟩
     rw [framedContextBytes_eq] at hFramedContext
-    have ⟨_, hev⟩ := Wrapper.Xmss.verify_checked_valid_confined hpChk hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize hpHash pkBytes msgBytes sigBytes
+    have ⟨_, hev⟩ := XmssVerifyCheckedProof.verify_checked_valid_confined hpChk hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize hpHash pkBytes msgBytes sigBytes
       initState hValid hStackOk hRoundConsts hFramedContext hPkBuf hMsgBuf hSigBuf
     refine Eventually.mono (Eventually.frame_restrict hev) ?_
     intro st₂ ⟨d₁', hframe, hpc, hx0, hsame, ⟨hsavedRegs, hsp, _⟩⟩

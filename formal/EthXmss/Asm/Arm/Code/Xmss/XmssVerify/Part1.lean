@@ -6,8 +6,7 @@ public meta import EthXmss.Asm.Ingest.Arm
 /-!
 # Ingested rustc code: `NativeRustcArm/Code/Xmss/XmssVerify/Part1.lean`
 
-Written by `Proofs/lean_sig_asm/ingest/wrappers.sh`. `ingest_arm` elaborates this module's declarations from
-committed rustc assembly. `wrappers.sh --check` fails when this file is stale.
+Elaborated by `ingest_arm` from pinned rustc assembly in `formal/verified_asm/`.
 -/
 
 ingest_arm "NativeRustcArm" "NativeRustcArm/Code/Xmss/XmssVerify/Part1.lean"

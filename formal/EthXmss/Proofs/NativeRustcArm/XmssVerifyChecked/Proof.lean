@@ -1,19 +1,16 @@
 module
 
 public import EthXmss.Proofs.NativeRustcArm.Xmss
-public import EthXmss.Proofs.NativeRustcArm.Wrapper.Xmss.Exec
+public import EthXmss.Proofs.NativeRustcArm.XmssVerifyChecked.Exec
 public import EthXmss.Statements.Sizes
 public import EthXmss.Proofs.Elf.Arm.Frame
 
 /-!
-# Verified AArch64 bindings wrappers (`xmss_verify_bool`, `xmss_verify_checked`)
+# Verified AArch64 `xmss_verify_checked`
 
-Composes the symbolically executed wrapper blocks (`NativeRustcArm.Wrapper.Xmss.Exec`) with
+Composes the symbolically executed wrapper blocks (`NativeRustcArm.XmssVerifyChecked.Exec`) with
 `NativeRustcArm.XmssVerifier.verify_correct` at the wrapper's `bl xmss_verify`:
 
-- `verify_bool_confined`: `xmss_verify_bool` forwards `(pk, msg, sig)` to `xmss_verify` and returns
-  `1` iff `LeanXmss.verify` accepts the bytes, confined to its `7,216`-byte stack plus
-  inputs and `.rodata`.
 - `verify_checked_invalid`: whenever `checkedErrorCode` rejects `(pk, pkLen, msg, msgLen, sig, sigLen)`,
   `xmss_verify_checked` returns the exact error code (`2..7`) in `X0` with zero data-memory
   accesses (empty confined memory) and full ABI register preservation.
@@ -22,9 +19,9 @@ Composes the symbolically executed wrapper blocks (`NativeRustcArm.Wrapper.Xmss.
   to its `7,216`-byte stack plus inputs and `.rodata`.
 -/
 
-namespace NativeRustcArm.Wrapper.Xmss
+namespace NativeRustcArm.XmssVerifyCheckedProof
 
-open NativeRustc NativeRustcArm NativeRustcArm.Sym NativeRustcArm.XmssVerifier
+open NativeRustc NativeRustcArm NativeRustcArm.Sym NativeRustcArm.Xmss NativeRustcArm.XmssVerifier
 open XmssAsm.Statement (checkedErrorCode)
 
 @[expose] public section
@@ -281,8 +278,8 @@ private theorem ArgsKept.refl (m : MachineData) : ArgsKept m m :=
 /-- Helper advancing one register-only branch block of `xmss_verify_checked`. -/
 private theorem stepRegBlock [NativeRustcArm.Host] {kChk off : Nat} {b : List Directive}
     {S' : SState} {c : SBool} {tgt : Label} {m0 : MachineData} {st : MachineState} {R : MachineState → Prop}
-    (hpChk : Placed XmssChecked.code kChk)
-    (hinf : b.IsInfixAt XmssChecked.code off) (hne : b ≠ [])
+    (hpChk : Placed XmssVerifyChecked.code kChk)
+    (hinf : b.IsInfixAt XmssVerifyChecked.code off) (hne : b ≠ [])
     (hrun : exec b sNone = some (S', .cond c tgt))
     (hmem : S'.mem = []) (hsp : S'.sp = .sp)
     (hsav : ∀ r ∈ calleeSavedList, S'.reg r = some (.reg r))
@@ -316,8 +313,8 @@ private theorem stepRegBlock [NativeRustcArm.Host] {kChk off : Nat} {b : List Di
 /-- Helper finishing an error-return block of `xmss_verify_checked`. -/
 private theorem stepErrRet [NativeRustcArm.Host] {kChk off code : Nat} {b : List Directive}
     {S' : SState} {m0 : MachineData} {st : MachineState}
-    (hpChk : Placed XmssChecked.code kChk)
-    (hinf : b.IsInfixAt XmssChecked.code off) (hne : b ≠ [])
+    (hpChk : Placed XmssVerifyChecked.code kChk)
+    (hinf : b.IsInfixAt XmssVerifyChecked.code off) (hne : b ≠ [])
     (hrun : exec b sNone = some (S', .ret))
     (hmem : S'.mem = []) (hsp : S'.sp = .sp) (h30 : S'.reg .X30 = some (.reg .X30))
     (hsav : ∀ r ∈ calleeSavedList, S'.reg r = some (.reg r))
@@ -355,7 +352,7 @@ private theorem stepErrRet [NativeRustcArm.Host] {kChk off code : Nat} {b : List
 writing a single byte of data memory (confined to the empty memory `[]`), returning the exact error
 code `2..7` in `X0`. -/
 theorem verify_checked_invalid [NativeRustcArm.Host]
-    {kChk : Nat} (hpChk : Placed XmssChecked.code kChk)
+    {kChk : Nat} (hpChk : Placed XmssVerifyChecked.code kChk)
     (initState : MachineData) (errCode : Nat)
     (hErr : checkedErrorCode initState.regs.X0.toBitVec initState.regs.X1.toBitVec
       initState.regs.X2.toBitVec initState.regs.X3.toBitVec
@@ -368,125 +365,125 @@ theorem verify_checked_invalid [NativeRustcArm.Host]
         finalState.data.regs.X0 = UInt64.ofNat errCode ∧
         finalState.data.dmem = confinedState.dmem ∧
         CalleeSavedAndMemKept confinedState finalState.data)
-      ⟨confinedState, label XmssChecked.entryLabel⟩ := by
+      ⟨confinedState, label XmssVerifyChecked.entryLabel⟩ := by
   dsimp only
   let m0 : MachineData := { initState with dmem := restrictMemory initState.dmem [] }
   refine ⟨fun addr => restrictMemory_outside initState.dmem (by simp [ReadRegions]), ?_⟩
-  have hEntry : Labels.label XmssChecked.entryLabel = NativeRustcArm.Host.addrOf (kChk + XmssChecked.b0Offset) := by
-    simpa [XmssChecked.entryOffset, XmssChecked.b0Offset] using hpChk.label XmssChecked.entry_at
-  have hlbl10 : Labels.label XmssChecked.label_10 = NativeRustcArm.Host.addrOf (kChk + XmssChecked.b11Offset) := hpChk.label XmssChecked.label_10_at
-  have hlbl11 : Labels.label XmssChecked.label_11 = NativeRustcArm.Host.addrOf (kChk + XmssChecked.b12Offset) := hpChk.label XmssChecked.label_11_at
-  have hlbl12 : Labels.label XmssChecked.label_12 = NativeRustcArm.Host.addrOf (kChk + XmssChecked.b13Offset) := hpChk.label XmssChecked.label_12_at
-  have hlbl13 : Labels.label XmssChecked.label_13 = NativeRustcArm.Host.addrOf (kChk + XmssChecked.b14Offset) := hpChk.label XmssChecked.label_13_at
-  have hlbl14 : Labels.label XmssChecked.label_14 = NativeRustcArm.Host.addrOf (kChk + XmssChecked.b15Offset) := hpChk.label XmssChecked.label_14_at
-  have hlbl15 : Labels.label XmssChecked.label_15 = NativeRustcArm.Host.addrOf (kChk + XmssChecked.b16Offset) := hpChk.label XmssChecked.label_15_at
+  have hEntry : Labels.label XmssVerifyChecked.entryLabel = NativeRustcArm.Host.addrOf (kChk + XmssVerifyChecked.b0Offset) := by
+    simpa [XmssVerifyChecked.entryOffset, XmssVerifyChecked.b0Offset] using hpChk.label XmssVerifyChecked.entry_at
+  have hlbl10 : Labels.label XmssVerifyChecked.label_10 = NativeRustcArm.Host.addrOf (kChk + XmssVerifyChecked.b11Offset) := hpChk.label XmssVerifyChecked.label_10_at
+  have hlbl11 : Labels.label XmssVerifyChecked.label_11 = NativeRustcArm.Host.addrOf (kChk + XmssVerifyChecked.b12Offset) := hpChk.label XmssVerifyChecked.label_11_at
+  have hlbl12 : Labels.label XmssVerifyChecked.label_12 = NativeRustcArm.Host.addrOf (kChk + XmssVerifyChecked.b13Offset) := hpChk.label XmssVerifyChecked.label_12_at
+  have hlbl13 : Labels.label XmssVerifyChecked.label_13 = NativeRustcArm.Host.addrOf (kChk + XmssVerifyChecked.b14Offset) := hpChk.label XmssVerifyChecked.label_13_at
+  have hlbl14 : Labels.label XmssVerifyChecked.label_14 = NativeRustcArm.Host.addrOf (kChk + XmssVerifyChecked.b15Offset) := hpChk.label XmssVerifyChecked.label_14_at
+  have hlbl15 : Labels.label XmssVerifyChecked.label_15 = NativeRustcArm.Host.addrOf (kChk + XmssVerifyChecked.b16Offset) := hpChk.label XmssVerifyChecked.label_15_at
   have hs0 : CalleeSavedAndMemKept m0 m0 := ⟨fun _ _ => rfl, rfl, fun _ h => h⟩
   have ha0 : ArgsKept m0 m0 := ArgsKept.refl m0
   unfold checkedErrorCode at hErr
-  refine stepRegBlock hpChk XmssChecked.b0_in_code (by simp [XmssChecked.b0]) chk_b0 (by decide +kernel)
+  refine stepRegBlock hpChk XmssVerifyChecked.b0_in_code (by simp [XmssVerifyChecked.b0]) chk_b0 (by decide +kernel)
     (by decide +kernel) (by decide +kernel) (by decide +kernel) hEntry rfl hs0 ha0 fun s1 hd1 hs1 ha1 hp1 => ?_
   by_cases h1 : initState.regs.X1.toBitVec = 0#64
   · simp only [h1, ↓reduceIte, Option.some.injEq] at hErr; subst hErr
     simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, h1, beq_self_eq_true, ↓reduceIte] at hp1
-    exact stepErrRet hpChk XmssChecked.b11_in_code (by simp [XmssChecked.b11]) chk_b11 (by decide +kernel)
+    exact stepErrRet hpChk XmssVerifyChecked.b11_in_code (by simp [XmssVerifyChecked.b11]) chk_b11 (by decide +kernel)
       (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
       (hp1.trans hlbl10) ha1.x30 hd1 hs1
   · simp only [h1, ↓reduceIte] at hErr
     simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, show (initState.regs.X1.toBitVec == 0#64) = false from beq_false_of_ne h1, Bool.false_eq_true, ↓reduceIte] at hp1
-    refine stepRegBlock hpChk XmssChecked.b1_in_code (by simp [XmssChecked.b1]) chk_b1 (by decide +kernel)
+    refine stepRegBlock hpChk XmssVerifyChecked.b1_in_code (by simp [XmssVerifyChecked.b1]) chk_b1 (by decide +kernel)
       (by decide +kernel) (by decide +kernel) (by decide +kernel) hp1 hd1 hs1 ha1 fun s2 hd2 hs2 ha2 hp2 => ?_
     by_cases h2 : initState.regs.X0.toBitVec = 0#64
     · simp only [h2, ↓reduceIte, Option.some.injEq] at hErr; subst hErr
       have hx0 : s1.data.regs.X0.toBitVec = 0#64 := by rw [ha1.x0]; exact h2
       simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, hx0, beq_self_eq_true, ↓reduceIte] at hp2
-      exact stepErrRet hpChk XmssChecked.b12_in_code (by simp [XmssChecked.b12]) chk_b12 (by decide +kernel)
+      exact stepErrRet hpChk XmssVerifyChecked.b12_in_code (by simp [XmssVerifyChecked.b12]) chk_b12 (by decide +kernel)
         (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
         (hp2.trans hlbl11) ha2.x30 hd2 hs2
     · simp only [h2, ↓reduceIte] at hErr
       have hx0 : (s1.data.regs.X0.toBitVec == 0#64) = false := beq_false_of_ne (by rw [ha1.x0]; exact h2)
       simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, hx0, Bool.false_eq_true, ↓reduceIte] at hp2
-      refine stepRegBlock hpChk XmssChecked.b2_in_code (by simp [XmssChecked.b2]) chk_b2 (by decide +kernel)
+      refine stepRegBlock hpChk XmssVerifyChecked.b2_in_code (by simp [XmssVerifyChecked.b2]) chk_b2 (by decide +kernel)
         (by decide +kernel) (by decide +kernel) (by decide +kernel) hp2 hd2 hs2 ha2 fun s3 hd3 hs3 ha3 hp3 => ?_
       split at hErr
       · next h3 =>
         cases hErr
         have hne : (s2.data.regs.X1.toBitVec == 40#64) = false := beq_false_of_ne (by rw [ha2.x1]; exact h3)
         simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, hne, Bool.not_false, ↓reduceIte] at hp3
-        exact stepErrRet hpChk XmssChecked.b11_in_code (by simp [XmssChecked.b11]) chk_b11 (by decide +kernel)
+        exact stepErrRet hpChk XmssVerifyChecked.b11_in_code (by simp [XmssVerifyChecked.b11]) chk_b11 (by decide +kernel)
           (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
           (hp3.trans hlbl10) ha3.x30 hd3 hs3
       · next h3 =>
         have heq : s2.data.regs.X1.toBitVec = 40#64 := by rw [ha2.x1]; exact Classical.not_not.mp h3
         simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, heq, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp3
-        refine stepRegBlock hpChk XmssChecked.b3_in_code (by simp [XmssChecked.b3]) chk_b3 (by decide +kernel)
+        refine stepRegBlock hpChk XmssVerifyChecked.b3_in_code (by simp [XmssVerifyChecked.b3]) chk_b3 (by decide +kernel)
           (by decide +kernel) (by decide +kernel) (by decide +kernel) hp3 hd3 hs3 ha3 fun s4 hd4 hs4 ha4 hp4 => ?_
         by_cases h4 : initState.regs.X3.toBitVec = 0#64
         · simp only [h4, ↓reduceIte, Option.some.injEq] at hErr; subst hErr
           have hx3 : s3.data.regs.X3.toBitVec = 0#64 := by rw [ha3.x3]; exact h4
           simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, hx3, beq_self_eq_true, ↓reduceIte] at hp4
-          exact stepErrRet hpChk XmssChecked.b13_in_code (by simp [XmssChecked.b13]) chk_b13 (by decide +kernel)
+          exact stepErrRet hpChk XmssVerifyChecked.b13_in_code (by simp [XmssVerifyChecked.b13]) chk_b13 (by decide +kernel)
             (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
             (hp4.trans hlbl12) ha4.x30 hd4 hs4
         · simp only [h4, ↓reduceIte] at hErr
           have hx3 : (s3.data.regs.X3.toBitVec == 0#64) = false := beq_false_of_ne (by rw [ha3.x3]; exact h4)
           simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, hx3, Bool.false_eq_true, ↓reduceIte] at hp4
-          refine stepRegBlock hpChk XmssChecked.b4_in_code (by simp [XmssChecked.b4]) chk_b4 (by decide +kernel)
+          refine stepRegBlock hpChk XmssVerifyChecked.b4_in_code (by simp [XmssVerifyChecked.b4]) chk_b4 (by decide +kernel)
             (by decide +kernel) (by decide +kernel) (by decide +kernel) hp4 hd4 hs4 ha4 fun s5 hd5 hs5 ha5 hp5 => ?_
           by_cases h5 : initState.regs.X2.toBitVec = 0#64
           · simp only [h5, ↓reduceIte, Option.some.injEq] at hErr; subst hErr
             have hx2 : s4.data.regs.X2.toBitVec = 0#64 := by rw [ha4.x2]; exact h5
             simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, hx2, beq_self_eq_true, ↓reduceIte] at hp5
-            exact stepErrRet hpChk XmssChecked.b14_in_code (by simp [XmssChecked.b14]) chk_b14 (by decide +kernel)
+            exact stepErrRet hpChk XmssVerifyChecked.b14_in_code (by simp [XmssVerifyChecked.b14]) chk_b14 (by decide +kernel)
               (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
               (hp5.trans hlbl13) ha5.x30 hd5 hs5
           · simp only [h5, ↓reduceIte] at hErr
             have hx2 : (s4.data.regs.X2.toBitVec == 0#64) = false := beq_false_of_ne (by rw [ha4.x2]; exact h5)
             simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, hx2, Bool.false_eq_true, ↓reduceIte] at hp5
-            refine stepRegBlock hpChk XmssChecked.b5_in_code (by simp [XmssChecked.b5]) chk_b5 (by decide +kernel)
+            refine stepRegBlock hpChk XmssVerifyChecked.b5_in_code (by simp [XmssVerifyChecked.b5]) chk_b5 (by decide +kernel)
               (by decide +kernel) (by decide +kernel) (by decide +kernel) hp5 hd5 hs5 ha5 fun s6 hd6 hs6 ha6 hp6 => ?_
             split at hErr
             · next h6 =>
               cases hErr
               have hne : (s5.data.regs.X3.toBitVec == 40#64) = false := beq_false_of_ne (by rw [ha5.x3]; exact h6)
               simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, hne, Bool.not_false, ↓reduceIte] at hp6
-              exact stepErrRet hpChk XmssChecked.b13_in_code (by simp [XmssChecked.b13]) chk_b13 (by decide +kernel)
+              exact stepErrRet hpChk XmssVerifyChecked.b13_in_code (by simp [XmssVerifyChecked.b13]) chk_b13 (by decide +kernel)
                 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
                 (hp6.trans hlbl12) ha6.x30 hd6 hs6
             · next h6 =>
               have heq : s5.data.regs.X3.toBitVec = 40#64 := by rw [ha5.x3]; exact Classical.not_not.mp h6
               simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, heq, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp6
-              refine stepRegBlock hpChk XmssChecked.b6_in_code (by simp [XmssChecked.b6]) chk_b6 (by decide +kernel)
+              refine stepRegBlock hpChk XmssVerifyChecked.b6_in_code (by simp [XmssVerifyChecked.b6]) chk_b6 (by decide +kernel)
                 (by decide +kernel) (by decide +kernel) (by decide +kernel) hp6 hd6 hs6 ha6 fun s7 hd7 hs7 ha7 hp7 => ?_
               by_cases h7 : initState.regs.X5.toBitVec = 0#64
               · simp only [h7, ↓reduceIte, Option.some.injEq] at hErr; subst hErr
                 have hx5 : s6.data.regs.X5.toBitVec = 0#64 := by rw [ha6.x5]; exact h7
                 simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, hx5, beq_self_eq_true, ↓reduceIte] at hp7
-                exact stepErrRet hpChk XmssChecked.b15_in_code (by simp [XmssChecked.b15]) chk_b15 (by decide +kernel)
+                exact stepErrRet hpChk XmssVerifyChecked.b15_in_code (by simp [XmssVerifyChecked.b15]) chk_b15 (by decide +kernel)
                   (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
                   (hp7.trans hlbl14) ha7.x30 hd7 hs7
               · simp only [h7, ↓reduceIte] at hErr
                 have hx5 : (s6.data.regs.X5.toBitVec == 0#64) = false := beq_false_of_ne (by rw [ha6.x5]; exact h7)
                 simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, hx5, Bool.false_eq_true, ↓reduceIte] at hp7
-                refine stepRegBlock hpChk XmssChecked.b7_in_code (by simp [XmssChecked.b7]) chk_b7 (by decide +kernel)
+                refine stepRegBlock hpChk XmssVerifyChecked.b7_in_code (by simp [XmssVerifyChecked.b7]) chk_b7 (by decide +kernel)
                   (by decide +kernel) (by decide +kernel) (by decide +kernel) hp7 hd7 hs7 ha7 fun s8 hd8 hs8 ha8 hp8 => ?_
                 by_cases h8 : initState.regs.X4.toBitVec = 0#64
                 · simp only [h8, ↓reduceIte, Option.some.injEq] at hErr; subst hErr
                   have hx4 : s7.data.regs.X4.toBitVec = 0#64 := by rw [ha7.x4]; exact h8
                   simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, hx4, beq_self_eq_true, ↓reduceIte] at hp8
-                  exact stepErrRet hpChk XmssChecked.b16_in_code (by simp [XmssChecked.b16]) chk_b16 (by decide +kernel)
+                  exact stepErrRet hpChk XmssVerifyChecked.b16_in_code (by simp [XmssVerifyChecked.b16]) chk_b16 (by decide +kernel)
                     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
                     (hp8.trans hlbl15) ha8.x30 hd8 hs8
                 · simp only [h8, ↓reduceIte] at hErr
                   have hx4 : (s7.data.regs.X4.toBitVec == 0#64) = false := beq_false_of_ne (by rw [ha7.x4]; exact h8)
                   simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, hx4, Bool.false_eq_true, ↓reduceIte] at hp8
-                  refine stepRegBlock hpChk XmssChecked.b8_in_code (by simp [XmssChecked.b8]) chk_b8 (by decide +kernel)
+                  refine stepRegBlock hpChk XmssVerifyChecked.b8_in_code (by simp [XmssVerifyChecked.b8]) chk_b8 (by decide +kernel)
                     (by decide +kernel) (by decide +kernel) (by decide +kernel) hp8 hd8 hs8 ha8 fun s9 hd9 hs9 ha9 hp9 => ?_
                   split at hErr
                   · next h9 =>
                     cases hErr
                     have hne : (s8.data.regs.X5.toBitVec == 2264#64) = false := beq_false_of_ne (by rw [ha8.x5]; exact h9)
                     simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, hne, Bool.not_false, ↓reduceIte] at hp9
-                    exact stepErrRet hpChk XmssChecked.b15_in_code (by simp [XmssChecked.b15]) chk_b15 (by decide +kernel)
+                    exact stepErrRet hpChk XmssVerifyChecked.b15_in_code (by simp [XmssVerifyChecked.b15]) chk_b15 (by decide +kernel)
                       (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
                       (hp9.trans hlbl14) ha9.x30 hd9 hs9
                   · cases hErr
@@ -496,7 +493,7 @@ composed with `verify_correct` at its call. Returns `0` iff
 `LeanXmss.verify` accepts else `1`. -/
 theorem verify_checked_valid_confined [NativeRustcArm.Host]
     {kChk kVerify kMemcpy kMemset kKeccakF kUpdate kFinalize kHash : Nat}
-    (hpChk : Placed XmssChecked.code kChk)
+    (hpChk : Placed XmssVerifyChecked.code kChk)
     (hpVerify : Placed Xmss.XmssVerify.code kVerify)
     (hpMemcpy : Placed Common.Memcpy.code kMemcpy)
     (hpMemset : Placed Common.Memset.code kMemset)
@@ -531,7 +528,7 @@ theorem verify_checked_valid_confined [NativeRustcArm.Host]
         SameOutside confinedState.dmem finalState.data.dmem
           (InRange (stackBottomAddr confinedState wrapperStackSize) wrapperStackSize) ∧
         CalleeSavedAndMemKept confinedState finalState.data)
-      ⟨confinedState, label XmssChecked.entryLabel⟩ := by
+      ⟨confinedState, label XmssVerifyChecked.entryLabel⟩ := by
   dsimp only
   let allowedRegions := [
     (stackBottomAddr initState wrapperStackSize, wrapperStackSize),
@@ -553,27 +550,27 @@ theorem verify_checked_valid_confined [NativeRustcArm.Host]
   have hpkLen : initState.regs.X1.toBitVec = 40#64 := Classical.not_not.mp h3
   have hmsgLen : initState.regs.X3.toBitVec = 40#64 := Classical.not_not.mp h6
   have hsigLen : initState.regs.X5.toBitVec = 2264#64 := Classical.not_not.mp h9
-  have hEntry : Labels.label XmssChecked.entryLabel = NativeRustcArm.Host.addrOf (kChk + XmssChecked.b0Offset) := by
-    simpa [XmssChecked.entryOffset, XmssChecked.b0Offset] using hpChk.label XmssChecked.entry_at
+  have hEntry : Labels.label XmssVerifyChecked.entryLabel = NativeRustcArm.Host.addrOf (kChk + XmssVerifyChecked.b0Offset) := by
+    simpa [XmssVerifyChecked.entryOffset, XmssVerifyChecked.b0Offset] using hpChk.label XmssVerifyChecked.entry_at
   have hs0 : CalleeSavedAndMemKept m0 m0 := ⟨fun _ _ => rfl, rfl, fun _ h => h⟩
   have ha0 : ArgsKept m0 m0 := ArgsKept.refl m0
-  refine stepRegBlock hpChk XmssChecked.b0_in_code (by simp [XmssChecked.b0]) chk_b0 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hEntry rfl hs0 ha0 fun s1 hd1 hs1 ha1 hp1 => ?_
+  refine stepRegBlock hpChk XmssVerifyChecked.b0_in_code (by simp [XmssVerifyChecked.b0]) chk_b0 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hEntry rfl hs0 ha0 fun s1 hd1 hs1 ha1 hp1 => ?_
   simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, show (initState.regs.X1.toBitVec == 0#64) = false from beq_false_of_ne h1, Bool.false_eq_true, ↓reduceIte] at hp1
-  refine stepRegBlock hpChk XmssChecked.b1_in_code (by simp [XmssChecked.b1]) chk_b1 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp1 hd1 hs1 ha1 fun s2 hd2 hs2 ha2 hp2 => ?_
+  refine stepRegBlock hpChk XmssVerifyChecked.b1_in_code (by simp [XmssVerifyChecked.b1]) chk_b1 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp1 hd1 hs1 ha1 fun s2 hd2 hs2 ha2 hp2 => ?_
   simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, show (s1.data.regs.X0.toBitVec == 0#64) = false from beq_false_of_ne (by rw [ha1.x0]; exact h2), Bool.false_eq_true, ↓reduceIte] at hp2
-  refine stepRegBlock hpChk XmssChecked.b2_in_code (by simp [XmssChecked.b2]) chk_b2 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp2 hd2 hs2 ha2 fun s3 hd3 hs3 ha3 hp3 => ?_
+  refine stepRegBlock hpChk XmssVerifyChecked.b2_in_code (by simp [XmssVerifyChecked.b2]) chk_b2 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp2 hd2 hs2 ha2 fun s3 hd3 hs3 ha3 hp3 => ?_
   simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, show s2.data.regs.X1.toBitVec = 40#64 by rw [ha2.x1]; exact hpkLen, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp3
-  refine stepRegBlock hpChk XmssChecked.b3_in_code (by simp [XmssChecked.b3]) chk_b3 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp3 hd3 hs3 ha3 fun s4 hd4 hs4 ha4 hp4 => ?_
+  refine stepRegBlock hpChk XmssVerifyChecked.b3_in_code (by simp [XmssVerifyChecked.b3]) chk_b3 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp3 hd3 hs3 ha3 fun s4 hd4 hs4 ha4 hp4 => ?_
   simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, show (s3.data.regs.X3.toBitVec == 0#64) = false from beq_false_of_ne (by rw [ha3.x3]; exact h4), Bool.false_eq_true, ↓reduceIte] at hp4
-  refine stepRegBlock hpChk XmssChecked.b4_in_code (by simp [XmssChecked.b4]) chk_b4 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp4 hd4 hs4 ha4 fun s5 hd5 hs5 ha5 hp5 => ?_
+  refine stepRegBlock hpChk XmssVerifyChecked.b4_in_code (by simp [XmssVerifyChecked.b4]) chk_b4 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp4 hd4 hs4 ha4 fun s5 hd5 hs5 ha5 hp5 => ?_
   simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, show (s4.data.regs.X2.toBitVec == 0#64) = false from beq_false_of_ne (by rw [ha4.x2]; exact h5), Bool.false_eq_true, ↓reduceIte] at hp5
-  refine stepRegBlock hpChk XmssChecked.b5_in_code (by simp [XmssChecked.b5]) chk_b5 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp5 hd5 hs5 ha5 fun s6 hd6 hs6 ha6 hp6 => ?_
+  refine stepRegBlock hpChk XmssVerifyChecked.b5_in_code (by simp [XmssVerifyChecked.b5]) chk_b5 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp5 hd5 hs5 ha5 fun s6 hd6 hs6 ha6 hp6 => ?_
   simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, show s5.data.regs.X3.toBitVec = 40#64 by rw [ha5.x3]; exact hmsgLen, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp6
-  refine stepRegBlock hpChk XmssChecked.b6_in_code (by simp [XmssChecked.b6]) chk_b6 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp6 hd6 hs6 ha6 fun s7 hd7 hs7 ha7 hp7 => ?_
+  refine stepRegBlock hpChk XmssVerifyChecked.b6_in_code (by simp [XmssVerifyChecked.b6]) chk_b6 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp6 hd6 hs6 ha6 fun s7 hd7 hs7 ha7 hp7 => ?_
   simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, show (s6.data.regs.X5.toBitVec == 0#64) = false from beq_false_of_ne (by rw [ha6.x5]; exact h7), Bool.false_eq_true, ↓reduceIte] at hp7
-  refine stepRegBlock hpChk XmssChecked.b7_in_code (by simp [XmssChecked.b7]) chk_b7 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp7 hd7 hs7 ha7 fun s8 hd8 hs8 ha8 hp8 => ?_
+  refine stepRegBlock hpChk XmssVerifyChecked.b7_in_code (by simp [XmssVerifyChecked.b7]) chk_b7 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp7 hd7 hs7 ha7 fun s8 hd8 hs8 ha8 hp8 => ?_
   simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, show (s7.data.regs.X4.toBitVec == 0#64) = false from beq_false_of_ne (by rw [ha7.x4]; exact h8), Bool.false_eq_true, ↓reduceIte] at hp8
-  refine stepRegBlock hpChk XmssChecked.b8_in_code (by simp [XmssChecked.b8]) chk_b8 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp8 hd8 hs8 ha8 fun s9 hd9 hs9 ha9 hp9 => ?_
+  refine stepRegBlock hpChk XmssVerifyChecked.b8_in_code (by simp [XmssVerifyChecked.b8]) chk_b8 (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) hp8 hd8 hs8 ha8 fun s9 hd9 hs9 ha9 hp9 => ?_
   simp only [PcOk, SBool.eval, CmpOp.apply, low_W64, Sym.eval, Env.ofMachine, Reg64s.getXReg, show s8.data.regs.X5.toBitVec = 2264#64 by rw [ha8.x5]; exact hsigLen, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp9
   -- Now at b9: prologue + arg shuffle + bl xmss_verify
   have hal0 : m0.regs.SP.toBitVec.toNat % 16 = 0 := hStack0.1
@@ -592,7 +589,7 @@ theorem verify_checked_valid_confined [NativeRustcArm.Host]
     match_ofMachine ⟨rfl, fun _ => by rw [h16]; omega, trivial⟩
       (by simp only [Sym.eval, hs9.2.1]; exact (BitVec.sub_add_cancel _ _).symm)
       trivial trivial trivial trivial
-  refine exec_at (infix_of XmssChecked.b9_in_code (by simp [XmssChecked.b9]) hpChk) chk_b9 hwf9 hp9 hm9s
+  refine exec_at (infix_of XmssVerifyChecked.b9_in_code (by simp [XmssVerifyChecked.b9]) hpChk) chk_b9 hwf9 hp9 hm9s
     fun st1 hm10 hpc10 => ?_
   obtain ⟨m1, pc1⟩ := st1
   obtain ⟨hpc1_call, hpc1_ret⟩ := hpc10
@@ -601,7 +598,7 @@ theorem verify_checked_valid_confined [NativeRustcArm.Host]
     rw [← hd9]
     refine hm10.get?_mem0 hwf9 fun hw => hp ?_
     rw [inRange_iff hnw16]
-    have hmem : ∀ w ∈ (match exec XmssChecked.b9 sCall with | some (S', _) => S'.mem | none => []),
+    have hmem : ∀ w ∈ (match exec XmssVerifyChecked.b9 sCall with | some (S', _) => S'.mem | none => []),
         w.r = 0 ∧ w.off + w.n ≤ 16 := by decide +kernel
     rw [chk_b9] at hmem
     obtain ⟨w, hwm, b, sz, hreg, hle1, hlt2⟩ := hw
@@ -619,7 +616,7 @@ theorem verify_checked_valid_confined [NativeRustcArm.Host]
   have hm1regs : ∀ r, calleeSaved r = true → r ≠ .X29 → m1.regs.getXReg r = m0.regs.getXReg r := by
     intro r hr h29
     have hall : ∀ r ∈ calleeSavedList, r ≠ .X29 →
-        (match exec XmssChecked.b9 sCall with | some (S', _) => S'.reg r | none => none) = some (.reg r) := by
+        (match exec XmssVerifyChecked.b9 sCall with | some (S', _) => S'.reg r | none => none) = some (.reg r) := by
       decide +kernel
     rw [chk_b9] at hall
     exact (UInt64.eq_of_toBitVec_eq (by simpa [Sym.eval, env9, Env.ofMachine] using hm10.regs r _ (hall r (mem_calleeSavedList hr) h29))).trans (hs9.1 r hr)
@@ -667,7 +664,7 @@ theorem verify_checked_valid_confined [NativeRustcArm.Host]
     (by rw [hm1x0]; exact mkRO hPk0) (by rw [hm1x1]; exact mkRO hMsg0) (by rw [hm1x2]; exact mkRO hSig0)
   rw [← hpc1_call] at hCall
   refine Eventually.bind hCall fun st2 ⟨hpc2, hx02, h12same, ⟨h12regs, h12sp, h12kept⟩⟩ => ?_
-  have hpc2' : st2.pc = NativeRustcArm.Host.addrOf (kChk + XmssChecked.b10Offset) := by
+  have hpc2' : st2.pc = NativeRustcArm.Host.addrOf (kChk + XmssVerifyChecked.b10Offset) := by
     unfold returnAddrOf at hpc2
     rw [hpc2, hpc1_ret]; rfl
   have hnwC : NoWrap (m0.regs.SP.toBitVec - 16#64 - BitVec.ofNat 64 xmssStackSize) xmssStackSize := by
@@ -696,7 +693,7 @@ theorem verify_checked_valid_confined [NativeRustcArm.Host]
   have hm2sp : st2.data.regs.SP = UInt64.ofBitVec (m0.regs.SP.toBitVec - 16#64) := h12sp.trans hm1sp
   have hm2regs : ∀ r, calleeSaved r = true → r ≠ .X29 → st2.data.regs.getXReg r = m0.regs.getXReg r :=
     fun r hr h29 => (h12regs r hr).trans (hm1regs r hr h29)
-  refine arm_wrapper_epilogue (infix_of XmssChecked.b10_in_code (by simp [XmssChecked.b10]) hpChk) chk_b10
+  refine arm_wrapper_epilogue (infix_of XmssVerifyChecked.b10_in_code (by simp [XmssVerifyChecked.b10]) hpChk) chk_b10
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     rfl (by decide +kernel) hsp0 hal0 hMap16_2 hFrame2 hm2sp hpc2' hm2regs h02same h02kept ?_
   intro env hregs
@@ -705,4 +702,4 @@ theorem verify_checked_valid_confined [NativeRustcArm.Host]
 
 end
 
-end NativeRustcArm.Wrapper.Xmss
+end NativeRustcArm.XmssVerifyCheckedProof

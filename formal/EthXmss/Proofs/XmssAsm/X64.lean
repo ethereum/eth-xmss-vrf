@@ -4,7 +4,7 @@ public import EthXmss.Statements.X64
 public import EthXmss.Statements.BinaryX64
 public import EthXmss.Proofs.Elf.Binary.X64
 public import EthXmss.Proofs.NativeRustcX64.Xmss
-public import EthXmss.Proofs.NativeRustcX64.Wrapper.Xmss.Proof
+public import EthXmss.Proofs.NativeRustcX64.XmssVerifyChecked.Proof
 public import EthXmss.Proofs.Elf.X64.Frame
 
 /-!
@@ -84,10 +84,10 @@ theorem xmss_verify_checked :
     VerifyCheckedValidConfined ∧ VerifyCheckedValidCorrect := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro _ ⟨_, hChk⟩ initState retAddr errCode hsp8 hRetAddr hErr
-    exact Wrapper.Xmss.verify_checked_invalid hChk initState retAddr errCode hsp8 hRetAddr hErr
+    exact XmssVerifyCheckedProof.verify_checked_invalid hChk initState retAddr errCode hsp8 hRetAddr hErr
   · intro _ ⟨_, hChk⟩ initState retAddr errCode hsp8 hRetAddr hErr
     have ⟨_, hev⟩ :=
-      Wrapper.Xmss.verify_checked_invalid hChk initState retAddr errCode hsp8 hRetAddr hErr
+      XmssVerifyCheckedProof.verify_checked_invalid hChk initState retAddr errCode hsp8 hRetAddr hErr
     refine Eventually.mono (Eventually.frame_restrict hev) ?_
     intro st₂ ⟨d₁', hframe, hpc, hrsp, hrax, hdmem, ⟨hsavedRegs, _⟩, hzmms, hdf⟩
     have hd1 : d₁' = NativeRustc.restrictMemory initState.dmem
@@ -99,14 +99,14 @@ theorem xmss_verify_checked :
       ⟨⟨_, hVerify⟩, ⟨_, hMemcpy⟩, ⟨_, hMemset⟩, ⟨_, hKeccakF⟩, ⟨_, hUpdate⟩, ⟨_, hFinalize⟩, ⟨_, hHash⟩⟩
       pkBytes msgBytes sigBytes initState retAddr hValid
       ⟨hStackOk, hRetAddr, hRoundConsts, hPkBuf, hMsgBuf, hSigBuf, hGotSlots⟩
-    exact Wrapper.Xmss.verify_checked_valid_confined hChk hVerify hMemcpy hMemset hKeccakF hUpdate
+    exact XmssVerifyCheckedProof.verify_checked_valid_confined hChk hVerify hMemcpy hMemset hKeccakF hUpdate
       hFinalize hHash pkBytes msgBytes sigBytes initState retAddr hValid hStackOk hRetAddr
       hRoundConsts hPkBuf hMsgBuf hSigBuf hGotSlots
   · intro _ ⟨_, hChk⟩
       ⟨⟨_, hVerify⟩, ⟨_, hMemcpy⟩, ⟨_, hMemset⟩, ⟨_, hKeccakF⟩, ⟨_, hUpdate⟩, ⟨_, hFinalize⟩, ⟨_, hHash⟩⟩
       pkBytes msgBytes sigBytes initState retAddr hValid
       ⟨hStackOk, hRetAddr, hRoundConsts, hPkBuf, hMsgBuf, hSigBuf, hGotSlots⟩
-    have ⟨_, hev⟩ := Wrapper.Xmss.verify_checked_valid_confined hChk hVerify hMemcpy hMemset
+    have ⟨_, hev⟩ := XmssVerifyCheckedProof.verify_checked_valid_confined hChk hVerify hMemcpy hMemset
       hKeccakF hUpdate hFinalize hHash pkBytes msgBytes sigBytes initState retAddr hValid hStackOk
       hRetAddr hRoundConsts hPkBuf hMsgBuf hSigBuf hGotSlots
     refine Eventually.mono (Eventually.frame_restrict hev) ?_

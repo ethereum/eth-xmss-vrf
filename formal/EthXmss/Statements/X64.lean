@@ -141,7 +141,7 @@ def VerifyCheckedInvalidOn [Host] : Prop :=
     BytesAt initState.dmem (rspOf initState) (wordBytes (UInt64.ofBitVec retAddr.toBitVec)) →
     checkedErrorCode (reg initState .rdi) (reg initState .rsi)
       (reg initState .rdx) (reg initState .rcx) (reg initState .r8) (reg initState .r9) = some errCode →
-    RunConfined NativeRustcX64.Wrapper.XmssChecked.entryLabel initState
+    RunConfined NativeRustcX64.Xmss.XmssVerifyChecked.entryLabel initState
       [(rspOf initState, retAddrSize)]
       (fun s finalState =>
         finalState.pc = retAddr ∧
@@ -168,7 +168,7 @@ def VerifyCheckedInvalidCorrectOn [Host] : Prop :=
         Saved initState finalState.data ∧
         finalState.data.zmms = initState.zmms ∧
         finalState.data.df = initState.df)
-      ⟨initState, label NativeRustcX64.Wrapper.XmssChecked.entryLabel⟩
+      ⟨initState, label NativeRustcX64.Xmss.XmssVerifyChecked.entryLabel⟩
 
 /-- Memory-confined valid execution of x86-64 `xmss_verify_checked` on `Host`. -/
 def VerifyCheckedValidConfinedOn [Host] : Prop :=
@@ -178,7 +178,7 @@ def VerifyCheckedValidConfinedOn [Host] : Prop :=
       (reg initState .rdx) (reg initState .rcx) (reg initState .r8) (reg initState .r9) = none →
     VerifyPre checkedStackSize .rdi .rdx .r8 ["xmss_verify", "memcpy", "memset"]
       pkBytes msgBytes sigBytes initState retAddr →
-    RunConfined NativeRustcX64.Wrapper.XmssChecked.entryLabel initState
+    RunConfined NativeRustcX64.Xmss.XmssVerifyChecked.entryLabel initState
       (verifyRegions checkedStackSize .rdi .rdx .r8 ["xmss_verify", "memcpy", "memset"] initState)
       (fun s => VerifyPost s retAddr checkedStackSize
         (if LeanXmss.verify ⟨pkBytes⟩ ⟨msgBytes⟩ ⟨sigBytes⟩ then 0 else 1))
@@ -194,7 +194,7 @@ def VerifyCheckedValidCorrectOn [Host] : Prop :=
     Eventually (step1 Host.exe)
       (VerifyPost initState retAddr checkedStackSize
         (if LeanXmss.verify ⟨pkBytes⟩ ⟨msgBytes⟩ ⟨sigBytes⟩ then 0 else 1))
-      ⟨initState, label NativeRustcX64.Wrapper.XmssChecked.entryLabel⟩
+      ⟨initState, label NativeRustcX64.Xmss.XmssVerifyChecked.entryLabel⟩
 
 /-! ## Host-polymorphic assembly theorems -/
 
@@ -205,17 +205,17 @@ def VerifyConfined : Prop :=
   ∀ [Host], CorePlaced → VerifyConfinedOn
 
 def VerifyCheckedInvalid : Prop :=
-  ∀ [Host], (∃ k, Placed NativeRustcX64.Wrapper.XmssChecked.code k) → VerifyCheckedInvalidOn
+  ∀ [Host], (∃ k, Placed NativeRustcX64.Xmss.XmssVerifyChecked.code k) → VerifyCheckedInvalidOn
 
 def VerifyCheckedInvalidCorrect : Prop :=
-  ∀ [Host], (∃ k, Placed NativeRustcX64.Wrapper.XmssChecked.code k) → VerifyCheckedInvalidCorrectOn
+  ∀ [Host], (∃ k, Placed NativeRustcX64.Xmss.XmssVerifyChecked.code k) → VerifyCheckedInvalidCorrectOn
 
 def VerifyCheckedValidConfined : Prop :=
-  ∀ [Host], (∃ k, Placed NativeRustcX64.Wrapper.XmssChecked.code k) → CorePlaced →
+  ∀ [Host], (∃ k, Placed NativeRustcX64.Xmss.XmssVerifyChecked.code k) → CorePlaced →
     VerifyCheckedValidConfinedOn
 
 def VerifyCheckedValidCorrect : Prop :=
-  ∀ [Host], (∃ k, Placed NativeRustcX64.Wrapper.XmssChecked.code k) → CorePlaced →
+  ∀ [Host], (∃ k, Placed NativeRustcX64.Xmss.XmssVerifyChecked.code k) → CorePlaced →
     VerifyCheckedValidCorrectOn
 
 end XmssAsm.Statement.X64

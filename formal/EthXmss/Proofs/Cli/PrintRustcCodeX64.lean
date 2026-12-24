@@ -52,7 +52,7 @@ public def main (args : List String) : IO UInt32 := do
     return 0
   let prog? : Option (Program × Program × (String → Nat)) := match args with
     | ["xmss", _] => some (NativeRustcX64.Xmss.code, NativeRustcX64.Xmss.rodata, NativeRustcX64.Xmss.dataAlign)
-    | ["xmss_wrapper_checked", _] => some (NativeRustcX64.Wrapper.XmssChecked.code, [], fun _ => 0)
+    | ["xmss_wrapper_checked", _] => some (NativeRustcX64.Xmss.XmssVerifyChecked.code, [], fun _ => 0)
     | ["common", _] => some (NativeRustcX64.Common.code, NativeRustcX64.Common.rodata, fun _ => 0)
     | _ => none
   match prog?, args with

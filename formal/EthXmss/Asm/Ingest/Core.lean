@@ -420,7 +420,7 @@ def cleanLines (arch : Arch I C) (f : AsmFn) (short : String) : Except String (A
         aligns := aligns + 1
         if let some table := arch.zeroAligns then
           let some (_, zeros) := table[f.name]?
-            | throw s!"{f.name}: not in the zero-padding alignment table; run Proofs/lean_sig_asm/ingest/wrappers.sh"
+            | throw s!"{f.name}: not in the zero-padding alignment table (formal/verified_asm/*.aligns)"
           if zeros.contains (aligns - 1) then continue
       match ← arch.bodyDirective l with
       | some l' => kept := kept.push l'
@@ -430,7 +430,7 @@ def cleanLines (arch : Arch I C) (f : AsmFn) (short : String) : Except String (A
   if let some table := arch.zeroAligns then
     if let some (count, _) := table[f.name]? then
       if count != aligns then
-        throw s!"{f.name}: {aligns} alignment directives, the zero-padding table says {count}; run Proofs/lean_sig_asm/ingest/wrappers.sh"
+        throw s!"{f.name}: {aligns} alignment directives, the zero-padding table says {count} (formal/verified_asm/*.aligns)"
   -- Local labels and the tokens instructions refer to.
   let defined := kept.filterMap labelOf? |>.filter (·.startsWith ".L")
   let referenced := kept.filter (labelOf? · == none) |>.flatMap localTokens

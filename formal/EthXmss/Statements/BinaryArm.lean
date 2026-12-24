@@ -40,12 +40,12 @@ def xmssArmElfSpec : ArmElfSpec where
       (Common.Update.entryLabel, Common.Update.code),
       (Common.Finalize.entryLabel, Common.Finalize.code),
       (Common.Hash.entryLabel, Common.Hash.code),
-      (Wrapper.XmssChecked.entryLabel, Wrapper.XmssChecked.code) ]
+      (Xmss.XmssVerifyChecked.entryLabel, Xmss.XmssVerifyChecked.code) ]
   rodataSecs :=
     [ (NativeRustcArm.roundConstantsLabel, roundConstsBytes),
       (framedContextLabel, framedContextTable) ]
   hiddenSyms :=
-    let base := [ Xmss.XmssVerify.entryLabel, Wrapper.XmssChecked.entryLabel ]
+    let base := [ Xmss.XmssVerify.entryLabel, Xmss.XmssVerifyChecked.entryLabel ]
     base ++ base.map (fun s => "__eth_xmss_proved_" ++ s)
   allowExt := fun l => deadLabels.contains l
 

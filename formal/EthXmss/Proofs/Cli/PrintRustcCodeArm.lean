@@ -51,7 +51,7 @@ public def main (args : List String) : IO UInt32 := do
     return 0
   let prog? : Option (Program × Program × (String → Nat)) := match args with
     | ["xmss", _] => some (NativeRustcArm.Xmss.code, NativeRustcArm.Xmss.rodata, NativeRustcArm.Xmss.dataAlign)
-    | ["xmss_wrapper_checked", _] => some (NativeRustcArm.Wrapper.XmssChecked.code, [], fun _ => 0)
+    | ["xmss_wrapper_checked", _] => some (NativeRustcArm.Xmss.XmssVerifyChecked.code, [], fun _ => 0)
     | ["common", _] => some (NativeRustcArm.Common.code, NativeRustcArm.Common.rodata, fun _ => 0)
     | _ => none
   match prog?, args with
