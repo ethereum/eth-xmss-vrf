@@ -1,6 +1,6 @@
 module
 
-public import EthXmss.Model.Elf.Arm.Basic
+public import EthXmss.Proofs.Elf.Arm.Basic
 public import EthXmss.Proofs.Elf.Arm.Sym.State
 
 /-!

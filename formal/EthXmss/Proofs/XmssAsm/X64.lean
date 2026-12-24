@@ -2,6 +2,7 @@ module
 
 public import EthXmss.Statements.X64
 public import EthXmss.Statements.BinaryX64
+public import EthXmss.Proofs.Elf.Binary.X64
 public import EthXmss.Proofs.NativeRustcX64.Xmss
 public import EthXmss.Proofs.NativeRustcX64.Wrapper.Xmss.Proof
 public import EthXmss.Proofs.Elf.X64.Frame

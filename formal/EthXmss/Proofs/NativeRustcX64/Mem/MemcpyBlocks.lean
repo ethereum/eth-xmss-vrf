@@ -2,8 +2,8 @@ module
 
 public import EthXmss.Proofs.NativeRustcX64.Mem.Common
 meta import EthXmss.Proofs.NativeRustcX64.Mem.Common
-public import EthXmss.Model.NativeRustcX64.Code.Common.Memcpy
-meta import EthXmss.Model.NativeRustcX64.Code.Common.Memcpy
+public import EthXmss.Model.Asm.X64.Code.Common.Memcpy
+meta import EthXmss.Model.Asm.X64.Code.Common.Memcpy
 
 /-!
 # `memcpy`'s blocks, run by the symbolic executor

@@ -1,8 +1,8 @@
 module
 
 public import EthXmss.Statements.X64
-public import EthXmss.Model.Elf.X64.BinaryBridge
-public import EthXmss.Model.NativeRustcX64.Code.Xmss.Names
+public import EthXmss.Model.Elf.X64
+public import EthXmss.Model.Asm.X64.Code.Xmss.Names
 
 /-!
 # Linked-ELF binary verification statement for x86-64 leanXMSS

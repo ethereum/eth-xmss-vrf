@@ -2,6 +2,8 @@ module
 
 public import EthXmss.Statements.Arm
 public import EthXmss.Statements.BinaryArm
+public import EthXmss.Proofs.Elf.Binary.Arm
+public import EthXmss.Proofs.Elf.Arm.Data
 public import EthXmss.Proofs.NativeRustcArm.Xmss
 public import EthXmss.Proofs.NativeRustcArm.Wrapper.Xmss.Proof
 public import EthXmss.Proofs.Elf.Arm.Frame

@@ -2,24 +2,20 @@ module
 
 public import EthXmss.Spec.Schemes.LeanXmss
 public import EthXmss.Statements.Sizes
-public import EthXmss.Model.Elf.Arm.Host
-public import EthXmss.Model.Elf.Arm.Basic
-public import EthXmss.Model.Elf.Arm.Data
-public import EthXmss.Model.Elf.ReadRegions
-public import EthXmss.Model.Elf.Arm.Spec.Mem
-public import EthXmss.Model.NativeRustcArm.Rodata.Names
-public import EthXmss.Model.NativeRustcArm.Code.Xmss
-public import EthXmss.Model.NativeRustcArm.Code.Xmss.XmssVerify
-public import EthXmss.Model.NativeRustcArm.Code.Xmss.XmssVerify.Names
-public import EthXmss.Model.NativeRustcArm.Code.Common.Program
-public import EthXmss.Model.NativeRustcArm.Code.Common.Memcpy
-public import EthXmss.Model.NativeRustcArm.Code.Common.Memset
-public import EthXmss.Model.NativeRustcArm.Code.Common.KeccakF
-public import EthXmss.Model.NativeRustcArm.Code.Common.Update
-public import EthXmss.Model.NativeRustcArm.Code.Common.Finalize
-public import EthXmss.Model.NativeRustcArm.Code.Common.Hash
-public import EthXmss.Model.NativeRustcArm.Wrapper.Code.XmssBool
-public import EthXmss.Model.NativeRustcArm.Wrapper.Code.XmssChecked
+public import EthXmss.Model.Arm
+public import EthXmss.Model.Asm.Arm.Rodata.Names
+public import EthXmss.Model.Asm.Arm.Code.Xmss
+public import EthXmss.Model.Asm.Arm.Code.Xmss.XmssVerify
+public import EthXmss.Model.Asm.Arm.Code.Xmss.XmssVerify.Names
+public import EthXmss.Model.Asm.Arm.Code.Common.Program
+public import EthXmss.Model.Asm.Arm.Code.Common.Memcpy
+public import EthXmss.Model.Asm.Arm.Code.Common.Memset
+public import EthXmss.Model.Asm.Arm.Code.Common.KeccakF
+public import EthXmss.Model.Asm.Arm.Code.Common.Update
+public import EthXmss.Model.Asm.Arm.Code.Common.Finalize
+public import EthXmss.Model.Asm.Arm.Code.Common.Hash
+public import EthXmss.Model.Asm.Arm.Wrapper.Code.XmssBool
+public import EthXmss.Model.Asm.Arm.Wrapper.Code.XmssChecked
 
 /-!
 # End-theorem statements for the AArch64 rustc-compiled leanXMSS verifier

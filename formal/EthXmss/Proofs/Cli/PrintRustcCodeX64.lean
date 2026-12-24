@@ -1,11 +1,11 @@
 module
 
 import Kraken.X64.PrintATT
-import EthXmss.Model.NativeRustcX64.Code.Xmss
-import EthXmss.Model.NativeRustcX64.Code.XmssAlign
-import EthXmss.Model.NativeRustcX64.Wrapper.Code.XmssBool
-import EthXmss.Model.NativeRustcX64.Wrapper.Code.XmssChecked
-import EthXmss.Model.NativeRustcX64.Code.Common.Program
+import EthXmss.Model.Asm.X64.Code.Xmss
+import EthXmss.Model.Asm.X64.Code.XmssAlign
+import EthXmss.Model.Asm.X64.Wrapper.Code.XmssBool
+import EthXmss.Model.Asm.X64.Wrapper.Code.XmssChecked
+import EthXmss.Model.Asm.X64.Code.Common.Program
 
 /-!
 # `print-rustc-code-x64`

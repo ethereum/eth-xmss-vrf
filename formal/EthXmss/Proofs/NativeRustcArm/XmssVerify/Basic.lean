@@ -1,17 +1,17 @@
 module
 
-public import EthXmss.Model.NativeRustcArm.Code.Common.Finalize.Names
-public import EthXmss.Model.NativeRustcArm.Code.Common.KeccakF.Names
-public import EthXmss.Model.NativeRustcArm.Code.Common.Memcpy.Names
-public import EthXmss.Model.NativeRustcArm.Code.Common.Memset.Names
-public import EthXmss.Model.NativeRustcArm.Code.Common.Update.Names
-public import EthXmss.Model.NativeRustcArm.Rodata.Names
+public import EthXmss.Model.Asm.Arm.Code.Common.Finalize.Names
+public import EthXmss.Model.Asm.Arm.Code.Common.KeccakF.Names
+public import EthXmss.Model.Asm.Arm.Code.Common.Memcpy.Names
+public import EthXmss.Model.Asm.Arm.Code.Common.Memset.Names
+public import EthXmss.Model.Asm.Arm.Code.Common.Update.Names
+public import EthXmss.Model.Asm.Arm.Rodata.Names
 
 public import EthXmss.Proofs.NativeRustcArm.Spec.Keccak
 public import EthXmss.Proofs.NativeRustcArm.Callees
 public import EthXmss.Proofs.NativeRustc.Xmss.SigMem
-public import EthXmss.Model.NativeRustcArm.Code.Xmss
-public import EthXmss.Model.NativeRustcArm.Code.Xmss.XmssVerify
+public import EthXmss.Model.Asm.Arm.Code.Xmss
+public import EthXmss.Model.Asm.Arm.Code.Xmss.XmssVerify
 
 /-!
 # `xmss_verify` on AArch64: its map, its frame, its regions

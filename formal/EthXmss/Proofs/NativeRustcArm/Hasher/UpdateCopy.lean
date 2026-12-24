@@ -1,6 +1,6 @@
 module
 
-public import EthXmss.Model.NativeRustcArm.Code.Common.Memcpy.Names
+public import EthXmss.Model.Asm.Arm.Code.Common.Memcpy.Names
 
 public import EthXmss.Proofs.NativeRustcArm.Hasher.UpdateGeom
 

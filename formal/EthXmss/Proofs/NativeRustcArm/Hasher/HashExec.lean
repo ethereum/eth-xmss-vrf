@@ -1,8 +1,8 @@
 module
 
 public import EthXmss.Proofs.Elf.Arm.Sym
-public import EthXmss.Model.NativeRustcArm.Code.Common.Hash
-public meta import EthXmss.Model.NativeRustcArm.Code.Common.Hash
+public import EthXmss.Model.Asm.Arm.Code.Common.Hash
+public meta import EthXmss.Model.Asm.Arm.Code.Common.Hash
 
 /-!
 # `keccak256::hash`'s blocks, run by the symbolic executor

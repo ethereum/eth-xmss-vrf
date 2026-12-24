@@ -1,7 +1,7 @@
 module
 
 public import EthXmss.Proofs.NativeRustcX64.Rodata
-public import EthXmss.Model.NativeRustcX64.Code.Xmss.XmssVerify.Names
+public import EthXmss.Model.Asm.X64.Code.Xmss.XmssVerify.Names
 
 public import EthXmss.Proofs.NativeRustcX64.XmssVerify.End
 public import EthXmss.Proofs.NativeRustcX64.XmssVerify.Parse.Spec

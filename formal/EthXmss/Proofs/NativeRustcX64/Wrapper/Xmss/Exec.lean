@@ -1,10 +1,10 @@
 module
 
 public import EthXmss.Proofs.Elf.X64.Sym
-public import EthXmss.Model.NativeRustcX64.Wrapper.Code.XmssBool
-public meta import EthXmss.Model.NativeRustcX64.Wrapper.Code.XmssBool
-public import EthXmss.Model.NativeRustcX64.Wrapper.Code.XmssChecked
-public meta import EthXmss.Model.NativeRustcX64.Wrapper.Code.XmssChecked
+public import EthXmss.Model.Asm.X64.Wrapper.Code.XmssBool
+public meta import EthXmss.Model.Asm.X64.Wrapper.Code.XmssBool
+public import EthXmss.Model.Asm.X64.Wrapper.Code.XmssChecked
+public meta import EthXmss.Model.Asm.X64.Wrapper.Code.XmssChecked
 
 /-!
 # Symbolic execution of x86-64 wrapper blocks (`xmss_verify_bool`, `xmss_verify_checked`)

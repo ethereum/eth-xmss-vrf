@@ -40,8 +40,10 @@ other dependencies):
      preservation of `xmss_verify`, `xmss_verify_bool`, and `xmss_verify_checked` on AArch64.
   5. `XmssAsm.Arm.linkedElfVerifyConfined` — linked ELF64 binary theorem for AArch64.
 - **`EthXmss/Spec/`** — pure Lean verifier specification (`LeanXmss.verify`).
-- **`EthXmss/Model/`** — assembly ingestion (`verified_asm/*.s`), ingested x86-64/AArch64 programs,
-  and ELF64 parser/decoders (`verifyX64Elf`, `verifyArmElf`).
+- **`EthXmss/Model/`** — readable definitions-only machine models
+  ([`Memory.lean`](EthXmss/Model/Memory.lean), [`X64.lean`](EthXmss/Model/X64.lean),
+  [`Arm.lean`](EthXmss/Model/Arm.lean)), pinned assembly ingestion under `Model/Asm/`, and the
+  pure Lean linked-ELF64 validator (`verifyX64Elf`, `verifyArmElf`) under `Model/Elf/`.
 - **`EthXmss/Statements/`** — all headline theorem statements (`SpecEquiv.lean`, `Sizes.lean`,
   `{X64,BinaryX64,Arm,BinaryArm}.lean`).
 - **`EthXmss/Proofs/`** — all proofs (`SpecEquiv.lean`, `XmssAsm/`, `Elf/`, `Fast/`, `Native*`,

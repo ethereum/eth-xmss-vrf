@@ -1,7 +1,7 @@
 module
 
 public import Kraken.Mem
-public import EthXmss.Model.Elf.ReadRegions
+public import EthXmss.Proofs.Elf.ReadRegions
 import all Kraken.Mem
 
 /-!

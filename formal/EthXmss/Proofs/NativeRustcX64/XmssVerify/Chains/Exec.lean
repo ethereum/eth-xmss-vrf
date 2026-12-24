@@ -1,7 +1,7 @@
 module
 
 public import EthXmss.Proofs.NativeRustcX64.XmssVerify.Blocks
-public meta import EthXmss.Model.NativeRustcX64.Code.Xmss.XmssVerify
+public meta import EthXmss.Model.Asm.X64.Code.Xmss.XmssVerify
 public meta import EthXmss.Proofs.NativeRustcX64.XmssVerify.Frame
 
 /-!

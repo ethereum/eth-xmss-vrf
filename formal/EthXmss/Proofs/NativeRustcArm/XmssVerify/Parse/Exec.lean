@@ -1,7 +1,7 @@
 module
 
 public import EthXmss.Proofs.NativeRustcArm.XmssVerify.Blocks
-public meta import EthXmss.Model.NativeRustcArm.Code.Xmss.XmssVerify.Part0
+public meta import EthXmss.Model.Asm.Arm.Code.Xmss.XmssVerify.Part0
 
 /-!
 # The parse's blocks run by the executor (`b0` to `b3`)

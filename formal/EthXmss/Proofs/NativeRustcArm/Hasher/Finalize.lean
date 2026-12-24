@@ -1,8 +1,8 @@
 module
 
-public import EthXmss.Model.NativeRustcArm.Code.Common.Finalize.Names
-public import EthXmss.Model.NativeRustcArm.Code.Common.KeccakF.Names
-public import EthXmss.Model.NativeRustcArm.Code.Common.Memcpy.Names
+public import EthXmss.Model.Asm.Arm.Code.Common.Finalize.Names
+public import EthXmss.Model.Asm.Arm.Code.Common.KeccakF.Names
+public import EthXmss.Model.Asm.Arm.Code.Common.Memcpy.Names
 
 public import EthXmss.Proofs.NativeRustcArm.Hasher.FinalizeC
 

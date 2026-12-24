@@ -1,7 +1,7 @@
 module
 
 public import EthXmss.Proofs.Elf.Arm.Sym
-public import EthXmss.Model.Elf.Arm.Spec.Mem
+public import EthXmss.Proofs.Elf.Arm.Spec.Mem
 
 /-!
 # What `memcpy`'s and `memset`'s proofs share

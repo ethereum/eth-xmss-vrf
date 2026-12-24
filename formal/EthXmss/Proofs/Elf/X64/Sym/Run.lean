@@ -1,7 +1,7 @@
 module
 
 public import EthXmss.Proofs.Elf.X64.Sym.Simp
-public import EthXmss.Model.Elf.X64.Spec.Mem
+public import EthXmss.Proofs.Elf.X64.Spec.Mem
 
 /-!
 # Function proofs with the symbolic executor

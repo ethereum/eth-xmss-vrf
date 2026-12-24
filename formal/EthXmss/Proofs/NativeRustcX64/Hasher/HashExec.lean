@@ -1,9 +1,9 @@
 module
 
 public import EthXmss.Proofs.Elf.X64.Sym
-public import EthXmss.Model.NativeRustcX64.Code.Common.Hash
+public import EthXmss.Model.Asm.X64.Code.Common.Hash
 public import EthXmss.Proofs.NativeRustcX64.Hasher.FinalizeExec
-public meta import EthXmss.Model.NativeRustcX64.Code.Common.Hash
+public meta import EthXmss.Model.Asm.X64.Code.Common.Hash
 
 /-!
 # `keccak256::hash`'s blocks, run by the symbolic executor (x86-64)
