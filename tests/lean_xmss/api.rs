@@ -34,6 +34,69 @@ fn rejects_a_pruning_above_32() {
     let error = SecretKey::from_seed_pruned([1; 32], 33).unwrap_err();
     assert_eq!(error, Error::InvalidPruning { b: 33 });
     assert_eq!(error.to_string(), "leanXMSS pruning b = 33 is above 32");
+    assert_eq!(
+        SecretKey::generate_pruned(33).unwrap_err(),
+        Error::InvalidPruning { b: 33 }
+    );
+}
+
+#[test]
+fn generate_pruned_produces_valid_distinct_keys() {
+    let a = SecretKey::generate_pruned(2).unwrap();
+    let b = SecretKey::generate_pruned(2).unwrap();
+    assert_eq!(a.leaf_indices(), 0..=3);
+    assert_ne!(a.to_bytes(), b.to_bytes());
+    assert_ne!(a.public_key(), b.public_key());
+
+    let msg = [0x99; 40];
+    let sig = a.sign(&msg, 2).unwrap();
+    a.public_key().verify(&msg, &sig).unwrap();
+}
+
+#[test]
+fn cli_keygen_writes_loadable_cache() {
+    use std::process::Command;
+
+    let dir = std::env::temp_dir().join(format!(
+        "lean-xmss-cli-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let bin = env!("CARGO_BIN_EXE_lean-xmss");
+    let out = Command::new(bin)
+        .args(["keygen", "--out", dir.to_str().unwrap(), "--b", "4"])
+        .output()
+        .expect("run lean-xmss binary");
+    assert!(
+        out.status.success(),
+        "cli failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let seed: [u8; 32] = std::fs::read(dir.join("seed.bin"))
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let pk = PublicKey::from_bytes(&std::fs::read(dir.join("public_key.bin")).unwrap()).unwrap();
+    let cache = std::fs::read(dir.join("cache.bin")).unwrap();
+
+    let key = SecretKey::from_cache_bytes(seed, &pk, &cache).unwrap();
+    assert_eq!(key.leaf_indices(), 0..=15);
+    let msg = [0x42; 40];
+    let sig = key.sign(&msg, 11).unwrap();
+    pk.verify(&msg, &sig).unwrap();
+
+    // Refuses to overwrite without --force.
+    let second = Command::new(bin)
+        .args(["keygen", "--out", dir.to_str().unwrap(), "--b", "4"])
+        .output()
+        .expect("run lean-xmss binary second time");
+    assert!(!second.status.success());
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

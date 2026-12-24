@@ -39,6 +39,10 @@ pub enum Error {
         /// The leaf index the signature carries.
         leaf_index: LeafIndex,
     },
+
+    /// A GPU initialization or compute error.
+    #[cfg(feature = "gpu")]
+    Gpu(String),
 }
 
 impl fmt::Display for Error {
@@ -57,6 +61,8 @@ impl fmt::Display for Error {
             Self::VerificationFailed { leaf_index } => {
                 write!(f, "leanXMSS signature at leaf index {leaf_index} does not verify")
             }
+            #[cfg(feature = "gpu")]
+            Self::Gpu(message) => write!(f, "leanXMSS GPU error: {message}"),
         }
     }
 }

@@ -34,6 +34,11 @@ zeroize = { version = "1.8", default-features = false }
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 rand = "0.9"
 
+[[bin]]
+name = "lean-xmss"
+path = "src/bin/lean_xmss.rs"
+required-features = ["std"]
+
 [[test]]
 name = "lean_xmss"
 path = "tests/lean_xmss/main.rs"

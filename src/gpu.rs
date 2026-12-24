@@ -6,8 +6,8 @@
 
 use std::sync::mpsc;
 
-use crate::Seed;
 use crate::hash::{Digest, N, PublicParam, wipe};
+use crate::{Error, Seed};
 
 /// Maximum level-10 subtrees dispatched in one GPU submission (`16,384 * 1,024 = 2^24` leaves).
 /// Kept well below the 65,535 workgroup limit and short enough to avoid GPU watchdog timeouts.
@@ -28,11 +28,15 @@ pub struct GpuKeygen {
 
 impl GpuKeygen {
     /// Initializes a high-performance GPU adapter and compiles the leanXMSS keygen shader.
-    pub fn new() -> Result<Self, String> {
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::Gpu`] if no suitable GPU adapter or device can be initialized.
+    pub fn new() -> Result<Self, Error> {
         pollster::block_on(Self::new_async())
     }
 
-    async fn new_async() -> Result<Self, String> {
+    async fn new_async() -> Result<Self, Error> {
         let instance = wgpu::Instance::default();
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -40,7 +44,7 @@ impl GpuKeygen {
                 ..Default::default()
             })
             .await
-            .map_err(|e| format!("no suitable GPU adapter found: {e}"))?;
+            .map_err(|e| Error::Gpu(format!("no suitable GPU adapter found: {e}")))?;
 
         let info = adapter.get_info();
         let (device, queue) = adapter
@@ -51,7 +55,7 @@ impl GpuKeygen {
                 ..Default::default()
             })
             .await
-            .map_err(|e| format!("failed to create GPU device: {e}"))?;
+            .map_err(|e| Error::Gpu(format!("failed to create GPU device: {e}")))?;
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("lean-xmss-keygen-shader"),
@@ -125,7 +129,7 @@ impl GpuKeygen {
         pp: &PublicParam,
         seed: &Seed,
         count: usize,
-    ) -> Result<Vec<Digest>, String> {
+    ) -> Result<Vec<Digest>, Error> {
         let batch_cap = count.min(MAX_BATCH_NODES as usize);
         let out_buf_bytes = (batch_cap * N) as u64;
 
@@ -203,15 +207,15 @@ impl GpuKeygen {
             });
             self.device
                 .poll(wgpu::PollType::wait_indefinitely())
-                .map_err(|e| format!("GPU poll failed: {e}"))?;
+                .map_err(|e| Error::Gpu(format!("GPU poll failed: {e}")))?;
             rx.recv()
-                .map_err(|_| "GPU readback channel closed".to_owned())?
-                .map_err(|e| format!("GPU buffer map failed: {e}"))?;
+                .map_err(|_| Error::Gpu("GPU readback channel closed".to_owned()))?
+                .map_err(|e| Error::Gpu(format!("GPU buffer map failed: {e}")))?;
 
             {
                 let mapped = slice
                     .get_mapped_range()
-                    .map_err(|e| format!("GPU mapped range failed: {e}"))?;
+                    .map_err(|e| Error::Gpu(format!("GPU mapped range failed: {e}")))?;
                 for chunk in mapped.as_chunks::<N>().0 {
                     cached.push(*chunk);
                 }

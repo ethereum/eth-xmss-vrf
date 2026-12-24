@@ -72,6 +72,15 @@ cargo check --no-default-features
 (cd bindings && cargo test --release --workspace)
 ```
 
+### Keygen CLI
+
+Generate a key and tree cache (`seed.bin`, `public_key.bin`, `cache.bin`) loadable from Rust or any binding via `from_cache_bytes`:
+
+```sh
+cargo run --release -- keygen --out ./key --b 20
+cargo run --release --features gpu -- keygen --out ./key --b 32 --gpu
+```
+
 ## Benchmarks
 
 ```sh

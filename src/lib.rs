@@ -33,7 +33,7 @@ pub use gpu::GpuKeygen;
 pub use sign::SecretKey;
 pub use verify::{PublicKey, Signature};
 
-pub(crate) use internals::{CHAIN_LEN, RANDOMIZER_LEN, TARGET_SUM, V, W};
+pub(crate) use internals::{CHAIN_LEN, RANDOMIZER_LEN, Randomizer, TARGET_SUM, V, W};
 
 /// Wire-format protocol version. Signatures interoperate only between builds with the same version.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -45,9 +45,6 @@ pub type Seed = [u8; SEED_LEN];
 
 /// Domain prefix for root key derivation (`key_values`).
 pub(crate) const SEED_TAG: &[u8] = b"leanXMSS";
-
-/// 20-byte randomizer of a signature's message digest.
-pub type Randomizer = [u8; RANDOMIZER_LEN];
 
 /// Byte length of a [`Message`] signed by leanXMSS.
 pub const MESSAGE_LEN: usize = 40;
@@ -80,6 +77,8 @@ pub mod internals {
 
     /// Byte length of a signature randomizer.
     pub const RANDOMIZER_LEN: usize = N;
+    /// 20-byte randomizer of a signature's message digest.
+    pub type Randomizer = [u8; RANDOMIZER_LEN];
     /// Bits per WOTS+C digit (`w = 2^W = 4`).
     pub const W: usize = 2;
     /// Number of positions per WOTS+C hash chain (`w = 4`).

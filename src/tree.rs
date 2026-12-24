@@ -157,7 +157,7 @@ mod build {
             pp: &PublicParam,
             seed: &Seed,
             b: u32,
-        ) -> Result<Self, String> {
+        ) -> Result<Self, crate::Error> {
             if (b as usize) < CACHED_LEVEL {
                 return Ok(Self::build(pp, seed, b));
             }
