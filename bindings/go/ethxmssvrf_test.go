@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -242,6 +243,105 @@ func TestXmssKnownAnswer(t *testing.T) {
 		copy(rsig[:], raw[XmssPublicKeyLen+XmssMessageLen:])
 		if err := XmssVerify(rpk, rmsg, rsig); !errors.Is(err, ErrInvalidSignature) {
 			t.Fatalf("reject vector %q: err = %v, want ErrInvalidSignature", name, err)
+		}
+	}
+}
+
+func TestVrfKnownAnswersAndRejects(t *testing.T) {
+	vrfDir := filepath.Join("..", "..", "tests", "lean_vrf")
+	validData, err := os.ReadFile(filepath.Join(vrfDir, "known_answer.hex"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	validLines := strings.Split(strings.TrimSpace(string(validData)), "\n")
+	if len(validLines) != 4 {
+		t.Fatalf("expected 4 VRF valid vectors, got %d", len(validLines))
+	}
+	for _, line := range validLines {
+		p := strings.Fields(line)
+		name := p[0]
+		var seed Seed
+		copy(seed[:], unhex(t, p[1]))
+		first, err := strconv.ParseUint(p[2], 10, 32)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last, err := strconv.ParseUint(p[3], 10, 32)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slot, err := strconv.ParseUint(p[4], 10, 32)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var expectedPk VrfPublicKey
+		var expectedProof VrfProof
+		copy(expectedPk[:], unhex(t, p[5]))
+		copy(expectedProof[:], unhex(t, p[6]))
+
+		key, err := VrfSecretKeyFromSeedPruned(seed, uint32(first), uint32(last))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		pk, err := key.PublicKey()
+		if err != nil {
+			key.Close()
+			t.Fatalf("%s: %v", name, err)
+		}
+		if pk != expectedPk {
+			key.Close()
+			t.Fatalf("%s: pk mismatch", name)
+		}
+		proof, err := key.Prove(uint32(slot))
+		if err != nil {
+			key.Close()
+			t.Fatalf("%s: %v", name, err)
+		}
+		if proof != expectedProof {
+			key.Close()
+			t.Fatalf("%s: proof mismatch", name)
+		}
+		if err := VrfVerify(expectedPk, slot, proof); err != nil {
+			key.Close()
+			t.Fatalf("%s: valid proof rejected: %v", name, err)
+		}
+		cache, err := key.CacheToBytes()
+		key.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		loaded, err := VrfSecretKeyFromCacheBytes(seed, expectedPk, cache)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		proof2, err := loaded.Prove(uint32(slot))
+		loaded.Close()
+		if err != nil || proof2 != expectedProof {
+			t.Fatalf("%s: cached key proof mismatch: %v", name, err)
+		}
+	}
+
+	rejectData, err := os.ReadFile(filepath.Join(vrfDir, "known_answer_rejects.hex"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejectLines := strings.Split(strings.TrimSpace(string(rejectData)), "\n")
+	if len(rejectLines) != 11 {
+		t.Fatalf("expected 11 VRF reject vectors, got %d", len(rejectLines))
+	}
+	for _, line := range rejectLines {
+		p := strings.Fields(line)
+		name := p[0]
+		var pk VrfPublicKey
+		var proof VrfProof
+		copy(pk[:], unhex(t, p[1]))
+		slot, err := strconv.ParseUint(p[2], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		copy(proof[:], unhex(t, p[3]))
+		if err := VrfVerify(pk, slot, proof); !errors.Is(err, ErrInvalidVrfProof) {
+			t.Fatalf("VRF reject vector %q: err = %v, want ErrInvalidVrfProof", name, err)
 		}
 	}
 }

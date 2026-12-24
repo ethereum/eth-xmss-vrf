@@ -108,3 +108,54 @@ suite "eth_xmss_vrf":
       copyMem(addr rmsg[0], unsafeAddr raw[40], rmsg.len)
       copyMem(addr rsig[0], unsafeAddr raw[80], rsig.len)
       check not xmssVerify(rpk, rmsg, rsig)
+
+  test "VRF known answers verify, reload cache, and all reject vectors fail":
+    let
+      fixtures = currentSourcePath().parentDir().parentDir().parentDir().parentDir() / "tests" / "lean_vrf"
+      validLines = readFile(fixtures / "known_answer.hex").strip().splitLines()
+    check validLines.len == 4
+    for line in validLines:
+      let
+        p = line.splitWhitespace()
+        seedBytes = unhex(p[1])
+        first = uint32(parseBiggestUInt(p[2]))
+        last = uint32(parseBiggestUInt(p[3]))
+        slot = uint32(parseBiggestUInt(p[4]))
+        pkBytes = unhex(p[5])
+        proofBytes = unhex(p[6])
+      var
+        seed: Seed
+        expectedPk: VrfPublicKey
+        expectedProof: VrfProof
+      copyMem(addr seed[0], unsafeAddr seedBytes[0], seed.len)
+      copyMem(addr expectedPk[0], unsafeAddr pkBytes[0], expectedPk.len)
+      copyMem(addr expectedProof[0], unsafeAddr proofBytes[0], expectedProof.len)
+
+      let key = VrfSecretKey.fromSeedPruned(seed, first, last).expect("vrf kat key")
+      check:
+        key.publicKey().expect("pk") == expectedPk
+        key.slots().expect("slots") == (first, last)
+        key.prove(slot).expect("proof") == expectedProof
+        vrfVerify(expectedPk, uint64(slot), expectedProof)
+
+      let
+        cache = key.cacheToBytes().expect("cache")
+        loaded = VrfSecretKey.fromCacheBytes(seed, expectedPk, cache).expect("loaded")
+      check loaded.prove(slot).expect("proof") == expectedProof
+      loaded.close()
+      key.close()
+
+    let rejectLines = readFile(fixtures / "known_answer_rejects.hex").strip().splitLines()
+    check rejectLines.len == 11
+    for line in rejectLines:
+      let
+        p = line.splitWhitespace()
+        pkBytes = unhex(p[1])
+        slot = uint64(parseBiggestUInt(p[2]))
+        proofBytes = unhex(p[3])
+      var
+        pk: VrfPublicKey
+        proof: VrfProof
+      copyMem(addr pk[0], unsafeAddr pkBytes[0], pk.len)
+      copyMem(addr proof[0], unsafeAddr proofBytes[0], proof.len)
+      check not vrfVerify(pk, slot, proof)

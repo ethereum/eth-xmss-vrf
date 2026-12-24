@@ -263,6 +263,130 @@ fn vrf_debug_never_leaks_seed() {
     assert!(!debug.contains("ab"));
 }
 
+fn unhex(s: &str) -> Vec<u8> {
+    assert_eq!(s.len() % 2, 0);
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+/// Shared VRF known-answer vectors checked identically across Rust and all language bindings.
+#[test]
+fn vrf_known_answer_vectors() {
+    let text = include_str!("lean_vrf/known_answer.hex");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 4);
+    for line in lines {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        assert_eq!(parts.len(), 7, "malformed VRF KAT line: {line}");
+        let name = parts[0];
+        let seed_bytes: [u8; SEED_LEN] = unhex(parts[1]).try_into().unwrap();
+        let first: u32 = parts[2].parse().unwrap();
+        let last: u32 = parts[3].parse().unwrap();
+        let slot: u32 = parts[4].parse().unwrap();
+        let expected_pk = PublicKey::from_bytes(&unhex(parts[5])).unwrap();
+        let expected_proof = Proof::from_bytes(&unhex(parts[6])).unwrap();
+
+        let key = SecretKey::from_seed_pruned(seed_bytes, first..=last).unwrap();
+        assert_eq!(key.public_key(), expected_pk, "{name}");
+        assert_eq!(key.slots(), first..=last, "{name}");
+
+        let proof = key.prove(slot).unwrap();
+        assert_eq!(proof, expected_proof, "{name}");
+        assert_eq!(
+            verify(&expected_pk, slot.into(), &proof).unwrap(),
+            proof.output(),
+            "{name}"
+        );
+
+        let cache = key.cache_to_bytes();
+        let loaded = SecretKey::from_cache_bytes(seed_bytes, &expected_pk, &cache).unwrap();
+        assert_eq!(loaded.prove(slot).unwrap(), expected_proof, "{name}");
+    }
+}
+
+/// Shared VRF reject vectors checked identically across Rust and all language bindings.
+#[test]
+fn vrf_known_answer_rejects() {
+    let text = include_str!("lean_vrf/known_answer_rejects.hex");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 11);
+    for line in lines {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        assert_eq!(parts.len(), 4, "malformed VRF reject line: {line}");
+        let name = parts[0];
+        let pk = PublicKey::from_bytes(&unhex(parts[1])).unwrap();
+        let slot: u64 = parts[2].parse().unwrap();
+        let proof = Proof::from_bytes(&unhex(parts[3])).unwrap();
+        assert_eq!(
+            verify(&pk, slot, &proof),
+            Err(Error::VrfVerificationFailed { slot }),
+            "{name}"
+        );
+    }
+}
+
+/// Regenerates `tests/lean_vrf/known_answer.hex` and `tests/lean_vrf/known_answer_rejects.hex`.
+#[test]
+#[ignore]
+fn write_vrf_known_answers() {
+    use std::fmt::Write;
+
+    let cases: [(&str, [u8; 32], u32, u32, u32); 4] = [
+        ("range_100_199_mid", [9u8; 32], 100, 199, 150),
+        ("single_slot_zero", seed(), 0, 0, 0),
+        ("cross_2pow31", seed(), (1 << 31) - 3, (1 << 31) + 2, 1 << 31),
+        ("high_slot_u32_max", seed(), u32::MAX - 4, u32::MAX, u32::MAX),
+    ];
+
+    let mut valid_out = String::new();
+    let mut base_pk = [0u8; PUBLIC_KEY_LEN];
+    let mut base_proof = [0u8; PROOF_LEN];
+    for (idx, (name, s, first, last, slot)) in cases.iter().enumerate() {
+        let key = SecretKey::from_seed_pruned(*s, *first..=*last).unwrap();
+        let pk = key.public_key().to_bytes();
+        let proof = key.prove(*slot).unwrap().to_bytes();
+        if idx == 0 {
+            base_pk = pk;
+            base_proof = proof;
+        }
+        writeln!(
+            valid_out,
+            "{name} {} {first} {last} {slot} {} {}",
+            hex(s),
+            hex(&pk),
+            hex(&proof)
+        )
+        .unwrap();
+    }
+
+    let flip = |bytes: &[u8], at: usize| {
+        let mut out = bytes.to_vec();
+        out[at] ^= 1;
+        out
+    };
+    let mut reject_out = String::new();
+    let mut push_reject = |name: &str, pk: &[u8], slot: u64, proof: &[u8]| {
+        writeln!(reject_out, "{name} {} {slot} {}", hex(pk), hex(proof)).unwrap();
+    };
+    push_reject("wrong_slot", &base_pk, 151, &base_proof);
+    push_reject("slot_plus_2pow32", &base_pk, 150 + (1u64 << 32), &base_proof);
+    push_reject("slot_u64_max", &base_pk, u64::MAX, &base_proof);
+    push_reject("root_first_byte", &flip(&base_pk, 0), 150, &base_proof);
+    push_reject("root_last_byte", &flip(&base_pk, PUBLIC_KEY_LEN - 1), 150, &base_proof);
+    push_reject("secret_first_byte", &base_pk, 150, &flip(&base_proof, 0));
+    push_reject("secret_last_byte", &base_pk, 150, &flip(&base_proof, 39));
+    push_reject("first_sibling_first_byte", &base_pk, 150, &flip(&base_proof, 40));
+    push_reject("first_sibling_last_byte", &base_pk, 150, &flip(&base_proof, 79));
+    push_reject("last_sibling_first_byte", &base_pk, 150, &flip(&base_proof, PROOF_LEN - 40));
+    push_reject("last_sibling_last_byte", &base_pk, 150, &flip(&base_proof, PROOF_LEN - 1));
+
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/lean_vrf/");
+    std::fs::write(format!("{dir}known_answer.hex"), valid_out).unwrap();
+    std::fs::write(format!("{dir}known_answer_rejects.hex"), reject_out).unwrap();
+}
+
 proptest! {
     #[test]
     fn vrf_public_key_round_trip(bytes in any::<[u8; PUBLIC_KEY_LEN]>()) {
