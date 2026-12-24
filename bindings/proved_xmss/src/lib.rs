@@ -1,8 +1,9 @@
-//! Internal bridge to the formally verified `lean_xmss::verify` assembly on Linux (`x86_64` and
+//! Internal bridge to the formally verified leanXMSS verifier assembly on Linux (`x86_64` and
 //! `aarch64`), falling back to safe Rust on other targets.
 
-use lean_xmss::{
-    Error, MESSAGE_LEN, Message, PUBLIC_KEY_LEN, PublicKey, SIGNATURE_LEN, Signature,
+use eth_xmss_vrf::Error;
+use eth_xmss_vrf::xmss::{
+    MESSAGE_LEN, Message, PUBLIC_KEY_LEN, PublicKey, SIGNATURE_LEN, Signature,
 };
 
 const _: () = assert!(PUBLIC_KEY_LEN == 40);

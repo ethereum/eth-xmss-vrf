@@ -3,7 +3,7 @@
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
-use lean_xmss::{PublicKey, SecretKey, Signature};
+use eth_xmss_vrf::xmss::{PublicKey, SecretKey, Signature};
 
 fn bench(name: &str, warmup: usize, iters: u32, mut f: impl FnMut()) {
     for _ in 0..warmup {

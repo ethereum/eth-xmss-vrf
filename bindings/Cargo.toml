@@ -1,5 +1,5 @@
 [workspace]
-# Its own workspace, separate from the root `lean_xmss` crate.
+# Its own workspace, separate from the root `eth-xmss-vrf` crate.
 members = [
     "proved_xmss",
     "native",
@@ -15,7 +15,7 @@ rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
-lean_xmss = { path = ".." }
+eth-xmss-vrf = { path = ".." }
 proved-xmss = { path = "proved_xmss" }
 
 [workspace.lints.rust]

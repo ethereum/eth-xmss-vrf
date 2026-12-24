@@ -2,8 +2,8 @@
 //! stored in `tests/lean_xmss/reference.hex`.
 
 use crate::unhex;
-use lean_xmss::internals::{N, RANDOMIZER_LEN, V, key_values, wots_sign};
-use lean_xmss::{LeafIndex, Message, PublicKey, SEED_LEN, SecretKey, Signature};
+use eth_xmss_vrf::internals::{N, RANDOMIZER_LEN, V, key_values, wots_sign};
+use eth_xmss_vrf::xmss::{LeafIndex, Message, PublicKey, SEED_LEN, SecretKey, Signature};
 
 struct Case {
     name: String,

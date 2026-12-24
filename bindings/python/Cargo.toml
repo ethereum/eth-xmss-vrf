@@ -1,16 +1,16 @@
 [package]
-name = "py-lean-xmss"
+name = "eth-xmss-vrf-py"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
 
 [lib]
-name = "py_lean_xmss"
+name = "eth_xmss_vrf"
 crate-type = ["cdylib"]
 
 [dependencies]
 # maturin enables pyo3/extension-module (pyproject.toml), so plain cargo builds link normally.
 pyo3 = { version = "0.29.3" }
-lean_xmss = { workspace = true }
+eth-xmss-vrf = { workspace = true }
 proved-xmss = { workspace = true }

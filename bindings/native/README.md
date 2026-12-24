@@ -1,10 +1,10 @@
-# `lean-xmss-native`
+# `eth-xmss-vrf-native`
 
-Internal C ABI bridge for the Go, Java, Nim, and Zig bindings over `lean_xmss`.
-Not a public C API; see [include/lean_xmss_native.h](include/lean_xmss_native.h) for the contract.
+Internal C ABI bridge for the Go, Java, Nim, and Zig bindings over `eth-xmss-vrf`.
+Not a public C API; see [include/eth_xmss_vrf_native.h](include/eth_xmss_vrf_native.h) for the contract.
 
 Build and test from `bindings/`:
 
 ```sh
-cargo test --release -p lean-xmss-native
+cargo test --release -p eth-xmss-vrf-native
 ```

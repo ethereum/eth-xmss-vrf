@@ -1,14 +1,18 @@
 [package]
-name = "lean_xmss"
+name = "eth-xmss-vrf"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
-description = "leanXMSS post-quantum stateful hash-based signature scheme over Keccak-256"
-repository = "https://github.com/ethereum/lean-xmss-signatures"
+description = "Ethereum post-quantum stateful hash-based signatures (leanXMSS) and slotted VRF (leanVRF) over Keccak-256 and SHAKE256"
+repository = "https://github.com/ethereum/eth-xmss-vrf"
 readme = "README.md"
-keywords = ["cryptography", "signature", "xmss", "leanxmss", "post-quantum"]
+keywords = ["cryptography", "ethereum", "xmss", "vrf", "post-quantum"]
 categories = ["cryptography", "no-std"]
+
+[lib]
+name = "eth_xmss_vrf"
+path = "src/lib.rs"
 
 [features]
 default = ["std"]
@@ -35,8 +39,8 @@ proptest = { version = "1.12", default-features = false, features = ["std"] }
 rand = "0.9"
 
 [[bin]]
-name = "lean-xmss"
-path = "src/bin/lean_xmss.rs"
+name = "eth-xmss-vrf"
+path = "src/bin/eth_xmss_vrf.rs"
 required-features = ["std"]
 
 [[test]]
@@ -44,8 +48,13 @@ name = "lean_xmss"
 path = "tests/lean_xmss/main.rs"
 required-features = ["std"]
 
+[[test]]
+name = "lean_vrf"
+path = "tests/lean_vrf.rs"
+required-features = ["std"]
+
 [[bench]]
-name = "lean_xmss"
+name = "eth_xmss_vrf"
 harness = false
 required-features = ["std"]
 

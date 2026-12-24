@@ -1,7 +1,7 @@
-# `@ethereum/lean-xmss`
+# `@ethereum/eth-xmss-vrf`
 
-Node.js bindings for leanXMSS post-quantum signatures. On Linux (`x86_64` and `aarch64`),
-verification runs the formally verified `xmss_verify` assembly.
+Node.js bindings for Ethereum post-quantum leanXMSS signatures and leanVRF. On Linux (`x86_64`
+and `aarch64`), XMSS verification runs the formally verified `xmss_verify` assembly.
 
 ## Build and test
 
@@ -15,10 +15,21 @@ npm test
 ## Example
 
 ```js
-import { MESSAGE_LEN, SEED_LEN, SecretKey, verify } from '@ethereum/lean-xmss'
+import {
+  SEED_LEN,
+  XMSS_MESSAGE_LEN,
+  VrfSecretKey,
+  XmssSecretKey,
+  vrfVerify,
+  xmssVerify,
+} from '@ethereum/eth-xmss-vrf'
 
-const key = await SecretKey.fromSeedPruned(new Uint8Array(SEED_LEN).fill(1), 4)
-const message = new Uint8Array(MESSAGE_LEN).fill(0x42)
-const signature = await key.sign(message, 0)
-const valid = verify(key.publicKey, message, signature)
+const xmssKey = await XmssSecretKey.fromSeedPruned(new Uint8Array(SEED_LEN).fill(1), 4)
+const message = new Uint8Array(XMSS_MESSAGE_LEN).fill(0x42)
+const signature = await xmssKey.sign(message, 0)
+const validSig = xmssVerify(xmssKey.publicKey, message, signature)
+
+const vrfKey = await VrfSecretKey.fromSeedPruned(new Uint8Array(SEED_LEN).fill(9), 100, 199)
+const proof = await vrfKey.prove(150)
+const validVrf = vrfVerify(vrfKey.publicKey, 150, proof)
 ```

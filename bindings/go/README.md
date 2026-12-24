@@ -1,7 +1,7 @@
-# Go bindings (`leanxmss`)
+# Go bindings (`ethxmssvrf`)
 
-Go cgo bindings for leanXMSS post-quantum signatures. On Linux (`amd64` and `arm64`),
-verification runs the formally verified `xmss_verify` assembly.
+Go cgo bindings for Ethereum post-quantum leanXMSS signatures and leanVRF. On Linux (`amd64` and
+`arm64`), XMSS verification runs the formally verified `xmss_verify` assembly.
 
 ## Build and test
 

@@ -1,0 +1,256 @@
+//go:build cgo
+
+package ethxmssvrf
+
+import (
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+var (
+	_ io.Closer = (*XmssSecretKey)(nil)
+	_ io.Closer = (*VrfSecretKey)(nil)
+)
+
+func TestXmssSignsAndVerifiesAcrossRange(t *testing.T) {
+	var seed Seed
+	for i := range seed {
+		seed[i] = 7
+	}
+	var message, other XmssMessage
+	for i := range message {
+		message[i] = 0x42
+		other[i] = 0x43
+	}
+
+	if _, err := XmssSecretKeyFromSeedPruned(seed, 33); err == nil {
+		t.Fatal("expected error for b = 33")
+	}
+
+	key, err := XmssSecretKeyFromSeedPruned(seed, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer key.Close()
+
+	first, last, err := key.LeafIndices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != 0 || last != 7 {
+		t.Fatalf("leaf indices = (%d, %d), want (0, 7)", first, last)
+	}
+
+	rawSeed, err := key.ToBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rawSeed != seed {
+		t.Fatal("ToBytes did not return seed")
+	}
+
+	pk, err := key.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := key.Sign(message, 8); err == nil {
+		t.Fatal("expected error signing outside range")
+	}
+
+	sig, err := key.Sign(message, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sig.LeafIndex() != 5 {
+		t.Fatalf("signature leaf index = %d, want 5", sig.LeafIndex())
+	}
+
+	if err := XmssVerify(pk, message, sig); err != nil {
+		t.Fatalf("valid signature rejected: %v", err)
+	}
+	if err := XmssVerify(pk, other, sig); !errors.Is(err, ErrInvalidSignature) {
+		t.Fatalf("wrong message: err = %v, want ErrInvalidSignature", err)
+	}
+	moved := sig
+	binary.BigEndian.PutUint32(moved[:4], 6)
+	if err := XmssVerify(pk, message, moved); !errors.Is(err, ErrInvalidSignature) {
+		t.Fatalf("moved leaf index: err = %v, want ErrInvalidSignature", err)
+	}
+
+	cache, err := key.CacheToBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := XmssSecretKeyFromCacheBytes(seed, pk, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Close()
+	sig2, err := loaded.Sign(message, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sig2 != sig {
+		t.Fatal("cached key produced different signature")
+	}
+	if _, err := XmssSecretKeyFromCacheBytes(seed, pk, cache[1:]); err == nil {
+		t.Fatal("truncated cache accepted")
+	}
+
+	if err := loaded.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := loaded.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loaded.PublicKey(); !errors.Is(err, ErrClosed) {
+		t.Fatalf("closed key PublicKey err = %v, want ErrClosed", err)
+	}
+}
+
+func TestVrfProvesAndVerifies(t *testing.T) {
+	var seed Seed
+	for i := range seed {
+		seed[i] = 9
+	}
+	pinnedHex := "7ceb04e3aeec914e9a1b97242e35cd77040a0585a85e44e87aaf217fe81494d340caab218024afca"
+
+	if _, err := VrfSecretKeyFromSeedPruned(seed, 5, 4); err == nil {
+		t.Fatal("expected error for empty range")
+	}
+
+	key, err := VrfSecretKeyFromSeedPruned(seed, 100, 199)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer key.Close()
+
+	first, last, err := key.Slots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != 100 || last != 199 {
+		t.Fatalf("slots = (%d, %d), want (100, 199)", first, last)
+	}
+
+	pk, err := key.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hex.EncodeToString(pk[:]) != pinnedHex {
+		t.Fatalf("VRF root mismatch: got %x, want %s", pk, pinnedHex)
+	}
+
+	if _, err := key.Prove(99); err == nil {
+		t.Fatal("expected error proving slot 99")
+	}
+	if _, err := key.Prove(200); err == nil {
+		t.Fatal("expected error proving slot 200")
+	}
+
+	proof, err := key.Prove(150)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VrfVerify(pk, 150, proof); err != nil {
+		t.Fatalf("valid VRF proof rejected: %v", err)
+	}
+	if err := VrfVerify(pk, 151, proof); !errors.Is(err, ErrInvalidVrfProof) {
+		t.Fatalf("wrong slot: err = %v, want ErrInvalidVrfProof", err)
+	}
+	if err := VrfVerify(pk, 150+(1<<32), proof); !errors.Is(err, ErrInvalidVrfProof) {
+		t.Fatalf("high slot: err = %v, want ErrInvalidVrfProof", err)
+	}
+	if proof.Output() != VrfOutput(proof[:VrfOutputLen]) {
+		t.Fatal("Output() mismatch")
+	}
+
+	cache, err := key.CacheToBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := VrfSecretKeyFromCacheBytes(seed, pk, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Close()
+	proof2, err := loaded.Prove(150)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if proof2 != proof {
+		t.Fatal("cached VRF key produced different proof")
+	}
+	if _, err := VrfSecretKeyFromCacheBytes(seed, pk, cache[1:]); err == nil {
+		t.Fatal("truncated VRF cache accepted")
+	}
+}
+
+func TestXmssKnownAnswer(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "tests", "lean_xmss", "known_answer.hex"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := strings.Fields(string(data))
+	pkBytes := unhex(t, fields[0])
+	sigBytes := unhex(t, fields[1])
+	var pk XmssPublicKey
+	var sig XmssSignature
+	var msg XmssMessage
+	copy(pk[:], pkBytes)
+	copy(sig[:], sigBytes)
+	for i := range msg {
+		msg[i] = byte((7*i + 3) % 256)
+	}
+	if err := XmssVerify(pk, msg, sig); err != nil {
+		t.Fatalf("known answer rejected: %v", err)
+	}
+	if ProtocolVersion() < 1 {
+		t.Fatalf("ProtocolVersion = %d, want >= 1", ProtocolVersion())
+	}
+
+	pkBad := pk
+	pkBad[0] ^= 1
+	if err := XmssVerify(pkBad, msg, sig); !errors.Is(err, ErrInvalidSignature) {
+		t.Fatalf("tampered pk: err = %v, want ErrInvalidSignature", err)
+	}
+
+	rejectData, err := os.ReadFile(filepath.Join("..", "..", "tests", "lean_xmss", "known_answer_rejects.hex"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(rejectData)), "\n")
+	if len(lines) != 11 {
+		t.Fatalf("expected 11 reject vectors, got %d", len(lines))
+	}
+	for _, line := range lines {
+		parts := strings.Fields(line)
+		name := parts[0]
+		raw := unhex(t, strings.Join(parts[1:], ""))
+		var rpk XmssPublicKey
+		var rmsg XmssMessage
+		var rsig XmssSignature
+		copy(rpk[:], raw[:XmssPublicKeyLen])
+		copy(rmsg[:], raw[XmssPublicKeyLen:XmssPublicKeyLen+XmssMessageLen])
+		copy(rsig[:], raw[XmssPublicKeyLen+XmssMessageLen:])
+		if err := XmssVerify(rpk, rmsg, rsig); !errors.Is(err, ErrInvalidSignature) {
+			t.Fatalf("reject vector %q: err = %v, want ErrInvalidSignature", name, err)
+		}
+	}
+}
+
+func unhex(t *testing.T, s string) []byte {
+	t.Helper()
+	out, err := hex.DecodeString(s)
+	if err != nil {
+		t.Fatalf("invalid hex: %v", err)
+	}
+	return out
+}

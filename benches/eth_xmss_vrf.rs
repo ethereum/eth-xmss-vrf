@@ -1,0 +1,111 @@
+use std::hint::black_box;
+use std::time::{Duration, Instant};
+
+use eth_xmss_vrf::{SEED_LEN, vrf, xmss};
+
+fn bench(name: &str, warmup: usize, iters: usize, mut f: impl FnMut()) {
+    for _ in 0..warmup {
+        f();
+    }
+    let mut samples = Vec::with_capacity(iters);
+    for _ in 0..iters {
+        let start = Instant::now();
+        f();
+        samples.push(start.elapsed());
+    }
+    samples.sort();
+    let total: Duration = samples.iter().copied().sum();
+    let mean = total.as_secs_f64() / iters as f64;
+    let median = samples[iters / 2].as_secs_f64();
+    let min = samples[0].as_secs_f64();
+    let ops = 1.0 / mean;
+    if mean >= 1e-3 {
+        println!(
+            "  {name:<36} mean {:8.3} ms  median {:8.3} ms  min {:8.3} ms  ({ops:10.1} ops/s)",
+            mean * 1e3,
+            median * 1e3,
+            min * 1e3
+        );
+    } else {
+        println!(
+            "  {name:<36} mean {:8.2} us  median {:8.2} us  min {:8.2} us  ({ops:10.1} ops/s)",
+            mean * 1e6,
+            median * 1e6,
+            min * 1e6
+        );
+    }
+}
+
+fn main() {
+    println!(
+        "eth-xmss-vrf core benchmark (Keccak SIMD lanes = {})",
+        eth_xmss_vrf::internals::lanes()
+    );
+    let seed = [0x11u8; SEED_LEN];
+    let message: xmss::Message = [0x5Au8; xmss::MESSAGE_LEN];
+
+    println!("\n[XMSS]");
+    for b in [8u32, 10, 12, 14, 16] {
+        let (warmup, iters) = match b {
+            8 => (2, 20),
+            10 => (2, 10),
+            12 => (2, 5),
+            14 => (1, 3),
+            _ => (1, 2),
+        };
+        let label = format!("xmss keygen pruned b={b} (2^{b} leaves)");
+        bench(&label, warmup, iters, || {
+            black_box(xmss::SecretKey::from_seed_pruned(black_box(seed), b).unwrap());
+        });
+    }
+
+    let sk10 = xmss::SecretKey::from_seed_pruned(seed, 10).unwrap();
+    let pk10 = sk10.public_key();
+    let cache10 = sk10.cache_to_bytes();
+
+    bench("xmss cache load b=10", 5, 100, || {
+        black_box(
+            xmss::SecretKey::from_cache_bytes(black_box(seed), black_box(&pk10), black_box(&cache10))
+                .unwrap(),
+        );
+    });
+
+    let mut leaf = 0u32;
+    bench("xmss sign (b=10)", 10, 200, || {
+        let sig = black_box(&sk10)
+            .sign(black_box(&message), leaf & 1023)
+            .unwrap();
+        black_box(sig);
+        leaf = leaf.wrapping_add(1);
+    });
+
+    let sig = sk10.sign(&message, 0).unwrap();
+    pk10.verify(&message, &sig).unwrap();
+
+    bench("xmss verify (pure Rust)", 100, 10_000, || {
+        black_box(&pk10)
+            .verify(black_box(&message), black_box(&sig))
+            .unwrap();
+    });
+
+    println!("\n[VRF]");
+    for b in [16u32, 20] {
+        let last = (1u32 << b) - 1;
+        let label = format!("vrf keygen pruned 2^{b} slots");
+        bench(&label, 1, 5, || {
+            black_box(vrf::SecretKey::from_seed_pruned(black_box(seed), 0..=last).unwrap());
+        });
+    }
+    let vrf20 = vrf::SecretKey::from_seed_pruned(seed, 0..=(1u32 << 20) - 1).unwrap();
+    let vrf_pk = vrf20.public_key();
+    let mut slot = 0u32;
+    bench("vrf prove (2^20 slots)", 5, 50, || {
+        black_box(black_box(&vrf20).prove(slot).unwrap());
+        slot = (slot + 1) & ((1 << 20) - 1);
+    });
+    let proof = vrf20.prove(42).unwrap();
+    vrf_pk.verify(42, &proof).unwrap();
+    bench("vrf verify (pure Rust)", 100, 10_000, || {
+        black_box(black_box(&vrf_pk).verify(42, black_box(&proof)).unwrap());
+    });
+}

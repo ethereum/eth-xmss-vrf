@@ -86,21 +86,21 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sh bindings/native/scripts/stage-static.sh "${{ matrix.target }}" staged-native
-          sh bindings/native/scripts/check-proved-objects.sh staged-native/liblean_xmss_native.a "${{ matrix.arch }}"
-          (cd bindings && cargo build --release -p lean-xmss-native)
+          sh bindings/native/scripts/check-proved-objects.sh staged-native/libeth_xmss_vrf_native.a "${{ matrix.arch }}"
+          (cd bindings && cargo build --release -p eth-xmss-vrf-native)
       - name: Upload Linux x86_64 static archive
         if: matrix.name == 'linux-x86_64'
         uses: actions/upload-artifact@v4
         with:
           name: native-linux-x86_64
-          path: staged-native/liblean_xmss_native.a
+          path: staged-native/libeth_xmss_vrf_native.a
           retention-days: 1
       - name: Upload Linux shared library for ELF verification
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
           name: native-so-${{ matrix.name }}
-          path: bindings/target/release/liblean_xmss_native.so
+          path: bindings/target/release/libeth_xmss_vrf_native.so
           retention-days: 1
 
   python:
@@ -122,7 +122,7 @@ jobs:
         working-directory: bindings/python
         run: |
           uv run --extra dev pytest -v tests/
-          uv run --extra dev python -m mypy.stubtest --allowlist stubtest_allowlist.txt py_lean_xmss
+          uv run --extra dev python -m mypy.stubtest --allowlist stubtest_allowlist.txt eth_xmss_vrf
 
   node:
     name: Node.js bindings
@@ -201,7 +201,7 @@ jobs:
           path: staged-native
       - name: Test
         working-directory: bindings/nim
-        run: nimble test -y -d:leanXmssNativeDir="$GITHUB_WORKSPACE/staged-native"
+        run: nimble test -y -d:ethXmssVrfNativeDir="$GITHUB_WORKSPACE/staged-native"
 
   zig:
     name: Zig bindings
@@ -244,7 +244,7 @@ jobs:
       - name: Run formal verification checks
         run: |
           ./formal/scripts/check.sh \
-            --x64-so staged-so/x86_64/liblean_xmss_native.so \
-            --arm-so staged-so/aarch64/liblean_xmss_native.so \
+            --x64-so staged-so/x86_64/libeth_xmss_vrf_native.so \
+            --arm-so staged-so/aarch64/libeth_xmss_vrf_native.so \
             --require-linked-elf \
             --clean-cache

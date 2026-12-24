@@ -1,6 +1,7 @@
 use crate::unhex;
-use lean_xmss::internals::*;
-use lean_xmss::*;
+use eth_xmss_vrf::Error;
+use eth_xmss_vrf::internals::*;
+use eth_xmss_vrf::xmss::*;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 
 fn test_message() -> Message {

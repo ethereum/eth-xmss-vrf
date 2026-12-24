@@ -1,7 +1,10 @@
 //! Known-answer tests pinning the byte encodings and the leaf index inside the signature.
 
 use crate::unhex;
-use lean_xmss::{Error, LeafIndex, MESSAGE_LEN, Message, PUBLIC_KEY_LEN, PublicKey, Signature};
+use eth_xmss_vrf::Error;
+use eth_xmss_vrf::xmss::{
+    LeafIndex, MESSAGE_LEN, Message, PUBLIC_KEY_LEN, PublicKey, Signature,
+};
 
 /// The known answer's leaf index, the first four bytes of its signature.
 const KNOWN_LEAF_INDEX: LeafIndex = 0xA5C3_7E19;

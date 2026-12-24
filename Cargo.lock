@@ -218,6 +218,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
+name = "eth-xmss-vrf"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "keccak",
+ "pollster",
+ "proptest",
+ "rand 0.9.5",
+ "sha3",
+ "wgpu",
+ "zeroize",
+]
+
+[[package]]
 name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -356,20 +370,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "hybrid-array",
-]
-
-[[package]]
-name = "lean_xmss"
-version = "0.1.0"
-dependencies = [
- "getrandom 0.3.4",
- "keccak",
- "pollster",
- "proptest",
- "rand 0.9.5",
- "sha3",
- "wgpu",
- "zeroize",
 ]
 
 [[package]]

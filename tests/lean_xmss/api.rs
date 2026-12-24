@@ -1,8 +1,9 @@
 //! leanXMSS keys, signatures and their byte encodings.
 
-use lean_xmss::{
-    Encoding, Error, LeafIndex, PUBLIC_KEY_LEN, PublicKey, SIGNATURE_LEN, SecretKey, Signature,
+use eth_xmss_vrf::xmss::{
+    LeafIndex, PUBLIC_KEY_LEN, PublicKey, SIGNATURE_LEN, SecretKey, Signature,
 };
+use eth_xmss_vrf::{Encoding, Error};
 use proptest::collection::vec;
 use proptest::prelude::*;
 
@@ -58,30 +59,34 @@ fn cli_keygen_writes_loadable_cache() {
     use std::process::Command;
 
     let dir = std::env::temp_dir().join(format!(
-        "lean-xmss-cli-test-{}-{}",
+        "eth-xmss-vrf-cli-test-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos()
     ));
-    let bin = env!("CARGO_BIN_EXE_lean-xmss");
+    let bin = env!("CARGO_BIN_EXE_eth-xmss-vrf");
+
+    // XMSS keygen
+    let xmss_dir = dir.join("xmss");
     let out = Command::new(bin)
-        .args(["keygen", "--out", dir.to_str().unwrap(), "--b", "4"])
+        .args(["xmss", "keygen", "--out", xmss_dir.to_str().unwrap(), "--b", "4"])
         .output()
-        .expect("run lean-xmss binary");
+        .expect("run eth-xmss-vrf xmss keygen");
     assert!(
         out.status.success(),
-        "cli failed: {}",
+        "xmss cli failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
 
-    let seed: [u8; 32] = std::fs::read(dir.join("seed.bin"))
+    let seed: [u8; 32] = std::fs::read(xmss_dir.join("seed.bin"))
         .unwrap()
         .try_into()
         .unwrap();
-    let pk = PublicKey::from_bytes(&std::fs::read(dir.join("public_key.bin")).unwrap()).unwrap();
-    let cache = std::fs::read(dir.join("cache.bin")).unwrap();
+    let pk =
+        PublicKey::from_bytes(&std::fs::read(xmss_dir.join("public_key.bin")).unwrap()).unwrap();
+    let cache = std::fs::read(xmss_dir.join("cache.bin")).unwrap();
 
     let key = SecretKey::from_cache_bytes(seed, &pk, &cache).unwrap();
     assert_eq!(key.leaf_indices(), 0..=15);
@@ -91,10 +96,46 @@ fn cli_keygen_writes_loadable_cache() {
 
     // Refuses to overwrite without --force.
     let second = Command::new(bin)
-        .args(["keygen", "--out", dir.to_str().unwrap(), "--b", "4"])
+        .args(["xmss", "keygen", "--out", xmss_dir.to_str().unwrap(), "--b", "4"])
         .output()
-        .expect("run lean-xmss binary second time");
+        .expect("run eth-xmss-vrf second time");
     assert!(!second.status.success());
+
+    // VRF keygen
+    let vrf_dir = dir.join("vrf");
+    let vrf_out = Command::new(bin)
+        .args([
+            "vrf",
+            "keygen",
+            "--out",
+            vrf_dir.to_str().unwrap(),
+            "--first",
+            "100",
+            "--last",
+            "199",
+        ])
+        .output()
+        .expect("run eth-xmss-vrf vrf keygen");
+    assert!(
+        vrf_out.status.success(),
+        "vrf cli failed: {}",
+        String::from_utf8_lossy(&vrf_out.stderr)
+    );
+
+    let vrf_seed: [u8; 32] = std::fs::read(vrf_dir.join("seed.bin"))
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let vrf_pk =
+        eth_xmss_vrf::vrf::PublicKey::from_bytes(&std::fs::read(vrf_dir.join("public_key.bin")).unwrap())
+            .unwrap();
+    let vrf_cache = std::fs::read(vrf_dir.join("cache.bin")).unwrap();
+    let vrf_key =
+        eth_xmss_vrf::vrf::SecretKey::from_cache_bytes(vrf_seed, &vrf_pk, &vrf_cache).unwrap();
+    assert_eq!(vrf_key.slots(), 100..=199);
+    let proof = vrf_key.prove(150).unwrap();
+    let output = vrf_pk.verify(150, &proof).unwrap();
+    assert_eq!(output, proof.output());
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -201,9 +242,9 @@ proptest! {
         // A 32-byte secret key is left undecoded: decoding it builds the whole tree.
         let secret_key = (len != 32).then(|| SecretKey::from_bytes(&bytes).err()).flatten();
         let cases = [
-            (Encoding::PublicKey, PUBLIC_KEY_LEN, PublicKey::from_bytes(&bytes).err()),
-            (Encoding::SecretKey, 32, secret_key),
-            (Encoding::Signature, SIGNATURE_LEN, Signature::from_bytes(&bytes).err()),
+            (Encoding::XmssPublicKey, PUBLIC_KEY_LEN, PublicKey::from_bytes(&bytes).err()),
+            (Encoding::XmssSecretKey, 32, secret_key),
+            (Encoding::XmssSignature, SIGNATURE_LEN, Signature::from_bytes(&bytes).err()),
         ];
         for (encoding, expected, error) in cases {
             if len != expected {

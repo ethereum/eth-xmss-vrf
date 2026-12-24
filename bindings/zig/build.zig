@@ -6,35 +6,35 @@ pub fn build(b: *std.Build) void {
     const native_dir = b.option(
         []const u8,
         "native-dir",
-        "Directory containing liblean_xmss_native.a (default: the archive bundled for the target)",
+        "Directory containing libeth_xmss_vrf_native.a (default: the archive bundled for the target)",
     );
 
-    const lean_xmss = b.addModule("lean_xmss", .{
-        .root_source_file = b.path("src/lean_xmss.zig"),
+    const eth_xmss_vrf = b.addModule("eth_xmss_vrf", .{
+        .root_source_file = b.path("src/eth_xmss_vrf.zig"),
         .target = target,
         .optimize = optimize,
         .link_libc = true,
     });
-    lean_xmss.addIncludePath(b.path("include"));
-    lean_xmss.addLibraryPath(nativePath(b, target.result, native_dir));
-    lean_xmss.linkSystemLibrary("lean_xmss_native", .{ .preferred_link_mode = .static });
-    lean_xmss.linkSystemLibrary("m", .{});
+    eth_xmss_vrf.addIncludePath(b.path("include"));
+    eth_xmss_vrf.addLibraryPath(nativePath(b, target.result, native_dir));
+    eth_xmss_vrf.linkSystemLibrary("eth_xmss_vrf_native", .{ .preferred_link_mode = .static });
+    eth_xmss_vrf.linkSystemLibrary("m", .{});
     if (target.result.os.tag == .linux) {
-        lean_xmss.linkSystemLibrary("dl", .{});
-        lean_xmss.linkSystemLibrary("pthread", .{});
-        lean_xmss.linkSystemLibrary("unwind", .{});
+        eth_xmss_vrf.linkSystemLibrary("dl", .{});
+        eth_xmss_vrf.linkSystemLibrary("pthread", .{});
+        eth_xmss_vrf.linkSystemLibrary("unwind", .{});
     } else if (target.result.os.tag == .windows) {
         for ([_][]const u8{ "kernel32", "ntdll", "userenv", "ws2_32", "dbghelp", "api-ms-win-core-synch-l1-2-0", "unwind" }) |name| {
-            lean_xmss.linkSystemLibrary(name, .{});
+            eth_xmss_vrf.linkSystemLibrary(name, .{});
         }
     }
 
     const tests = b.addTest(.{
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/lean_xmss_test.zig"),
+            .root_source_file = b.path("src/eth_xmss_vrf_test.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{.{ .name = "lean_xmss", .module = lean_xmss }},
+            .imports = &.{.{ .name = "eth_xmss_vrf", .module = eth_xmss_vrf }},
         }),
     });
     if (target.result.os.tag == .linux and target.result.cpu.arch == .aarch64) tests.use_lld = false;
@@ -48,7 +48,7 @@ fn nativePath(b: *std.Build, target: std.Target, native_dir: ?[]const u8) std.Bu
         return if (std.fs.path.isAbsolute(dir)) .{ .cwd_relative = dir } else b.path(dir);
     }
     const bundled = bundledNativeDir(target) orelse std.debug.panic(
-        "lean_xmss bundles no native archive for {s}-{s}-{s}; pass -Dnative-dir",
+        "eth_xmss_vrf bundles no native archive for {s}-{s}-{s}; pass -Dnative-dir",
         .{ @tagName(target.cpu.arch), @tagName(target.os.tag), @tagName(target.abi) },
     );
     return b.path(bundled);
