@@ -152,7 +152,7 @@ Measurements on an AMD Ryzen 9 7950X3D (16c/32t) and NVIDIA GeForce RTX 5090 (Li
 
 - **leanXMSS specification & security proofs**: [ethereum/lean-xmss-specs](https://github.com/ethereum/lean-xmss-specs) ([`formal/Scheme/Spec.lean`](https://github.com/ethereum/lean-xmss-specs/blob/v0.2/formal/Scheme/Spec.lean)), conforming to `v0.2`.
 - **leanVRF specification**: [`doc/lean_vrf/main.tex`](doc/lean_vrf/main.tex).
-- **End-to-end verifier proofs**: [`formal/`](formal/README.md) proves [`ethereum/lean-xmss-specs`](https://github.com/ethereum/lean-xmss-specs) (`leanXMSS.Spec.verify`) equal to `Spec.Schemes.LeanXmss.verify` ([`formal/SpecEquiv/SpecEquiv.lean`](formal/SpecEquiv/SpecEquiv.lean)) and proves the Linux `x86_64` and `aarch64` XMSS assembly verifiers in [`verified_asm/`](verified_asm/) against `Spec.Schemes.LeanXmss.verify` (`./formal/scripts/check.sh`).
+- **End-to-end verifier proofs**: [`formal/`](formal/README.md) proves [`ethereum/lean-xmss-specs`](https://github.com/ethereum/lean-xmss-specs) (`leanXMSS.Spec.verify`) equal to `Spec.Schemes.LeanXmss.verify` ([`Statement.lean`](formal/SpecEquiv/SpecEquiv/Statement.lean), [`Proof.lean`](formal/SpecEquiv/SpecEquiv/Proof.lean)) and proves the Linux `x86_64` and `aarch64` XMSS assembly verifiers in [`verified_asm/`](verified_asm/) against `Spec.Schemes.LeanXmss.verify` (`./formal/scripts/check.sh`).
 
 ## License
 

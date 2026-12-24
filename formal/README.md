@@ -16,21 +16,23 @@ The authoritative leanXMSS specification and SUF-CMA security proof live in
 
 [`Spec/Schemes/LeanXmss.lean`](Spec/Schemes/LeanXmss.lean) states the pure Lean verifier
 specification (`LeanXmss.verify`) that the machine-code proofs target, and
-[`SpecEquiv/SpecEquiv.lean`](SpecEquiv/SpecEquiv.lean) proves it equal to the normative
-specification from `ethereum/lean-xmss-specs` (`v0.2`).
+[`SpecEquiv/SpecEquiv/Statement.lean`](SpecEquiv/SpecEquiv/Statement.lean) /
+[`SpecEquiv/SpecEquiv/Proof.lean`](SpecEquiv/SpecEquiv/Proof.lean) prove it equal to the
+normative specification from `ethereum/lean-xmss-specs` (`v0.2`).
 
 ## What Is Proved
 
 Every exported theorem is pinned by `#guard_msgs` to Lean's three standard axioms
 (`[propext, Classical.choice, Quot.sound]`, zero `sorry`):
 
-- [`SpecEquiv/SpecEquiv.lean`](SpecEquiv/SpecEquiv.lean) (normative spec ↔ local pure spec):
-  - `SpecEquiv.verify_eq_spec_of_impl` — for **any** oracle implementation whose forward
-    permutation is concrete `Keccak-f[1600]` (independent of coins or inverse queries),
+- [`SpecEquiv/SpecEquiv/Statement.lean`](SpecEquiv/SpecEquiv/Statement.lean) &
+  [`SpecEquiv/SpecEquiv/Proof.lean`](SpecEquiv/SpecEquiv/Proof.lean) (normative spec ↔ local pure spec):
+  - `SpecEquiv.verify_eq_spec_of_impl : VerifyEqSpec` — for **any** oracle implementation whose
+    forward permutation is concrete `Keccak-f[1600]` (independent of coins or inverse queries),
     `leanXMSS.Spec.verify` from `ethereum/lean-xmss-specs` (`v0.2`) equals `LeanXmss.verify`.
   - `SpecEquiv.verify_eq_spec` — concrete specialization for `keccakFImpl`.
-  - `SpecEquiv.scheme_verify_eq_spec` — same equivalence for `(leanXMSS.Spec.scheme b).verify`
-    across every pruning height `b ≤ 32`.
+  - `SpecEquiv.scheme_verify_eq_spec : SchemeVerifyEqSpec` — same equivalence for
+    `(leanXMSS.Spec.scheme b).verify` across every pruning height `b ≤ 32`.
 - [`Proofs/lean_sig_asm/XmssAsm/X64.lean`](Proofs/lean_sig_asm/XmssAsm/X64.lean) (local pure spec ↔ x86-64 binary):
   - `XmssAsm.X64.theorems_hold` — functional correctness, memory confinement, and System V ABI
     preservation of `xmss_verify`, `xmss_verify_bool`, and `xmss_verify_checked` on x86-64.
