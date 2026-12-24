@@ -1,7 +1,7 @@
 # Bindings
 
 Internal C ABI, verified Linux assembly bridge, and language bindings for leanXMSS signatures (Python,
-Node.js, Go, Java, .NET, Nim, and Zig).
+Node.js, Go, Java, Nim, and Zig).
 
 ## Verified Linux assembly
 
@@ -22,7 +22,6 @@ Building from source on Linux requires `clang` and Rust's `llvm-tools` component
 | [Node.js (`@ethereum/lean-xmss`)](node/README.md) | `(cd bindings/node && npm install && npm run build && npm test)` |
 | [Go (`leanxmss`)](go/README.md) | stage static lib, then `(cd bindings/go && CGO_LDFLAGS=-Wl,--no-relax go test -v ./...)` |
 | [Java (`org.ethereum.leanxmss`)](java/README.md) | `gradle -p bindings/java test` |
-| [.NET (`Ethereum.LeanXmss`)](dotnet/README.md) | `dotnet test bindings/dotnet/Ethereum.LeanXmss.slnx` |
 | [Nim (`lean_xmss`)](nim/README.md) | stage static lib, then `(cd bindings/nim && nimble test -d:leanXmssNativeDir=...)` |
 | [Zig (`lean_xmss`)](zig/README.md) | stage static lib, then `(cd bindings/zig && zig build test -Doptimize=ReleaseSafe -Dnative-dir=...)` |
 

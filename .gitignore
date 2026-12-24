@@ -6,8 +6,6 @@
 /bindings/node/*.node
 /bindings/java/.gradle
 /bindings/java/build
-/bindings/dotnet/**/bin
-/bindings/dotnet/**/obj
 /bindings/nim/nimcache
 /bindings/nim/native
 /bindings/zig/.zig-cache

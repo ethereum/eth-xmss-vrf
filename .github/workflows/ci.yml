@@ -158,23 +158,6 @@ jobs:
       - name: Test
         run: gradle -p bindings/java test
 
-  dotnet:
-    name: .NET bindings
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "10.0.x"
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: llvm-tools
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: bindings
-      - name: Test
-        run: dotnet test bindings/dotnet/Ethereum.LeanXmss.slnx
-
   go:
     name: Go bindings
     needs: bindings-rust

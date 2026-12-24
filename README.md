@@ -36,14 +36,6 @@ Requires Java 25 ([docs](bindings/java/README.md)):
 implementation("org.ethereum:lean-xmss:0.1.0")
 ```
 
-### C# (.NET)
-
-Requires .NET 10 ([docs](bindings/dotnet/README.md)):
-
-```sh
-dotnet add package Ethereum.LeanXmss --version 0.1.0
-```
-
 ### Go
 
 Requires Go 1.24+ with cgo and `CGO_LDFLAGS=-Wl,--no-relax` on Linux ([docs](bindings/go/README.md)):
