@@ -5,13 +5,18 @@ Rust implementation and multi-language bindings for Ethereum's post-quantum vali
 - **leanXMSS**: a stateful hash-based signature scheme over Keccak-256
 - **leanVRF**: a hash-based indexed VRF over SHAKE256. Concretely, it is a merkle tree with 40 byte hash digests.
 
-On Linux `x86_64` and `aarch64`, the bindings verify XMSS signatures using formally verified assembly ([`formal/`](formal/README.md)).
-
-## Specifications & Formal Verification
+## Specifications
 
 - **leanXMSS specification & security proofs**: [ethereum/lean-xmss-specs](https://github.com/ethereum/lean-xmss-specs) ([`formal/Scheme/Spec.lean`](https://github.com/ethereum/lean-xmss-specs/blob/v0.2/formal/Scheme/Spec.lean)), conforming to `v0.2`.
 - **leanVRF specification**: [`doc/lean_vrf/main.tex`](doc/lean_vrf/main.tex).
-- **End-to-end verifier proofs**: [`formal/`](formal/README.md) proves the Linux `x86_64` and `aarch64` XMSS assembly verifiers in [`formal/verified_asm/`](formal/verified_asm/) equivalent to `ethereum/lean-xmss-specs` (`v0.2`), checked via `lake comparator` (`./formal/scripts/check.sh`).
+
+The VRF is currently specified in this repository, since its just a merkle tree. However this will be moved in the future.
+
+## Formal Verification
+
+We currently prove that the Linux `x86_64` and `aarch64` XMSS assembly verifiers in [`formal/verified_asm/`](formal/verified_asm/) are equivalent to the official leanXMSS specifications. We do not guarantee that the assembly will be unchanged when linked into a larger program.
+
+These XMSS assembly verifiers are used in the multi-language bindings.
 
 ## Installation
 
