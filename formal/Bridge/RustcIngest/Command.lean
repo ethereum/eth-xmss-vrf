@@ -70,8 +70,8 @@ def packageFile (rel : System.FilePath) : CommandElabM System.FilePath := do
 /-- The assembly is a Lake-tracked input of every reader module. -/
 def elaborateModule {I C : Type} [ToExpr I] [ToExpr C] [BEq I] [BEq C]
     (base : Arch I C) (target ns path : String) : CommandElabM Unit := do
-  let assembly ← IO.FS.readFile (← packageFile s!"../../asm/signatures-{target}.s")
-  let zeros ← IO.FS.readFile (← packageFile s!"../../asm/signatures-{target}.aligns")
+  let assembly ← IO.FS.readFile (← packageFile s!"../../verified_asm/signatures-{target}.s")
+  let zeros ← IO.FS.readFile (← packageFile s!"../../verified_asm/signatures-{target}.aligns")
   let arch := { base with ns, labels := true, zeroAligns := some (← IO.ofExcept (parseZeroAligns zeros)) }
   -- `signatures-{target}.s` is the pinned dual-scheme fat-LTO assembly artifact; passing both
   -- entries lets `Core.emit` classify the 6 shared Keccak/mem primitives into `Common/`.
@@ -81,11 +81,11 @@ def elaborateModule {I C : Type} [ToExpr I] [ToExpr C] [BEq I] [BEq C]
     | throwError "assembly no longer produces module {path}"
   elaborateSource path source
 
-/-- Ingest one function from `asm/{stem}-{target}.s` directly into the current module. -/
+/-- Ingest one function from `verified_asm/{stem}-{target}.s` directly into the current module. -/
 def elaborateSingleFn {I C : Type} [ToExpr I] [ToExpr C] [BEq I] [BEq C]
     (base : Arch I C) (stem target ns dir fnSym short : String) : CommandElabM Unit := do
-  let assembly ← IO.FS.readFile (← packageFile s!"../../asm/{stem}-{target}.s")
-  let zeros ← IO.FS.readFile (← packageFile s!"../../asm/{stem}-{target}.aligns")
+  let assembly ← IO.FS.readFile (← packageFile s!"../../verified_asm/{stem}-{target}.s")
+  let zeros ← IO.FS.readFile (← packageFile s!"../../verified_asm/{stem}-{target}.aligns")
   let arch := { base with ns, labels := true, zeroAligns := some (← IO.ofExcept (parseZeroAligns zeros)) }
   let fns ← IO.ofExcept (functions (assembly.splitOn "\n").toArray)
   let some rawFn := fns.find? (fun f => f.name == fnSym)

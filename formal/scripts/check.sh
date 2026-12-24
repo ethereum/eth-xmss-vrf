@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 # Verifies all leanXMSS assembly formal proofs and executable gates:
-#   1. Verify `asm/SHA256SUMS` (pinned assembly files match their hashes)
+#   1. Verify `verified_asm/SHA256SUMS` (pinned assembly files match their hashes)
 #   2. Fetch only the needed Mathlib cache modules and build `XmssAsm.{X64,Arm}` + CLIs
 #      (`#guard_msgs` pins `theorems_hold` and `linkedElfVerifyConfined` to
 #      `[propext, Classical.choice, Quot.sound]`, zero `sorry`)
 #   3. Run `check-xmss-bytes-kat` against `tests/lean_xmss/{known_answer,known_answer_rejects}.hex`
-#   4. Run `ingest/faithful.sh` (Kraken's printed programs assemble identically to `asm/*.s`)
+#   4. Run `scripts/faithful.sh` (Kraken's printed programs assemble identically to `verified_asm/*.s`)
 #   5. Verify linked ELF binaries (`check-linked-elf-xmss-{x64,arm}`)
 #
 # Usage:
-#   ./formal/check.sh [--x64-so PATH] [--arm-so PATH] [--require-linked-elf] [--clean-cache]
+#   ./formal/scripts/check.sh [--x64-so PATH] [--arm-so PATH] [--require-linked-elf] [--clean-cache]
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-root=$(cd "$here/.." && pwd)
-native=$here/Proofs/lean_sig_asm
+formal=$(cd "$here/.." && pwd)
+root=$(cd "$formal/.." && pwd)
+native=$formal/Proofs/lean_sig_asm
 
 x64_so=""
 arm_so=""
@@ -46,9 +47,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-echo "=== 1. Verify asm/SHA256SUMS ==="
+echo "=== 1. Verify verified_asm/SHA256SUMS ==="
 (
-  cd "$root/asm"
+  cd "$root/verified_asm"
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum -c SHA256SUMS
   else
@@ -82,8 +83,8 @@ if [ "$(tail -n 1 "$kat_log")" != "$expected_kat" ]; then
   exit 1
 fi
 
-echo "=== 4. Run ingest/faithful.sh ==="
-"$native/ingest/faithful.sh"
+echo "=== 4. Run scripts/faithful.sh ==="
+"$here/faithful.sh"
 
 checked_elf=0
 x64_checker="$native/.lake/build/bin/check-linked-elf-xmss-x64"

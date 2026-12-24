@@ -47,7 +47,7 @@ fn main() {
     };
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    let asm_dir = manifest_dir.join("../../asm");
+    let asm_dir = manifest_dir.join("../../verified_asm");
     let sha_path = asm_dir.join("SHA256SUMS");
     let asm_path = asm_dir.join(asm_rel);
     let xmss_wrapper_path = asm_dir.join(xmss_wrapper_rel);

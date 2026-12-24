@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Checks that Kraken's ingested leanXMSS programs (x86-64 and AArch64) re-print and assemble to
-# the exact same machine code bytes and relocations as `asm/signatures-{aarch64,x86_64}.s` and
-# `asm/xmss-wrapper-{aarch64,x86_64}.s`.
+# the exact same machine code bytes and relocations as `verified_asm/signatures-{aarch64,x86_64}.s` and
+# `verified_asm/xmss-wrapper-{aarch64,x86_64}.s`.
 #
-# Usage, from anywhere: formal/Proofs/lean_sig_asm/ingest/faithful.sh
+# Usage, from anywhere: ./formal/scripts/faithful.sh
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-native=$(cd "$here/.." && pwd)
-root=$(cd "$native/../../.." && pwd)
-out=$root/asm
+formal=$(cd "$here/.." && pwd)
+root=$(cd "$formal/.." && pwd)
+native=$formal/Proofs/lean_sig_asm
+out=$root/verified_asm
 
 (cd "$native" && lake build -q print-rustc-code-arm print-rustc-code-x64 >&2)
 tmp=$(mktemp -d)

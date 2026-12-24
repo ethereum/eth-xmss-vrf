@@ -1,6 +1,6 @@
 #!/bin/sh
 # Check that a Linux static bridge archive holds the proved leanXMSS objects that
-# bindings/proved_xmss/build.rs makes from asm/: assemble the reference objects the same way,
+# bindings/proved_xmss/build.rs makes from verified_asm/: assemble the reference objects the same way,
 # then compare each archive member with its reference outside the debug sections (code, data,
 # relocations and symbols, byte for byte).
 #
@@ -31,7 +31,7 @@ aarch64) extra= ;;
 esac
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-asm_dir="$script_dir/../../../asm"
+asm_dir="$script_dir/../../../verified_asm"
 llvm_bin="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin"
 llvm_objcopy=${LLVM_OBJCOPY:-$llvm_bin/llvm-objcopy}
 llvm_ar=${LLVM_AR:-$llvm_bin/llvm-ar}

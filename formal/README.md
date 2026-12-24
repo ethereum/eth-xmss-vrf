@@ -1,7 +1,7 @@
 # Formal Verification
 
 Lean 4 machine-code proofs (using [Kraken](https://github.com/kevaundray/kraken)) that the pinned
-Linux `x86_64` and `aarch64` assembly verifiers in [`asm/`](../asm/) implement leanXMSS
+Linux `x86_64` and `aarch64` assembly verifiers in [`verified_asm/`](../verified_asm/) implement leanXMSS
 verification (`Spec.Schemes.LeanXmss.verify`), preserve the calling convention, and only touch
 their stack frame and documented read-only input regions.
 
@@ -34,9 +34,9 @@ axioms (`[propext, Classical.choice, Quot.sound]`, zero `sorry`):
 
 ## How the Pinned Assembly Is Checked
 
-1. **Ingest faithfulness** ([`Proofs/lean_sig_asm/ingest/faithful.sh`](Proofs/lean_sig_asm/ingest/faithful.sh)):
+1. **Ingest faithfulness** ([`scripts/faithful.sh`](scripts/faithful.sh)):
    Kraken re-prints the ingested Lean programs (`print-rustc-code-{x64,arm}`), assembles both the
-   re-printed assembly and `asm/{signatures,xmss-wrapper}-{x86_64,aarch64}.s` with `clang`, and
+   re-printed assembly and `verified_asm/{signatures,xmss-wrapper}-{x86_64,aarch64}.s` with `clang`, and
    checks byte-for-byte and relocation equality via `compare.py`.
 2. **Known-answer tests** (`check-xmss-bytes-kat`): cross-checks `LeanXmss.verify` and the byte
    model against [`tests/lean_xmss/known_answer.hex`](../tests/lean_xmss/known_answer.hex),
@@ -46,10 +46,10 @@ axioms (`[propext, Classical.choice, Quot.sound]`, zero `sorry`):
    x86-64/AArch64 instruction decoder that verifies the compiled `liblean_xmss_native.so` directly
    from raw bytes.
 
-> Note: `asm/signatures-{x86_64,aarch64}.s` and `asm/xmss-wrapper-{x86_64,aarch64}.s` are pinned
+> Note: `verified_asm/signatures-{x86_64,aarch64}.s` and `verified_asm/xmss-wrapper-{x86_64,aarch64}.s` are pinned
 > rustc 1.99.1 fat-LTO artifacts (compiled without SIMD/FP registers because Kraken models
 > general-purpose registers only). Changing the Rust verifier does not automatically re-prove new
-> assembly — updating `asm/*.s` requires updating the corresponding basic-block proofs in
+> assembly — updating `verified_asm/*.s` requires updating the corresponding basic-block proofs in
 > `Proofs/lean_sig_asm/`.
 
 ## Running the Proofs
@@ -58,5 +58,5 @@ Requires Lean 4 (`elan`, toolchain `leanprover/lean4:v4.36.0` from `lean-toolcha
 `python3`:
 
 ```sh
-./formal/check.sh
+./formal/scripts/check.sh
 ```

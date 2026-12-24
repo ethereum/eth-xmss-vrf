@@ -2,7 +2,7 @@
 
 Rust implementation and multi-language bindings for **leanXMSS**, a stateful post-quantum hash-based signature scheme over Keccak-256 (`h = 32`, WOTS+C `v = 80, w = 4, T = 160`, 40 B public key, 32 B seed, 40 B message, 2,264 B signature).
 
-The core crate is `#![forbid(unsafe_code)]` with `no_std` verification, parallel CPU keygen, and optional cross-platform `wgpu` GPU keygen (`--features gpu`). On Linux `x86_64` and `aarch64`, the bindings verify using formally verified assembly in [`asm/`](asm/), with the Lean 4 machine-code proofs in [`formal/`](formal/).
+The core crate is `#![forbid(unsafe_code)]` with `no_std` verification, parallel CPU keygen, and optional cross-platform `wgpu` GPU keygen (`--features gpu`). On Linux `x86_64` and `aarch64`, the bindings verify using formally verified assembly in [`verified_asm/`](verified_asm/), with the Lean 4 machine-code proofs in [`formal/`](formal/).
 
 > Stateful scheme: never sign two different messages at the same leaf index, and never reuse a seed across two pruning heights `b`.
 
@@ -109,7 +109,7 @@ Measured on an AMD Ryzen 9 7950X3D (16c/32t) and NVIDIA GeForce RTX 5090 (Linux 
 ## Specification & Formal Verification
 
 - **Normative specification & security proofs**: [ethereum/lean-xmss-specs](https://github.com/ethereum/lean-xmss-specs) ([`formal/Scheme/Spec.lean`](https://github.com/ethereum/lean-xmss-specs/blob/main/formal/Scheme/Spec.lean)), tested against commit `3b90ffe0b12ca3686240cb4024d1c30a3e7bc345` (`v0.1`).
-- **Assembly proofs**: [`formal/`](formal/README.md) proves the Linux `x86_64` and `aarch64` assembly verifiers in [`asm/`](asm/) against `Spec.Schemes.LeanXmss.verify` (`./formal/check.sh`).
+- **Assembly proofs**: [`formal/`](formal/README.md) proves the Linux `x86_64` and `aarch64` assembly verifiers in [`verified_asm/`](verified_asm/) against `Spec.Schemes.LeanXmss.verify` (`./formal/scripts/check.sh`).
 
 ## License
 

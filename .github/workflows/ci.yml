@@ -243,7 +243,7 @@ jobs:
           path: staged-so/aarch64
       - name: Run formal verification checks
         run: |
-          ./formal/check.sh \
+          ./formal/scripts/check.sh \
             --x64-so staged-so/x86_64/liblean_xmss_native.so \
             --arm-so staged-so/aarch64/liblean_xmss_native.so \
             --require-linked-elf \
