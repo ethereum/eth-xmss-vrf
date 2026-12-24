@@ -24,7 +24,7 @@ other dependencies):
 ### `EthXmss/`
 
 - **[`EthXmss/Challenge/`](EthXmss/Challenge/)** & **`comparator-{spec,x64,arm}.json`** — imports
-  only `EthXmss.Statements.*` (no `Proofs/` imports) and states all 5 XMSS headline theorems across
+  only `EthXmss.Statements.*` (no `Proofs/` imports) and states the headline XMSS theorems across
   three modules (x86-64 and AArch64 are separate because Kraken defines the same root names per
   architecture). `lake comparator` independently verifies in a `bwrap` sandbox that the proof
   modules (`EthXmss.Proofs.SpecEquiv`, `EthXmss.Proofs.XmssAsm.{X64,Arm}`) prove those exact
@@ -32,13 +32,11 @@ other dependencies):
   1. `SpecEquiv.verify_eq_spec` — `(leanXMSS.Spec.scheme b).verify` from `ethereum/lean-xmss-specs`
      (`v0.2`) agrees with `LeanXmss.verify` for every pruning height `b ≤ 32` under concrete
      `Keccak-f[1600]`.
-  2. `XmssAsm.X64.theorems_hold` — functional correctness, memory confinement, and System V ABI
-     preservation of `xmss_verify`, `xmss_verify_bool`, and `xmss_verify_checked` on x86-64.
-  3. `XmssAsm.X64.linkedElfVerifyConfined` — any raw ELF64 binary accepted by `verifyX64Elf`
-     satisfies the confined verification theorems.
-  4. `XmssAsm.Arm.theorems_hold` — functional correctness, memory confinement, and AAPCS64 ABI
-     preservation of `xmss_verify`, `xmss_verify_bool`, and `xmss_verify_checked` on AArch64.
-  5. `XmssAsm.Arm.linkedElfVerifyConfined` — linked ELF64 binary theorem for AArch64.
+  2. `XmssAsm.{X64,Arm}.xmss_verify`, `xmss_verify_bool`, `xmss_verify_checked` — memory-confined
+     and full-memory functional correctness, write framing, and System V / AAPCS64 ABI preservation
+     of the core verifier and both bindings wrappers.
+  3. `XmssAsm.{X64,Arm}.linked_elf_verify_confined` — any raw ELF64 binary accepted by
+     `verify{X64,Arm}Elf` satisfies the confined verification theorems.
 - **`EthXmss/Spec/`** — pure Lean verifier specification (`LeanXmss.verify`).
 - **`EthXmss/Model/`** — definitions-only machine models
   ([`Memory.lean`](EthXmss/Model/Memory.lean), [`X64.lean`](EthXmss/Model/X64.lean),

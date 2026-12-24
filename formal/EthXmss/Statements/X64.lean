@@ -20,8 +20,8 @@ public import EthXmss.Asm.X64.Wrapper.Code.XmssChecked
 /-!
 # End-theorem statements for the x86-64 rustc-compiled leanXMSS verifier
 
-Statement-only module defining `VerifyCorrect`, `VerifyConfined`, the bindings wrapper statements
-for `xmss_verify_bool` and `xmss_verify_checked`, and `Theorems` over Kraken's x86-64 `Host`.
+Statement-only module defining the correctness and confinement statements for `xmss_verify`,
+`xmss_verify_bool`, and `xmss_verify_checked` over Kraken's x86-64 `Host`.
 Proved in `EthXmss/Proofs/XmssAsm/X64.lean` under Lean's three standard axioms.
 -/
 
@@ -246,17 +246,6 @@ def WrapperCheckedValidConfined : Prop :=
 def WrapperCheckedValidCorrect : Prop :=
   ∀ [Host], (∃ k, Placed NativeRustcX64.Wrapper.XmssChecked.code k) → CorePlaced →
     WrapperCheckedValidCorrectOn
-
-/-- **The end theorems of the x86-64 leanXMSS machine-code verifier and bindings wrappers.** -/
-structure Theorems : Prop where
-  verifyCorrect : VerifyCorrect
-  verifyConfined : VerifyConfined
-  wrapperBoolConfined : WrapperBoolConfined
-  wrapperBoolCorrect : WrapperBoolCorrect
-  wrapperCheckedInvalid : WrapperCheckedInvalid
-  wrapperCheckedInvalidCorrect : WrapperCheckedInvalidCorrect
-  wrapperCheckedValidConfined : WrapperCheckedValidConfined
-  wrapperCheckedValidCorrect : WrapperCheckedValidCorrect
 
 end XmssAsm.Statement.X64
 
