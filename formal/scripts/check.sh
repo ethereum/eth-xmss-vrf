@@ -18,7 +18,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 formal=$(cd "$here/.." && pwd)
 root=$(cd "$formal/.." && pwd)
 native=$formal/Proofs/lean_sig_asm
-spec_equiv=$formal/SpecEquiv
+spec_equiv=$formal/Proofs/spec_equiv
 
 x64_so=""
 arm_so=""
@@ -164,14 +164,14 @@ if [ "$only_spec_equiv" -eq 0 ]; then
 fi
 
 if [ "$skip_spec_equiv" -eq 0 ]; then
-  echo "=== 6. Fetch Mathlib cache and build SpecEquiv (normative spec equivalence) ==="
+  echo "=== 6. Fetch Mathlib cache and build SpecEquivProof (normative spec equivalence) ==="
   (
     cd "$spec_equiv"
     lake exe cache get
     if [ "$clean_cache" -eq 1 ]; then
       rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/mathlib"
     fi
-    lake build SpecEquiv
+    lake build SpecEquivProof
   )
 fi
 

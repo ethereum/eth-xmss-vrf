@@ -15,18 +15,18 @@ The authoritative leanXMSS specification and SUF-CMA security proof live in
 - Reference EVM verifier & Python signer: [`evm/`](https://github.com/ethereum/lean-xmss-specs/tree/v0.2/evm)
 
 [`Spec/Schemes/LeanXmss.lean`](Spec/Schemes/LeanXmss.lean) states the pure Lean verifier
-specification (`LeanXmss.verify`) that the machine-code proofs target, and
-[`SpecEquiv/SpecEquiv/Statement.lean`](SpecEquiv/SpecEquiv/Statement.lean) /
-[`SpecEquiv/SpecEquiv/Proof.lean`](SpecEquiv/SpecEquiv/Proof.lean) prove it equal to the
-normative specification from `ethereum/lean-xmss-specs` (`v0.2`).
+specification (`LeanXmss.verify`) that the machine-code proofs target.
+[`SpecEquiv/Statement.lean`](SpecEquiv/Statement.lean) states its equivalence to the normative
+specification from `ethereum/lean-xmss-specs` (`v0.2`), proved in
+[`Proofs/spec_equiv/SpecEquivProof.lean`](Proofs/spec_equiv/SpecEquivProof.lean).
 
 ## What Is Proved
 
 Every exported theorem is pinned by `#guard_msgs` to Lean's three standard axioms
 (`[propext, Classical.choice, Quot.sound]`, zero `sorry`):
 
-- [`SpecEquiv/SpecEquiv/Statement.lean`](SpecEquiv/SpecEquiv/Statement.lean) &
-  [`SpecEquiv/SpecEquiv/Proof.lean`](SpecEquiv/SpecEquiv/Proof.lean) (normative spec ↔ local pure spec):
+- [`SpecEquiv/Statement.lean`](SpecEquiv/Statement.lean) &
+  [`Proofs/spec_equiv/SpecEquivProof.lean`](Proofs/spec_equiv/SpecEquivProof.lean) (normative spec ↔ local pure spec):
   - `SpecEquiv.verify_eq_spec_of_impl : VerifyEqSpec` — for **any** oracle implementation whose
     forward permutation is concrete `Keccak-f[1600]` (independent of coins or inverse queries),
     `leanXMSS.Spec.verify` from `ethereum/lean-xmss-specs` (`v0.2`) equals `LeanXmss.verify`.

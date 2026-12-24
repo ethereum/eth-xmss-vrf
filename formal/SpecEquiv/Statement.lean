@@ -7,7 +7,7 @@ public import Scheme.Spec
 # Statement: equivalence between `ethereum/lean-xmss-specs` and `Spec.Schemes.LeanXmss`
 
 Contains **only** the definitions and theorem statements that an auditor needs to read.
-The proofs and `#print axioms` checks live in `SpecEquiv.Proof`.
+The proofs and `#print axioms` checks live in `formal/Proofs/spec_equiv/SpecEquivProof.lean`.
 -/
 
 @[expose] public section
