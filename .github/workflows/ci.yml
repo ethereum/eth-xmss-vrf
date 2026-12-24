@@ -233,10 +233,18 @@ jobs:
           persist-credentials: false
       - name: Ensure clang and bubblewrap are available
         run: |
+          set -euo pipefail
           if ! command -v clang >/dev/null || ! command -v bwrap >/dev/null; then
             sudo -n apt-get update
             sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends clang bubblewrap
           fi
+          if ! bwrap --ro-bind / / --unshare-all --die-with-parent --new-session -- true 2>/dev/null; then
+            bwrap_bin=$(readlink -f "$(command -v bwrap)")
+            printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap %s flags=(unconfined) {\n  userns,\n}\n' "$bwrap_bin" \
+              | sudo -n tee /etc/apparmor.d/bwrap >/dev/null
+            sudo -n apparmor_parser -r /etc/apparmor.d/bwrap
+          fi
+          bwrap --ro-bind / / --unshare-all --die-with-parent --new-session -- true
       - name: Install elan
         run: |
           curl -sSfL --retry 3 --retry-delay 2 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
