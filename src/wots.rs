@@ -182,8 +182,8 @@ pub(crate) use signing::wots_open;
 #[cfg(feature = "std")]
 mod signing {
     use super::*;
-    use crate::hash::{SkPrf, first_randomizer, shake256_many, th_many, wipe};
-    use crate::{MAX_RANDOMIZER_TRIALS, SEED_LEN};
+    use crate::hash::{SkPrf, first_randomizer, wipe};
+    use crate::MAX_RANDOMIZER_TRIALS;
 
     /// Candidate randomizers hashed per SIMD batch while grinding.
     pub(super) const GRIND_BATCH: usize = 64;
@@ -248,53 +248,16 @@ mod signing {
     }
 
     /// Computes `n` consecutive WOTS Merkle leaves starting at `first`, batching secret derivation,
-    /// chain steps, and public key compression across all `n` leaves.
+    /// chain steps, and public key compression in L1 cache.
     pub(crate) fn wots_public_leaves(
         pp: &PublicParam,
         seed: &Seed,
         first: LeafIndex,
         n: usize,
     ) -> Vec<Digest> {
-        let mut values = wots_secrets_many(pp, seed, first, n);
-        for step in 0..CHAIN_LEN - 1 {
-            let inputs = values.iter().enumerate().map(|(idx, &val)| {
-                let leaf = first + (idx / V) as u32;
-                let chain_idx = idx % V;
-                (chain_adrs(leaf, chain_idx, step), [val])
-            });
-            let next = th_many(pp, inputs);
-            wipe(&mut values);
-            values = next;
-        }
-
-        let pk_inputs = values
-            .as_chunks::<V>()
-            .0
-            .iter()
-            .enumerate()
-            .map(|(k, &ends)| (wots_pk_adrs(first + k as u32), ends));
-        let leaves = th_many(pp, pk_inputs);
-        wipe(&mut values);
+        let mut leaves = vec![[0u8; N]; n];
+        crate::hash::wots_leaves_fused(pp, seed, first, &mut leaves);
         leaves
-    }
-
-    fn wots_secrets_many(
-        pp: &PublicParam,
-        seed: &Seed,
-        first: LeafIndex,
-        n: usize,
-    ) -> Vec<Digest> {
-        const INPUT_LEN: usize = PREFIX_LEN + SEED_LEN;
-        let mut inputs = Vec::with_capacity(n * INPUT_LEN);
-        for k in 0..n as u32 {
-            inputs.extend_from_slice(pp);
-            inputs.extend_from_slice(&adrs(ADRS_WOTS_PRF, first + k, 0, 0));
-            inputs.extend_from_slice(seed);
-        }
-        let mut out = vec![[0u8; N]; n * V];
-        shake256_many(&inputs, INPUT_LEN, out.as_flattened_mut(), V * N);
-        wipe(&mut inputs);
-        out
     }
 }
 
