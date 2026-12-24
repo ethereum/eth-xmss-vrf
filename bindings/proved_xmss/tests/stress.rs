@@ -1,14 +1,17 @@
 //! Differential, alignment, concurrency and proptest checks of leanXMSS verification: the proved
-//! assembly on Linux (the Rust verifier elsewhere) against `lean_xmss`'s Rust verifier.
+//! assembly on Linux (the Rust verifier elsewhere) against `lean_xmss`'s pure Rust verifier.
 
 use std::sync::LazyLock;
 
-use lean_xmss::{Error, PublicKey, SecretKey, Signature, MESSAGE_LEN, PUBLIC_KEY_LEN, SIGNATURE_LEN};
+use lean_xmss::{
+    Error, MESSAGE_LEN, PUBLIC_KEY_LEN, PublicKey, SIGNATURE_LEN, SecretKey, Signature,
+};
 use proptest::prelude::*;
 
 const LEAF: u32 = 1;
 
-static KEY: LazyLock<SecretKey> = LazyLock::new(|| SecretKey::from_seed_pruned([0x5a; 32], 2).unwrap());
+static KEY: LazyLock<SecretKey> =
+    LazyLock::new(|| SecretKey::from_seed_pruned([0x5a; 32], 2).unwrap());
 static MESSAGE: [u8; MESSAGE_LEN] = [0x3c; MESSAGE_LEN];
 static VALID_SIG: LazyLock<Signature> = LazyLock::new(|| KEY.sign(&MESSAGE, LEAF).unwrap());
 
@@ -17,9 +20,9 @@ fn reference_verify(
     msg: &[u8; MESSAGE_LEN],
     sig: &[u8; SIGNATURE_LEN],
 ) -> bool {
-    let pk = lean_xmss_core::LeanXmssPublicKey::from_bytes(pk);
-    let sig = lean_xmss_core::LeanXmssSignature::from_bytes(sig);
-    lean_xmss_core::verify(&pk, msg, &sig)
+    let pk = PublicKey::from(*pk);
+    let sig = Signature::from(*sig);
+    pk.verify(msg, &sig).is_ok()
 }
 
 #[test]
@@ -53,7 +56,9 @@ fn unaligned_buffers_match_reference() {
         let pk: &[u8; PUBLIC_KEY_LEN] = (&pk_buf[offset..offset + PUBLIC_KEY_LEN])
             .try_into()
             .unwrap();
-        let msg: &[u8; MESSAGE_LEN] = (&msg_buf[offset..offset + MESSAGE_LEN]).try_into().unwrap();
+        let msg: &[u8; MESSAGE_LEN] = (&msg_buf[offset..offset + MESSAGE_LEN])
+            .try_into()
+            .unwrap();
         let sig: &[u8; SIGNATURE_LEN] = (&sig_buf[offset..offset + SIGNATURE_LEN])
             .try_into()
             .unwrap();
@@ -71,9 +76,7 @@ fn aliased_input_buffers_match_reference() {
     let pk_bytes = KEY.public_key().to_bytes();
     // A valid signature over `msg == pk`, passed with both pointing to the same address.
     let self_sig = KEY.sign(&pk_bytes, LEAF + 1).unwrap().to_bytes();
-    assert!(proved_xmss::verify_bytes(
-        &pk_bytes, &pk_bytes, &self_sig
-    ));
+    assert!(proved_xmss::verify_bytes(&pk_bytes, &pk_bytes, &self_sig));
     assert!(reference_verify(&pk_bytes, &pk_bytes, &self_sig));
 
     let mut bad_self_sig = self_sig;
@@ -109,7 +112,7 @@ fn single_bit_flips_across_all_regions_rejected() {
         let mut msg = MESSAGE;
         msg[bit / 8] ^= 1 << (bit % 8);
         assert_eq!(
-            KEY.public_key().verify(&msg, &VALID_SIG),
+            proved_xmss::verify(&KEY.public_key(), &msg, &VALID_SIG),
             Err(Error::VerificationFailed { leaf_index: LEAF })
         );
         assert!(!reference_verify(&pk_bytes, &msg, &sig_bytes));
@@ -117,10 +120,9 @@ fn single_bit_flips_across_all_regions_rejected() {
     for bit in 0..(PUBLIC_KEY_LEN * 8) {
         let mut pk = pk_bytes;
         pk[bit / 8] ^= 1 << (bit % 8);
-        assert!(PublicKey::from_bytes(&pk)
-            .unwrap()
-            .verify(&MESSAGE, &VALID_SIG)
-            .is_err());
+        assert!(
+            proved_xmss::verify(&PublicKey::from(pk), &MESSAGE, &VALID_SIG).is_err()
+        );
         assert!(!reference_verify(&pk, &MESSAGE, &sig_bytes));
     }
 
@@ -128,9 +130,7 @@ fn single_bit_flips_across_all_regions_rejected() {
     for bit in 0..32 {
         let mut mutated = sig_bytes;
         mutated[bit / 8] ^= 1 << (bit % 8);
-        assert!(!proved_xmss::verify_bytes(
-            &pk_bytes, &MESSAGE, &mutated
-        ));
+        assert!(!proved_xmss::verify_bytes(&pk_bytes, &MESSAGE, &mutated));
         assert!(!reference_verify(&pk_bytes, &MESSAGE, &mutated));
     }
     for byte_idx in (4..SIGNATURE_LEN).step_by(5) {
@@ -182,11 +182,11 @@ fn concurrent_verification_stress_32_threads() {
             scope.spawn(move || {
                 for iter in 0..64usize {
                     let idx = (tid + iter) % pks.len();
-                    assert_eq!(pks[idx].verify(&msgs[idx], &sigs[idx]), Ok(()));
+                    assert_eq!(proved_xmss::verify(&pks[idx], &msgs[idx], &sigs[idx]), Ok(()));
 
                     let mut bad_msg = msgs[idx];
                     bad_msg[(tid + iter) % MESSAGE_LEN] ^= 1 << ((tid + iter) % 8);
-                    assert!(pks[idx].verify(&bad_msg, &sigs[idx]).is_err());
+                    assert!(proved_xmss::verify(&pks[idx], &bad_msg, &sigs[idx]).is_err());
                 }
             });
         }
@@ -234,10 +234,7 @@ proptest! {
         let want = reference_verify(&pk, &msg, &sig);
         prop_assert_eq!(got, want);
 
-        let via_api = PublicKey::from_bytes(&pk)
-            .unwrap()
-            .verify(&msg, &Signature::from_bytes(&sig).unwrap())
-            .is_ok();
+        let via_api = proved_xmss::verify(&PublicKey::from(pk), &msg, &Signature::from(sig)).is_ok();
         prop_assert_eq!(via_api, want);
     }
 

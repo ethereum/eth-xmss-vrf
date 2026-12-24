@@ -14,7 +14,7 @@ use sha3::{Digest as Sha3Digest, Keccak256, Shake256};
 use zeroize::Zeroize;
 
 use crate::wots::FRAME;
-use crate::{LEAF_INDEX_SIZE, LeafIndex, MESSAGE_LEN, Message, Randomizer, SEED_TAG, SecretKey};
+use crate::{LEAF_INDEX_SIZE, LeafIndex, MESSAGE_LEN, Message, Randomizer, SEED_TAG, Seed};
 
 // ---------------------------------------------------------------------------
 // Keccak-256 & SHAKE256 primitives (RustCrypto `sha3` + parallel `keccak`)
@@ -342,7 +342,7 @@ pub type SkPrf = [u8; 32];
 
 /// Derives `(P, SK.prf)` from `seed` and leaf range `leaves`:
 /// `P | SK.prf = SHAKE256("leanXMSS" | 0^4 | BE32(first) | BE32(last) | ADRSc(KEYS) | S)`.
-pub fn key_values(seed: &SecretKey, leaves: &RangeInclusive<LeafIndex>) -> (PublicParam, SkPrf) {
+pub fn key_values(seed: &Seed, leaves: &RangeInclusive<LeafIndex>) -> (PublicParam, SkPrf) {
     let mut prefix = [0u8; PUBLIC_PARAM_LEN];
     prefix[..SEED_TAG.len()].copy_from_slice(SEED_TAG);
     prefix[12..16].copy_from_slice(&leaves.start().to_be_bytes());
@@ -358,7 +358,7 @@ pub fn key_values(seed: &SecretKey, leaves: &RangeInclusive<LeafIndex>) -> (Publ
 const _: () = assert!(SEED_TAG.len() + 4 == 12 && PUBLIC_PARAM_LEN == 20);
 
 /// Derives secret digests via one SHAKE256 call on `P | A | S`.
-pub(crate) fn secrets(pp: &PublicParam, seed: &SecretKey, a: &Adrs, out: &mut [Digest]) {
+pub(crate) fn secrets(pp: &PublicParam, seed: &Seed, a: &Adrs, out: &mut [Digest]) {
     shake256(&[pp, a, seed], out.as_flattened_mut());
 }
 

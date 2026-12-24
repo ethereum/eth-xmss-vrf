@@ -1,7 +1,7 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use lean_xmss::{GpuKeygen, LeanXmssExpandedSecretKey, SECRET_KEY_LEN};
+use lean_xmss::{GpuKeygen, SEED_LEN, SecretKey};
 
 fn main() {
     let gpu = GpuKeygen::new().expect("GPU adapter");
@@ -10,10 +10,10 @@ fn main() {
         gpu.adapter_name(),
         gpu.backend_name()
     );
-    let seed = [0x11u8; SECRET_KEY_LEN];
+    let seed = [0x11u8; SEED_LEN];
 
     // Warmup
-    black_box(LeanXmssExpandedSecretKey::pruned_gpu(&gpu, &seed, 12).unwrap().unwrap());
+    black_box(SecretKey::from_seed_pruned_gpu(&gpu, seed, 12).unwrap());
 
     for b in [12u32, 14, 16, 18, 20, 22, 24] {
         let iters = match b {
@@ -25,9 +25,7 @@ fn main() {
         let mut total = 0.0;
         for _ in 0..iters {
             let start = Instant::now();
-            let sk = LeanXmssExpandedSecretKey::pruned_gpu(&gpu, black_box(&seed), b)
-                .unwrap()
-                .unwrap();
+            let sk = SecretKey::from_seed_pruned_gpu(&gpu, black_box(seed), b).unwrap();
             total += start.elapsed().as_secs_f64();
             black_box(sk);
         }

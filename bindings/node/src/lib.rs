@@ -14,7 +14,7 @@ struct ZeroizingSeed(Seed);
 
 impl Drop for ZeroizingSeed {
     fn drop(&mut self) {
-        lean_xmss_core::internals::wipe(&mut self.0);
+        lean_xmss::internals::wipe(&mut self.0);
     }
 }
 
@@ -272,7 +272,7 @@ pub fn verify(public_key: Uint8Array, message: Uint8Array, signature: Uint8Array
         let public_key = PublicKey::from_bytes(&public_key).map_err(api_error)?;
         let message: Message = array(&message, "message")?;
         let signature = Signature::from_bytes(&signature).map_err(api_error)?;
-        match public_key.verify(&message, &signature) {
+        match proved_xmss::verify(&public_key, &message, &signature) {
             Ok(()) => Ok(true),
             Err(XmssError::VerificationFailed { .. }) => Ok(false),
             Err(error) => Err(api_error(error)),

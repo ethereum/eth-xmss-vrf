@@ -1,7 +1,7 @@
 # Bindings
 
-Safe Rust API, internal C ABI, and language bindings for leanXMSS signatures (Python, Node.js, Go,
-Java, .NET, Nim, and Zig).
+Internal C ABI, verified Linux assembly bridge, and language bindings for leanXMSS signatures (Python,
+Node.js, Go, Java, .NET, Nim, and Zig).
 
 ## Verified Linux assembly
 
@@ -17,7 +17,7 @@ Building from source on Linux requires `clang` and Rust's `llvm-tools` component
 
 | Binding | Command (from repository root) |
 | --- | --- |
-| [Rust (`lean-xmss`)](rust/README.md) & [C native (`lean-xmss-native`)](native/README.md) | `(cd bindings && cargo test --release --workspace)` |
+| Proved asm (`proved-xmss`) & [C native (`lean-xmss-native`)](native/README.md) | `(cd bindings && cargo test --release --workspace)` |
 | [Python (`py-lean-xmss`)](python/README.md) | `(cd bindings/python && uv run --extra dev pytest tests/)` |
 | [Node.js (`@ethereum/lean-xmss`)](node/README.md) | `(cd bindings/node && npm install && npm run build && npm test)` |
 | [Go (`leanxmss`)](go/README.md) | stage static lib, then `(cd bindings/go && CGO_LDFLAGS=-Wl,--no-relax go test -v ./...)` |

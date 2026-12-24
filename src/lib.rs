@@ -1,19 +1,19 @@
 //! leanXMSS over Keccak-256: one height-32 Merkle tree over WOTS+C keys, conforming to the
 //! [leanXMSS specification](https://github.com/ethereum/lean-xmss).
 //!
-//! - Public key: 40 bytes (`P | root`)
-//! - Secret seed: 32 bytes
-//! - Message: 40 bytes
-//! - Signature: 2,264 bytes (`BE32(leaf_index) | randomizer | chain_values | path`)
-//! - Verification: 114 Keccak-256 calls (126 permutations); works without `std`
+//! leanXMSS is stateful: a key signs at `2^32` leaf indices, and must never sign two different
+//! messages at the same leaf index.
 //!
-//! [`LeanXmssExpandedSecretKey::pruned`] derives a key over leaf indices `0..2^b` (`b <= 32`);
-//! [`key_gen`] derives the full key (`b = 32`). Never reuse a seed across two values of `b`.
+//! - Public keys and messages are 40 bytes ([`PUBLIC_KEY_LEN`], [`MESSAGE_LEN`]).
+//! - Secret keys are 32-byte seeds ([`SEED_LEN`]).
+//! - Signatures are 2,264 bytes ([`SIGNATURE_LEN`]), starting with a 4-byte big-endian leaf index.
+//! - Verification runs 114 Keccak-256 calls (126 permutations) and works in `no_std`.
 
 #![cfg_attr(not(any(feature = "std", test)), no_std)]
 #![cfg_attr(not(feature = "std"), allow(dead_code))]
 #![cfg_attr(not(test), warn(unused_crate_dependencies))]
 
+mod error;
 #[cfg(feature = "gpu")]
 mod gpu;
 mod hash;
@@ -26,20 +26,22 @@ mod wots;
 use hash::{N, PREFIX_LEN, PUBLIC_PARAM_LEN, RATE};
 use wots::DIGEST_INPUT_LEN;
 
+pub use error::{Encoding, Error};
 #[cfg(feature = "gpu")]
 pub use gpu::GpuKeygen;
-#[cfg(feature = "gpu")]
-pub use sign::key_gen_gpu;
 #[cfg(feature = "std")]
-pub use sign::{LeanXmssExpandedSecretKey, key_gen, sign};
-pub use verify::{LeanXmssPublicKey, LeanXmssSignature, verify};
+pub use sign::SecretKey;
+pub use verify::{PublicKey, Signature};
 
 pub(crate) use internals::{CHAIN_LEN, RANDOMIZER_LEN, TARGET_SUM, V, W};
 
-/// Byte length of a [`SecretKey`].
-pub const SECRET_KEY_LEN: usize = 32;
+/// Wire-format protocol version. Signatures interoperate only between builds with the same version.
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// Byte length of a [`Seed`], the whole secret material of a key.
+pub const SEED_LEN: usize = 32;
 /// 32-byte root secret seed `S`.
-pub type SecretKey = [u8; SECRET_KEY_LEN];
+pub type Seed = [u8; SEED_LEN];
 
 /// Domain prefix for root key derivation (`key_values`).
 pub(crate) const SEED_TAG: &[u8] = b"leanXMSS";
@@ -47,16 +49,16 @@ pub(crate) const SEED_TAG: &[u8] = b"leanXMSS";
 /// 20-byte randomizer of a signature's message digest.
 pub type Randomizer = [u8; RANDOMIZER_LEN];
 
-/// Byte length of a [`Message`].
+/// Byte length of a [`Message`] signed by leanXMSS.
 pub const MESSAGE_LEN: usize = 40;
 /// 40-byte message signed by leanXMSS.
 pub type Message = [u8; MESSAGE_LEN];
 
-/// Index of a leaf in the Merkle tree (and of its one-time key).
+/// Position of the one-time key a signature uses: a leaf of the tree.
 pub type LeafIndex = u32;
 pub(crate) const LEAF_INDEX_SIZE: usize = size_of::<LeafIndex>();
 
-/// Height of the Merkle tree (`2^32` leaves).
+/// Height of the Merkle tree (`2^LOG_LIFETIME` leaves).
 pub const LOG_LIFETIME: usize = 32;
 
 /// Chain steps walked during verification.
@@ -64,10 +66,10 @@ pub(crate) const CHAIN_HASHES: usize = V * (CHAIN_LEN - 1) - TARGET_SUM;
 /// Maximum randomizer trials per signature.
 pub(crate) const MAX_RANDOMIZER_TRIALS: u64 = 1 << 32;
 
-/// Byte length of a [`LeanXmssPublicKey`]: `P | root` (40 bytes).
-pub const PUB_KEY_SIZE: usize = PUBLIC_PARAM_LEN + N;
-/// Byte length of a [`LeanXmssSignature`]: `BE32(leaf_index) | R | chain_values | path` (2,264 B).
-pub const SIG_SIZE: usize = LEAF_INDEX_SIZE + RANDOMIZER_LEN + V * N + LOG_LIFETIME * N;
+/// Byte length of an encoded [`PublicKey`]: `P | root` (40 bytes).
+pub const PUBLIC_KEY_LEN: usize = PUBLIC_PARAM_LEN + N;
+/// Byte length of an encoded [`Signature`]: `BE32(leaf_index) | R | chain_values | path` (2,264 B).
+pub const SIGNATURE_LEN: usize = LEAF_INDEX_SIZE + RANDOMIZER_LEN + V * N + LOG_LIFETIME * N;
 
 /// Internal parameters and building blocks exposed for tests and bindings.
 #[doc(hidden)]
@@ -102,6 +104,6 @@ pub(crate) const VERIFY_PERMUTATIONS: usize = permutations(DIGEST_INPUT_LEN)
     + LOG_LIFETIME * permutations(PREFIX_LEN + 2 * N);
 
 const _: () = assert!(V == 80 && TARGET_SUM < V * (CHAIN_LEN - 1));
-const _: () = assert!(PUB_KEY_SIZE == 40 && SIG_SIZE == 2264);
+const _: () = assert!(PUBLIC_KEY_LEN == 40 && SIGNATURE_LEN == 2264);
 const _: () = assert!(VERIFY_CALLS == 114 && VERIFY_PERMUTATIONS == 126);
-const _: () = assert!(LOG_LIFETIME == 8 * LEAF_INDEX_SIZE);
+const _: () = assert!(LOG_LIFETIME == LeafIndex::BITS as usize);

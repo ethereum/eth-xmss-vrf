@@ -1,7 +1,7 @@
 //! leanXMSS keys, signatures and their byte encodings.
 
 use lean_xmss::{
-    Encoding, Error, LeafIndex, PublicKey, SecretKey, Signature, PUBLIC_KEY_LEN, SIGNATURE_LEN,
+    Encoding, Error, LeafIndex, PUBLIC_KEY_LEN, PublicKey, SIGNATURE_LEN, SecretKey, Signature,
 };
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -50,12 +50,6 @@ fn verify_rejects_another_message_and_another_key() {
     let message = [0x42; 40];
     let signature = key.sign(&message, 7).unwrap();
 
-    // Mutation: change the message, then the key.
-    //
-    //     (key,       other message)  -> reject
-    //     (other key, same message)   -> reject
-    //
-    // Both name the leaf index the signature claims.
     for (public_key, message) in [
         (key.public_key(), [0x43; 40]),
         (other_key.public_key(), message),
@@ -70,10 +64,8 @@ fn secret_key_encodes_as_its_seed() {
     let seed = [4; 32];
     let key = SecretKey::from_seed_pruned(seed, 4).unwrap();
 
-    // The encoding is the seed itself: 32 bytes, no expanded state.
     assert_eq!(key.to_bytes(), seed);
 
-    // The seed and b rebuild the same key.
     let restored = SecretKey::from_seed_pruned(key.to_bytes(), 4).unwrap();
     assert_eq!(restored.public_key(), key.public_key());
     let signature = restored.sign(&[7; 40], 9).unwrap();
@@ -87,11 +79,9 @@ fn key_loads_from_its_tree_cache() {
     let message = [0x42; 40];
     let leaf_index = 9;
 
-    // The cache holds the range and one level of the tree.
     let cache = key.cache_to_bytes();
     let loaded = SecretKey::from_cache_bytes(seed, &key.public_key(), &cache).unwrap();
 
-    // The loaded key is the same key: same public key, same range, same cache, same signature.
     assert_eq!(loaded.public_key(), key.public_key());
     assert_eq!(loaded.leaf_indices(), key.leaf_indices());
     assert_eq!(loaded.cache_to_bytes(), cache);
@@ -99,10 +89,11 @@ fn key_loads_from_its_tree_cache() {
     assert_eq!(signature, key.sign(&message, leaf_index).unwrap());
     key.public_key().verify(&message, &signature).unwrap();
 
-    // A truncated cache, a tampered one, or another key's is refused.
     let mut tampered = cache.clone();
     *tampered.last_mut().unwrap() ^= 1;
-    let other = SecretKey::from_seed_pruned([6; 32], 4).unwrap().public_key();
+    let other = SecretKey::from_seed_pruned([6; 32], 4)
+        .unwrap()
+        .public_key();
     for (public_key, bytes) in [
         (key.public_key(), &cache[1..]),
         (key.public_key(), &tampered[..]),
@@ -119,9 +110,6 @@ fn key_loads_from_its_tree_cache() {
 fn debug_output_never_contains_the_seed() {
     let key = SecretKey::from_seed_pruned([0xab; 32], 0).unwrap();
 
-    // The rendering is exactly the public key and an elision marker: nothing else.
-    //
-    //     SecretKey { public_key: PublicKey(..), .. }
     let public_key = key.public_key();
     assert_eq!(
         format!("{key:?}"),
@@ -132,15 +120,12 @@ fn debug_output_never_contains_the_seed() {
 proptest! {
     #[test]
     fn public_key_bytes_round_trip(bytes in any::<[u8; PUBLIC_KEY_LEN]>()) {
-        // Decoding is a plain split, so every 40-byte string round-trips exactly.
         let key = PublicKey::from_bytes(&bytes).unwrap();
         prop_assert_eq!(key.to_bytes(), bytes);
     }
 
     #[test]
     fn signature_bytes_round_trip(bytes in vec(any::<u8>(), SIGNATURE_LEN)) {
-        // Every 2264-byte string decodes and re-encodes to itself, and its first four bytes are
-        // the leaf index, big-endian.
         let signature = Signature::from_bytes(&bytes).unwrap();
         prop_assert_eq!(&signature.to_bytes()[..], &bytes[..]);
         prop_assert_eq!(signature.leaf_index(), LeafIndex::from_be_bytes(bytes[..4].try_into().unwrap()));
@@ -150,11 +135,6 @@ proptest! {
     fn decoders_reject_every_other_length(len in 0..2 * SIGNATURE_LEN) {
         let bytes = vec![0; len];
 
-        // Fixture state: each decoder accepts exactly one length.
-        //
-        //     public key   40
-        //     secret key   32
-        //     signature    2264
         // A 32-byte secret key is left undecoded: decoding it builds the whole tree.
         let secret_key = (len != 32).then(|| SecretKey::from_bytes(&bytes).err()).flatten();
         let cases = [
@@ -163,7 +143,6 @@ proptest! {
             (Encoding::Signature, SIGNATURE_LEN, Signature::from_bytes(&bytes).err()),
         ];
         for (encoding, expected, error) in cases {
-            // Any other length fails, and the error names all three facts.
             if len != expected {
                 let error = error.unwrap();
                 prop_assert_eq!(

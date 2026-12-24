@@ -1,11 +1,13 @@
 //! Internal bridge to the formally verified `lean_xmss::verify` assembly on Linux (`x86_64` and
 //! `aarch64`), falling back to safe Rust on other targets.
 
-use lean_xmss_core::{MESSAGE_LEN, PUB_KEY_SIZE, SIG_SIZE};
+use lean_xmss::{
+    Error, MESSAGE_LEN, Message, PUBLIC_KEY_LEN, PublicKey, SIGNATURE_LEN, Signature,
+};
 
-const _: () = assert!(PUB_KEY_SIZE == 40);
+const _: () = assert!(PUBLIC_KEY_LEN == 40);
 const _: () = assert!(MESSAGE_LEN == 40);
-const _: () = assert!(SIG_SIZE == 2264);
+const _: () = assert!(SIGNATURE_LEN == 2264);
 
 /// Whether this target links and runs the formally verified `xmss_verify` assembly.
 pub const USING_PROVED_ASM: bool = cfg!(proved_xmss_asm);
@@ -21,7 +23,7 @@ pub enum RawVerifyResult {
     InvalidSignature,
     /// The public key pointer was null with a non-zero length.
     PkNull,
-    /// The public key length was not `PUB_KEY_SIZE` (40 bytes).
+    /// The public key length was not `PUBLIC_KEY_LEN` (40 bytes).
     PkLen,
     /// The message pointer was null with a non-zero length.
     MsgNull,
@@ -29,7 +31,7 @@ pub enum RawVerifyResult {
     MsgLen,
     /// The signature pointer was null with a non-zero length.
     SigNull,
-    /// The signature length was not `SIG_SIZE` (2264 bytes).
+    /// The signature length was not `SIGNATURE_LEN` (2264 bytes).
     SigLen,
 }
 
@@ -37,9 +39,9 @@ pub enum RawVerifyResult {
 unsafe extern "C" {
     #[link_name = "__leanvm_proved_xmss_verify_bool"]
     fn xmss_verify_bool(
-        pk: *const [u8; PUB_KEY_SIZE],
+        pk: *const [u8; PUBLIC_KEY_LEN],
         msg: *const [u8; MESSAGE_LEN],
-        sig: *const [u8; SIG_SIZE],
+        sig: *const [u8; SIGNATURE_LEN],
     ) -> bool;
 
     #[link_name = "__leanvm_proved_xmss_verify_checked"]
@@ -60,9 +62,9 @@ unsafe extern "C" {
 /// x86-64 (`7216` bytes on `AArch64`; `16 + xmssStackSize`).
 #[must_use]
 pub fn verify_bytes(
-    pk: &[u8; PUB_KEY_SIZE],
+    pk: &[u8; PUBLIC_KEY_LEN],
     msg: &[u8; MESSAGE_LEN],
-    sig: &[u8; SIG_SIZE],
+    sig: &[u8; SIGNATURE_LEN],
 ) -> bool {
     #[cfg(proved_xmss_asm)]
     {
@@ -75,9 +77,25 @@ pub fn verify_bytes(
     }
     #[cfg(not(proved_xmss_asm))]
     {
-        let pk = lean_xmss_core::LeanXmssPublicKey::from_bytes(pk);
-        let sig = lean_xmss_core::LeanXmssSignature::from_bytes(sig);
-        lean_xmss_core::verify(&pk, msg, &sig)
+        let pk = PublicKey::from(*pk);
+        let sig = Signature::from(*sig);
+        pk.verify(msg, &sig).is_ok()
+    }
+}
+
+/// Verifies a leanXMSS signature, using the formally verified assembly on Linux (`x86_64` and
+/// `aarch64`) and falling back to pure Rust on other targets.
+///
+/// # Errors
+///
+/// Fails with [`Error::VerificationFailed`] naming the signature's leaf index when invalid.
+pub fn verify(public_key: &PublicKey, message: &Message, signature: &Signature) -> Result<(), Error> {
+    if verify_bytes(&public_key.to_bytes(), message, &signature.to_bytes()) {
+        Ok(())
+    } else {
+        Err(Error::VerificationFailed {
+            leaf_index: signature.leaf_index(),
+        })
     }
 }
 
@@ -151,7 +169,7 @@ unsafe fn verify_raw_rust(
         (
             pk.is_null(),
             pk_len,
-            PUB_KEY_SIZE,
+            PUBLIC_KEY_LEN,
             RawVerifyResult::PkNull,
             RawVerifyResult::PkLen,
         ),
@@ -165,7 +183,7 @@ unsafe fn verify_raw_rust(
         (
             sig.is_null(),
             sig_len,
-            SIG_SIZE,
+            SIGNATURE_LEN,
             RawVerifyResult::SigNull,
             RawVerifyResult::SigLen,
         ),
@@ -182,9 +200,9 @@ unsafe fn verify_raw_rust(
     // `# Safety` contract makes those bytes readable and unchanged for the call.
     let (pk, msg, sig) = unsafe {
         (
-            &*pk.cast::<[u8; PUB_KEY_SIZE]>(),
+            &*pk.cast::<[u8; PUBLIC_KEY_LEN]>(),
             &*msg.cast::<[u8; MESSAGE_LEN]>(),
-            &*sig.cast::<[u8; SIG_SIZE]>(),
+            &*sig.cast::<[u8; SIGNATURE_LEN]>(),
         )
     };
     if verify_bytes(pk, msg, sig) {

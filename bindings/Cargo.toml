@@ -2,7 +2,6 @@
 # Its own workspace, separate from the root `lean_xmss` crate.
 members = [
     "proved_xmss",
-    "rust",
     "native",
     "python",
     "node",
@@ -16,8 +15,7 @@ rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
-lean_xmss_core = { package = "lean_xmss", path = ".." }
-lean-xmss = { path = "rust" }
+lean_xmss = { path = ".." }
 proved-xmss = { path = "proved_xmss" }
 
 [workspace.lints.rust]

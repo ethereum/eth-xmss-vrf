@@ -6,7 +6,7 @@
 
 use std::sync::mpsc;
 
-use crate::SecretKey;
+use crate::Seed;
 use crate::hash::{Digest, N, PublicParam, wipe};
 
 /// Maximum level-10 subtrees dispatched in one GPU submission (`16,384 * 1,024 = 2^24` leaves).
@@ -123,7 +123,7 @@ impl GpuKeygen {
     pub(crate) fn compute_cached_level(
         &self,
         pp: &PublicParam,
-        seed: &SecretKey,
+        seed: &Seed,
         count: usize,
     ) -> Result<Vec<Digest>, String> {
         let batch_cap = count.min(MAX_BATCH_NODES as usize);
@@ -232,28 +232,26 @@ impl GpuKeygen {
 
 #[cfg(test)]
 mod tests {
-    use crate::{LeanXmssExpandedSecretKey, SECRET_KEY_LEN, verify, sign};
     use super::GpuKeygen;
+    use crate::{SEED_LEN, SecretKey};
 
     #[test]
     fn gpu_keygen_matches_cpu_bit_for_bit() {
         let gpu = GpuKeygen::new().expect("GPU adapter");
-        let seed = [0x3au8; SECRET_KEY_LEN];
+        let seed = [0x3au8; SEED_LEN];
         let message = [0x42u8; 40];
 
         for b in [10u32, 11, 12, 14] {
-            let cpu_sk = LeanXmssExpandedSecretKey::pruned(&seed, b).unwrap();
-            let gpu_sk = LeanXmssExpandedSecretKey::pruned_gpu(&gpu, &seed, b)
-                .unwrap()
-                .expect("b <= 32");
+            let cpu_sk = SecretKey::from_seed_pruned(seed, b).unwrap();
+            let gpu_sk = SecretKey::from_seed_pruned_gpu(&gpu, seed, b).unwrap();
             assert_eq!(gpu_sk.public_key(), cpu_sk.public_key(), "pk mismatch at b={b}");
             assert_eq!(
                 gpu_sk.cache_to_bytes(),
                 cpu_sk.cache_to_bytes(),
                 "cache mismatch at b={b}"
             );
-            let sig = sign(&gpu_sk, &message, (1u32 << b) - 1);
-            assert!(verify(&gpu_sk.public_key(), &message, &sig));
+            let sig = gpu_sk.sign(&message, (1u32 << b) - 1).unwrap();
+            gpu_sk.public_key().verify(&message, &sig).unwrap();
         }
     }
 }

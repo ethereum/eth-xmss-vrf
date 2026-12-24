@@ -9,8 +9,8 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-lean-xmss = { workspace = true }
-lean_xmss_core = { workspace = true }
+lean_xmss = { workspace = true }
+proved-xmss = { workspace = true }
 napi = { version = "3.12.1", features = ["napi9"] }
 napi-derive = "3.6.3"
 

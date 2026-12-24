@@ -12,16 +12,8 @@ The core crate is `#![forbid(unsafe_code)]` with `no_std` verification, parallel
 
 ### Rust
 
-Core crate:
-
 ```toml
 lean_xmss = { git = "https://github.com/ethereum/lean-xmss-signatures.git", tag = "v0.1.0" }
-```
-
-Safe wrapper crate (`bindings/rust`, links proved Linux assembly):
-
-```toml
-lean-xmss = { git = "https://github.com/ethereum/lean-xmss-signatures.git", tag = "v0.1.0" }
 ```
 
 ### Python
@@ -93,7 +85,7 @@ cargo check --no-default-features
 ```sh
 cargo bench --bench lean_xmss                     # CPU core crate
 cargo bench --features gpu --bench gpu_keygen     # GPU keygen (Vulkan / Metal / DX12)
-(cd bindings && cargo bench -p lean-xmss)         # Pure Rust vs. proved Linux asm verify
+(cd bindings && cargo bench -p proved-xmss)       # Pure Rust vs. proved Linux asm verify
 ```
 
 Measured on an AMD Ryzen 9 7950X3D (16c/32t) and NVIDIA GeForce RTX 5090 (Linux `x86_64`):

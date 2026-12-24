@@ -31,11 +31,6 @@
         {
           "type": "toml",
           "path": "bindings/Cargo.lock",
-          "jsonpath": "$.package[?(@.name==='lean-xmss' || @.name.value==='lean-xmss')].version"
-        },
-        {
-          "type": "toml",
-          "path": "bindings/Cargo.lock",
           "jsonpath": "$.package[?(@.name==='lean-xmss-native' || @.name.value==='lean-xmss-native')].version"
         },
         {

@@ -1,15 +1,7 @@
-//! leanXMSS known answers, pinning the byte encodings and the leaf index inside the signature
-//! against regressions.
-//!
-//! The known answers are the root `lean_xmss` crate's, which its tests generate and check: in
-//! `tests/lean_xmss/known_answer.hex` a public key, then a signature of the message `7i + 3`
-//! (reduced mod 256) at leaf index `0xA5C37E19`; in `known_answer_rejects.hex` one case per line, a
-//! name, then a public key, a message and a signature in hex, each of which the scheme rejects.
+//! Known-answer tests pinning the byte encodings and the leaf index inside the signature.
 
-use lean_xmss::{Error, LeafIndex, Message, PublicKey, Signature};
-
-const KNOWN_ANSWER: &str = "tests/lean_xmss/known_answer.hex";
-const REJECTS: &str = "tests/lean_xmss/known_answer_rejects.hex";
+use crate::unhex;
+use lean_xmss::{Error, LeafIndex, MESSAGE_LEN, Message, PUBLIC_KEY_LEN, PublicKey, Signature};
 
 /// The known answer's leaf index, the first four bytes of its signature.
 const KNOWN_LEAF_INDEX: LeafIndex = 0xA5C3_7E19;
@@ -19,22 +11,11 @@ fn message() -> Message {
     std::array::from_fn(|i| u8::try_from((7 * i + 3) % 256).unwrap())
 }
 
-/// Reads a fixture, by its path from the repository root.
-fn read(path: &str) -> String {
-    std::fs::read_to_string(format!("{}/../../{path}", env!("CARGO_MANIFEST_DIR"))).unwrap()
-}
-
-fn unhex(hex: &str) -> Vec<u8> {
-    (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-        .collect()
-}
-
 #[test]
 fn the_known_answer_verifies_and_a_changed_leaf_index_does_not() {
-    let text = read(KNOWN_ANSWER);
-    let mut lines = text.split_whitespace().map(unhex);
+    let mut lines = include_str!("known_answer.hex")
+        .split_whitespace()
+        .map(unhex);
     let public_key = PublicKey::from_bytes(&lines.next().unwrap()).unwrap();
     let bytes = lines.next().unwrap();
 
@@ -57,17 +38,20 @@ fn the_known_answer_verifies_and_a_changed_leaf_index_does_not() {
 
 #[test]
 fn every_rejected_case_is_rejected() {
-    let text = read(REJECTS);
-    for line in text.lines() {
+    for line in include_str!("known_answer_rejects.hex").lines() {
         let (name, rest) = line.split_once(' ').unwrap();
         let case = unhex(&rest.replace(' ', ""));
-        let (public_key, rest) = case.split_at(lean_xmss::PUBLIC_KEY_LEN);
-        let (message, signature) = rest.split_at(lean_xmss::MESSAGE_LEN);
+        let (public_key, rest) = case.split_at(PUBLIC_KEY_LEN);
+        let (message, signature) = rest.split_at(MESSAGE_LEN);
 
         let public_key = PublicKey::from_bytes(public_key).unwrap();
         let signature = Signature::from_bytes(signature).unwrap();
         let verdict = public_key.verify(message.try_into().unwrap(), &signature);
         let leaf_index = signature.leaf_index();
-        assert_eq!(verdict, Err(Error::VerificationFailed { leaf_index }), "{name}");
+        assert_eq!(
+            verdict,
+            Err(Error::VerificationFailed { leaf_index }),
+            "{name}"
+        );
     }
 }

@@ -1,4 +1,4 @@
-//! Benchmark comparing `proved_xmss` (verified Linux assembly) vs pure Rust `lean_xmss_core::verify`.
+//! Benchmark comparing `proved_xmss` (verified Linux assembly) vs pure Rust `lean_xmss::PublicKey::verify`.
 
 use std::hint::black_box;
 use std::time::{Duration, Instant};
@@ -42,15 +42,11 @@ fn main() {
 
     let pk_bytes = pk.to_bytes();
     let sig_bytes = sig.to_bytes();
-    let core_pk = lean_xmss_core::LeanXmssPublicKey::from_bytes(&pk_bytes);
-    let core_sig = lean_xmss_core::LeanXmssSignature::from_bytes(&sig_bytes);
 
-    bench("core lean_xmss::verify (pure Rust)", 200, 10_000, || {
-        assert!(lean_xmss_core::verify(
-            black_box(&core_pk),
-            black_box(&msg),
-            black_box(&core_sig)
-        ));
+    bench("lean_xmss::PublicKey::verify (Rust)", 200, 10_000, || {
+        black_box(&pk)
+            .verify(black_box(&msg), black_box(&sig))
+            .unwrap();
     });
 
     bench("proved_xmss::verify_bytes (asm)", 200, 10_000, || {
@@ -61,13 +57,13 @@ fn main() {
         ));
     });
 
-    bench("lean_xmss::PublicKey::verify (API)", 200, 10_000, || {
-        pk.verify(black_box(&msg), black_box(&sig)).unwrap();
+    bench("proved_xmss::verify (typed API)", 200, 10_000, || {
+        proved_xmss::verify(black_box(&pk), black_box(&msg), black_box(&sig)).unwrap();
     });
 
-    bench("PublicKey/Sig decode + verify (API)", 200, 10_000, || {
+    bench("PublicKey/Sig decode + proved verify", 200, 10_000, || {
         let pk = PublicKey::from_bytes(black_box(&pk_bytes)).unwrap();
         let sig = Signature::from_bytes(black_box(&sig_bytes)).unwrap();
-        pk.verify(black_box(&msg), &sig).unwrap();
+        proved_xmss::verify(&pk, black_box(&msg), &sig).unwrap();
     });
 }

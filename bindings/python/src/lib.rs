@@ -133,7 +133,7 @@ impl PySecretKey {
     fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
         let mut seed = self.inner.to_bytes();
         let bytes = PyBytes::new(py, &seed);
-        lean_xmss_core::internals::wipe(&mut seed);
+        lean_xmss::internals::wipe(&mut seed);
         bytes
     }
 
@@ -189,7 +189,7 @@ fn verify(
     let public_key = parse_public_key(public_key)?;
     let message = parse_message(message)?;
     let signature = parse_signature(signature)?;
-    match native(py, move || public_key.verify(&message, &signature))? {
+    match native(py, move || proved_xmss::verify(&public_key, &message, &signature))? {
         Ok(()) => Ok(true),
         Err(Error::VerificationFailed { .. }) => Ok(false),
         Err(error) => Err(api_error(error)),

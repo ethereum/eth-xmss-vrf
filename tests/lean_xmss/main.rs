@@ -1,3 +1,5 @@
+mod api;
+mod known_answer;
 mod reference;
 mod scheme;
 

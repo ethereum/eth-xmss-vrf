@@ -3,10 +3,7 @@
 
 use crate::unhex;
 use lean_xmss::internals::{N, RANDOMIZER_LEN, V, key_values, wots_sign};
-use lean_xmss::{
-    LeafIndex, LeanXmssExpandedSecretKey, LeanXmssPublicKey, LeanXmssSignature, Message,
-    SECRET_KEY_LEN, sign, verify,
-};
+use lean_xmss::{LeafIndex, Message, PublicKey, SEED_LEN, SecretKey, Signature};
 
 struct Case {
     name: String,
@@ -24,7 +21,12 @@ fn cases() -> Vec<Case> {
         let fields = match tokens[2].strip_prefix('@') {
             None => [unhex(tokens[2]), unhex(tokens[3]), unhex(tokens[4])],
             Some(base) => {
-                let mut fields = cases.iter().find(|c| c.name == base).unwrap().fields.clone();
+                let mut fields = cases
+                    .iter()
+                    .find(|c| c.name == base)
+                    .unwrap()
+                    .fields
+                    .clone();
                 for (field, patch) in fields.iter_mut().zip(&tokens[3..]) {
                     if *patch == "-" {
                         continue;
@@ -47,12 +49,12 @@ fn cases() -> Vec<Case> {
     cases
 }
 
-fn parts(c: &Case) -> (LeanXmssPublicKey, Message, LeanXmssSignature) {
+fn parts(c: &Case) -> (PublicKey, Message, Signature) {
     let [pk, m, sig] = &c.fields;
     (
-        LeanXmssPublicKey::from_bytes(&pk[..].try_into().unwrap()),
+        PublicKey::from_bytes(pk).unwrap(),
         m[..].try_into().unwrap(),
-        LeanXmssSignature::from_bytes(&sig[..].try_into().unwrap()),
+        Signature::from_bytes(sig).unwrap(),
     )
 }
 
@@ -65,7 +67,7 @@ fn reference_verdicts() {
     );
     for c in &cases {
         let (pk, message, signature) = parts(c);
-        assert_eq!(verify(&pk, &message, &signature), c.accept, "{}", c.name);
+        assert_eq!(pk.verify(&message, &signature).is_ok(), c.accept, "{}", c.name);
         assert_eq!(pk.to_bytes()[..], c.fields[0][..], "{}", c.name);
         assert_eq!(signature.to_bytes()[..], c.fields[2][..], "{}", c.name);
     }
@@ -74,12 +76,14 @@ fn reference_verdicts() {
 #[test]
 fn reference_keys_and_signatures() {
     let cases = cases();
-    let sk = LeanXmssExpandedSecretKey::pruned(&[9; SECRET_KEY_LEN], 10).unwrap();
+    let sk = SecretKey::from_seed_pruned([9; SEED_LEN], 10).unwrap();
     for name in ["python_key0_0", "python_key0_1"] {
         let (pk, message, reference) = parts(cases.iter().find(|c| c.name == name).unwrap());
         assert_eq!(sk.public_key(), pk, "{name}");
         assert_eq!(
-            sign(&sk, &message, reference.leaf_index()).to_bytes()[..],
+            sk.sign(&message, reference.leaf_index())
+                .unwrap()
+                .to_bytes()[..],
             reference.to_bytes()[..],
             "{name}"
         );
@@ -92,7 +96,7 @@ fn reference_keys_and_signatures() {
         ),
         (5, 0x0403_0000..=0x0403_03ff, &["python_key2_4"][..]),
     ] {
-        let seed = [seed; SECRET_KEY_LEN];
+        let seed = [seed; SEED_LEN];
         let (pp, sk_prf) = key_values(&seed, &leaves);
         for &name in names {
             let (pk, message, reference) = parts(cases.iter().find(|c| c.name == name).unwrap());

@@ -1,62 +1,41 @@
 //! Key generation, tree-cache serialization, and signing (requires `std`).
 //!
-//! [`LeanXmssExpandedSecretKey`] caches its Merkle tree from level 10 up and recomputes the
-//! bottom `2^10` subtree on each signature.
+//! [`SecretKey`] caches its Merkle tree from level 10 up and recomputes the bottom `2^10` subtree
+//! on each signature.
 
 use core::ops::RangeInclusive;
 
 use crate::hash::{SkPrf, key_values, wipe};
 use crate::tree::Tree;
-use crate::verify::{LeanXmssPublicKey, LeanXmssSignature};
+use crate::verify::{PublicKey, Signature};
 use crate::wots::wots_sign;
-use crate::{LOG_LIFETIME, LeafIndex, Message, SecretKey};
+use crate::{Encoding, Error, LOG_LIFETIME, LeafIndex, Message, SEED_LEN, Seed};
 
-/// Expanded leanXMSS signing key holding the seed, `SK.prf`, public key, and cached upper tree
-/// (from level 10 up). Wipes secret material on drop.
-pub struct LeanXmssExpandedSecretKey {
-    key_seed: SecretKey,
+/// A stateful leanXMSS secret key holding the seed, `SK.prf`, public key, and cached upper tree
+/// (from level 10 up).
+///
+/// Never sign two different messages at the same leaf index. Dropping wipes secret material, best
+/// effort.
+pub struct SecretKey {
+    key_seed: Seed,
     sk_prf: SkPrf,
-    public_key: LeanXmssPublicKey,
+    public_key: PublicKey,
     tree: Tree,
 }
 
-impl Drop for LeanXmssExpandedSecretKey {
+impl Drop for SecretKey {
     fn drop(&mut self) {
         wipe(&mut self.key_seed);
         wipe(&mut self.sk_prf);
     }
 }
 
-impl core::fmt::Debug for LeanXmssExpandedSecretKey {
+impl core::fmt::Debug for SecretKey {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("LeanXmssExpandedSecretKey")
-            .field("public_key", &self.public_key())
-            .field("leaf_indices", &self.leaf_indices())
+        f.debug_struct("SecretKey")
+            .field("public_key", &self.public_key)
             .finish_non_exhaustive()
     }
-}
-
-/// Derives the full key (`b = 32`, `2^32` leaves) from `key_seed`.
-///
-/// Building the full tree hashes all `2^32` one-time keys; save its cache via
-/// [`LeanXmssExpandedSecretKey::cache_to_bytes`] so it can be reloaded with
-/// [`LeanXmssExpandedSecretKey::from_cache_bytes`].
-pub fn key_gen(key_seed: &SecretKey) -> (LeanXmssExpandedSecretKey, LeanXmssPublicKey) {
-    let sk = LeanXmssExpandedSecretKey::pruned(key_seed, LOG_LIFETIME as u32).expect("b = 32");
-    let pk = sk.public_key;
-    (sk, pk)
-}
-
-/// Derives the full key (`b = 32`, `2^32` leaves) from `key_seed` using the GPU.
-#[cfg(feature = "gpu")]
-pub fn key_gen_gpu(
-    gpu: &crate::gpu::GpuKeygen,
-    key_seed: &SecretKey,
-) -> Result<(LeanXmssExpandedSecretKey, LeanXmssPublicKey), String> {
-    let sk = LeanXmssExpandedSecretKey::pruned_gpu(gpu, key_seed, LOG_LIFETIME as u32)?
-        .expect("b = 32");
-    let pk = sk.public_key;
-    Ok((sk, pk))
 }
 
 /// Inclusive leaf range `0..=2^b - 1`, or `None` if `b > 32`.
@@ -64,41 +43,8 @@ fn pruned_leaves(b: u32) -> Option<RangeInclusive<LeafIndex>> {
     (b <= LOG_LIFETIME as u32).then(|| 0..=((1u64 << b) - 1) as LeafIndex)
 }
 
-/// Signs `message` deterministically at `leaf_index`. Never sign two different messages at the
-/// same leaf index.
-///
-/// # Panics
-///
-/// Panics if `leaf_index` is outside the key's range, or if `2^32` randomizer trials find no
-/// codeword (probability `< exp(-2^15)`).
-pub fn sign(
-    sk: &LeanXmssExpandedSecretKey,
-    message: &Message,
-    leaf_index: LeafIndex,
-) -> LeanXmssSignature {
-    assert!(
-        sk.leaf_indices().contains(&leaf_index),
-        "leaf index {leaf_index} is outside the pruned key's range"
-    );
-    let pp = &sk.public_key.public_param;
-    let root = &sk.public_key.merkle_root;
-    let seed = &sk.key_seed;
-    let (randomizer, chain_values) =
-        wots_sign(pp, root, seed, &sk.sk_prf, leaf_index, message).expect("an admissible encoding");
-    LeanXmssSignature {
-        leaf_index,
-        randomizer,
-        chain_values,
-        path: sk.tree.path(pp, seed, leaf_index),
-    }
-}
-
-impl LeanXmssExpandedSecretKey {
-    fn new(
-        key_seed: &SecretKey,
-        b: u32,
-        cached: Option<(&LeanXmssPublicKey, &[u8])>,
-    ) -> Option<Self> {
+impl SecretKey {
+    fn new(key_seed: &Seed, b: u32, cached: Option<(&PublicKey, &[u8])>) -> Option<Self> {
         let (public_param, mut sk_prf) = key_values(key_seed, &pruned_leaves(b)?);
         let tree = match cached {
             None => Some(Tree::build(&public_param, key_seed, b)),
@@ -108,7 +54,7 @@ impl LeanXmssExpandedSecretKey {
         let key = tree.map(|tree| Self {
             key_seed: *key_seed,
             sk_prf,
-            public_key: LeanXmssPublicKey {
+            public_key: PublicKey {
                 public_param,
                 merkle_root: tree.root(),
             },
@@ -118,45 +64,105 @@ impl LeanXmssExpandedSecretKey {
         key
     }
 
+    /// Generates a full key (`b = 32`, `2^32` leaves) from the operating system's CSPRNG.
+    ///
+    /// Building the full tree hashes all `2^32` one-time keys: save its cache via
+    /// [`Self::cache_to_bytes`] and reload it with [`Self::from_cache_bytes`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the operating system cannot supply randomness.
+    #[must_use]
+    pub fn generate() -> Self {
+        let mut seed = [0u8; SEED_LEN];
+        getrandom::fill(&mut seed).expect("operating system failed to provide randomness");
+        Self::from_seed(seed)
+    }
+
+    /// Derives a full key (`b = 32`, `2^32` leaves) deterministically from its 32-byte seed.
+    #[must_use]
+    pub fn from_seed(mut seed: Seed) -> Self {
+        let key = Self::new(&seed, LOG_LIFETIME as u32, None).expect("b = 32");
+        wipe(&mut seed);
+        key
+    }
+
     /// Derives a pruned key over leaf indices `0..2^b` (`b <= 32`). Never use one seed with two
     /// different values of `b`.
-    pub fn pruned(key_seed: &SecretKey, b: u32) -> Option<Self> {
-        Self::new(key_seed, b, None)
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::InvalidPruning`] when `b > 32`.
+    pub fn from_seed_pruned(mut seed: Seed, b: u32) -> Result<Self, Error> {
+        let key = Self::new(&seed, b, None);
+        wipe(&mut seed);
+        key.ok_or(Error::InvalidPruning { b })
+    }
+
+    /// Decodes a full key (`b = 32`) from its 32-byte seed. Restore a pruned key with
+    /// [`Self::from_seed_pruned`] or [`Self::from_cache_bytes`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::InvalidLength`] when `bytes.len() != 32`.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        let seed: Seed = bytes.try_into().map_err(|_| Error::InvalidLength {
+            encoding: Encoding::SecretKey,
+            expected: SEED_LEN,
+            actual: bytes.len(),
+        })?;
+        Ok(Self::from_seed(seed))
+    }
+
+    /// Derives a full key (`b = 32`) from `seed` using the GPU.
+    #[cfg(feature = "gpu")]
+    pub fn from_seed_gpu(gpu: &crate::gpu::GpuKeygen, seed: Seed) -> Result<Self, String> {
+        Self::from_seed_pruned_gpu(gpu, seed, LOG_LIFETIME as u32)
     }
 
     /// Derives a pruned key over leaf indices `0..2^b` (`b <= 32`) using the GPU for leaf and
-    /// level-10 subtree generation. Returns `Ok(None)` if `b > 32`.
+    /// level-10 subtree generation.
     #[cfg(feature = "gpu")]
-    pub fn pruned_gpu(
+    pub fn from_seed_pruned_gpu(
         gpu: &crate::gpu::GpuKeygen,
-        key_seed: &SecretKey,
+        mut seed: Seed,
         b: u32,
-    ) -> Result<Option<Self>, String> {
+    ) -> Result<Self, String> {
         let Some(leaves) = pruned_leaves(b) else {
-            return Ok(None);
+            wipe(&mut seed);
+            return Err(Error::InvalidPruning { b }.to_string());
         };
-        let (public_param, mut sk_prf) = key_values(key_seed, &leaves);
-        let tree = match Tree::build_gpu(gpu, &public_param, key_seed, b) {
+        let (public_param, mut sk_prf) = key_values(&seed, &leaves);
+        let tree = match Tree::build_gpu(gpu, &public_param, &seed, b) {
             Ok(tree) => tree,
             Err(err) => {
+                wipe(&mut seed);
                 wipe(&mut sk_prf);
                 return Err(err);
             }
         };
         let key = Self {
-            key_seed: *key_seed,
+            key_seed: seed,
             sk_prf,
-            public_key: LeanXmssPublicKey {
+            public_key: PublicKey {
                 public_param,
                 merkle_root: tree.root(),
             },
             tree,
         };
+        wipe(&mut seed);
         wipe(&mut sk_prf);
-        Ok(Some(key))
+        Ok(key)
+    }
+
+    /// Encodes the key as its 32-byte secret seed.
+    #[must_use]
+    pub fn to_bytes(&self) -> Seed {
+        self.key_seed
     }
 
     /// Serializes the leaf range and cached tree level (contains no secret material).
+    #[must_use]
     pub fn cache_to_bytes(&self) -> Vec<u8> {
         let leaves = self.leaf_indices();
         let mut out = [leaves.start().to_le_bytes(), leaves.end().to_le_bytes()].concat();
@@ -165,39 +171,92 @@ impl LeanXmssExpandedSecretKey {
     }
 
     /// Reloads a key from its seed, an authentic public key, and bytes from
-    /// [`Self::cache_to_bytes`]. Returns `None` if the cache does not match `public_key`.
+    /// [`Self::cache_to_bytes`].
     ///
     /// `public_key` must come from a trusted source: a forged root and matching cache could make
     /// the key reuse a one-time key.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::InvalidCache`] when the bytes are not this key's tree cache.
     pub fn from_cache_bytes(
-        key_seed: &SecretKey,
-        public_key: &LeanXmssPublicKey,
+        mut seed: Seed,
+        public_key: &PublicKey,
         bytes: &[u8],
-    ) -> Option<Self> {
-        let (first, rest) = bytes.split_first_chunk()?;
-        let (last, cached) = rest.split_first_chunk()?;
+    ) -> Result<Self, Error> {
+        let Some((first, rest)) = bytes.split_first_chunk() else {
+            wipe(&mut seed);
+            return Err(Error::InvalidCache);
+        };
+        let Some((last, cached)) = rest.split_first_chunk() else {
+            wipe(&mut seed);
+            return Err(Error::InvalidCache);
+        };
         let first = LeafIndex::from_le_bytes(*first);
         let last = LeafIndex::from_le_bytes(*last);
         let count = u64::from(last) + 1;
         if first != 0 || !count.is_power_of_two() {
-            return None;
+            wipe(&mut seed);
+            return Err(Error::InvalidCache);
         }
         let b = count.trailing_zeros();
-        Self::new(key_seed, b, Some((public_key, cached))).filter(|sk| sk.public_key == *public_key)
+        let key = Self::new(&seed, b, Some((public_key, cached)))
+            .filter(|sk| sk.public_key == *public_key);
+        wipe(&mut seed);
+        key.ok_or(Error::InvalidCache)
     }
 
-    /// Returns the 32-byte root secret seed.
-    pub fn seed(&self) -> SecretKey {
-        self.key_seed
-    }
-
-    pub fn public_key(&self) -> LeanXmssPublicKey {
+    /// Returns the key's public key.
+    #[must_use]
+    pub fn public_key(&self) -> PublicKey {
         self.public_key
     }
 
     /// Inclusive leaf range `0..=2^b - 1`.
+    #[must_use]
     pub fn leaf_indices(&self) -> RangeInclusive<LeafIndex> {
         pruned_leaves(self.tree.b).expect("a key's b is at most 32")
+    }
+
+    /// Signs `message` deterministically at `leaf_index`. Never sign two different messages at the
+    /// same leaf index.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::InvalidLeafIndex`] if `leaf_index` is outside the key's range.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `2^32` randomizer trials find no codeword (probability `< exp(-2^15)`).
+    pub fn sign(&self, message: &Message, leaf_index: LeafIndex) -> Result<Signature, Error> {
+        if !self.leaf_indices().contains(&leaf_index) {
+            return Err(Error::InvalidLeafIndex { leaf_index });
+        }
+        let pp = &self.public_key.public_param;
+        let root = &self.public_key.merkle_root;
+        let seed = &self.key_seed;
+        let (randomizer, chain_values) = wots_sign(pp, root, seed, &self.sk_prf, leaf_index, message)
+            .expect("an admissible encoding");
+        Ok(Signature {
+            leaf_index,
+            randomizer,
+            chain_values,
+            path: self.tree.path(pp, seed, leaf_index),
+        })
+    }
+}
+
+impl From<Seed> for SecretKey {
+    fn from(seed: Seed) -> Self {
+        Self::from_seed(seed)
+    }
+}
+
+impl TryFrom<&[u8]> for SecretKey {
+    type Error = Error;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
+        Self::from_bytes(bytes)
     }
 }
 
@@ -207,12 +266,11 @@ mod tests {
     use crate::hash::{Digest, N};
     use crate::tree::{CACHED_LEVEL, above, subtree, tree_fold};
     use crate::verify::tests::{KNOWN_LEAF_INDEX, known_answer, known_seed_and_message};
-    use crate::verify::verify;
     use crate::wots::{
         chain_ends, codeword, message_digest, tests::randomizer_of_sum, wots_leaf, wots_open,
         wots_pk,
     };
-    use crate::{LEAF_INDEX_SIZE, MESSAGE_LEN, RANDOMIZER_LEN, SECRET_KEY_LEN, SIG_SIZE, TARGET_SUM};
+    use crate::{LEAF_INDEX_SIZE, MESSAGE_LEN, RANDOMIZER_LEN, SIGNATURE_LEN, TARGET_SUM};
 
     fn made_up_level() -> Vec<Digest> {
         (0..1u32 << (LOG_LIFETIME - CACHED_LEVEL))
@@ -222,13 +280,13 @@ mod tests {
 
     #[test]
     fn verify_binds_the_leaf_index() {
-        let (seed, message) = ([3; SECRET_KEY_LEN], [9; MESSAGE_LEN]);
-        let sk = LeanXmssExpandedSecretKey::pruned(&seed, 3).unwrap();
+        let (seed, message) = ([3; SEED_LEN], [9; MESSAGE_LEN]);
+        let sk = SecretKey::from_seed_pruned(seed, 3).unwrap();
         let pk = sk.public_key;
         let (pp, root) = (&pk.public_param, &pk.merkle_root);
-        let signed = sign(&sk, &message, 5);
+        let signed = sk.sign(&message, 5).unwrap();
         let x = codeword(&message_digest(&signed.randomizer, pp, root, 5, &message)).unwrap();
-        let moved = LeanXmssSignature {
+        let moved = Signature {
             leaf_index: 6,
             randomizer: signed.randomizer,
             chain_values: wots_open(pp, &seed, 6, &x),
@@ -236,14 +294,17 @@ mod tests {
         };
         let leaf = wots_pk(pp, 6, &chain_ends(pp, 6, &x, &moved.chain_values));
         assert_eq!(tree_fold(pp, 6, leaf, &moved.path), *root);
-        assert!(verify(&pk, &message, &signed));
-        assert!(!verify(&pk, &message, &moved));
+        pk.verify(&message, &signed).unwrap();
+        assert_eq!(
+            pk.verify(&message, &moved),
+            Err(Error::VerificationFailed { leaf_index: 6 })
+        );
     }
 
     #[test]
     fn known_answer_verifies() {
         let (seed, message, pk, signature) = known_answer();
-        assert!(verify(&pk, &message, &signature));
+        pk.verify(&message, &signature).unwrap();
         let (pp, sk_prf) = key_values(&seed, &(0..=LeafIndex::MAX));
         assert_eq!(pk.public_param, pp);
         let one_time =
@@ -269,10 +330,10 @@ mod tests {
         level[above(e, CACHED_LEVEL) as usize] =
             tree_fold(pp, e, leaf, &signature.path[..CACHED_LEVEL]);
         let cached = Some((&pk, level.as_flattened()));
-        let sk = LeanXmssExpandedSecretKey::new(&key_seed, LOG_LIFETIME as u32, cached).unwrap();
-        let signed = sign(&sk, &message, e);
-        assert!(verify(&sk.public_key, &message, &signed));
-        let below = SIG_SIZE - (LOG_LIFETIME - CACHED_LEVEL) * N;
+        let sk = SecretKey::new(&key_seed, LOG_LIFETIME as u32, cached).unwrap();
+        let signed = sk.sign(&message, e).unwrap();
+        sk.public_key.verify(&message, &signed).unwrap();
+        let below = SIGNATURE_LEN - (LOG_LIFETIME - CACHED_LEVEL) * N;
         assert_eq!(signed.to_bytes()[..below], signature.to_bytes()[..below]);
     }
 
@@ -287,18 +348,18 @@ mod tests {
         let b = LOG_LIFETIME as u32;
         level[above(e, CACHED_LEVEL) as usize] = subtree(&pp, &seed, b, e)[CACHED_LEVEL][0];
         let tree = Tree::load(&pp, &seed, b, level.as_flattened()).unwrap();
-        let pk = LeanXmssPublicKey {
+        let pk = PublicKey {
             public_param: pp,
             merkle_root: tree.root(),
         };
-        let sk = LeanXmssExpandedSecretKey {
+        let sk = SecretKey {
             key_seed: seed,
             sk_prf,
             public_key: pk,
             tree,
         };
-        let signature = sign(&sk, &message, e);
-        assert!(verify(&pk, &message, &signature));
+        let signature = sk.sign(&message, e).unwrap();
+        pk.verify(&message, &signature).unwrap();
         let hex = |bytes: &[u8]| {
             bytes.iter().fold(String::new(), |mut s, b| {
                 write!(s, "{b:02x}").unwrap();
@@ -322,14 +383,14 @@ mod tests {
             out
         };
         let chains = LEAF_INDEX_SIZE + RANDOMIZER_LEN;
-        let path = SIG_SIZE - LOG_LIFETIME * N;
+        let path = SIGNATURE_LEN - LOG_LIFETIME * N;
         for (name, at) in [
             ("leaf_index", 0),
             ("randomizer", LEAF_INDEX_SIZE),
             ("first_chain_value", chains),
             ("last_chain_value", path - 1),
             ("first_path_node", path),
-            ("last_path_node", SIG_SIZE - 1),
+            ("last_path_node", SIGNATURE_LEN - 1),
         ] {
             case(name, &pkb, &message, &flip(&sigb, at));
         }
@@ -338,7 +399,7 @@ mod tests {
         case("message", &pkb, &flip(&message, 0), &sigb);
         for target in [TARGET_SUM - 1, TARGET_SUM + 1] {
             let (randomizer, x) = randomizer_of_sum(&pp, &pk.merkle_root, e, &message, target);
-            let forged = LeanXmssSignature {
+            let forged = Signature {
                 randomizer,
                 chain_values: wots_open(&pp, &seed, e, &x),
                 ..signature.clone()

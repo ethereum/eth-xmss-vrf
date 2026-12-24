@@ -1,4 +1,4 @@
-//! The internal C ABI of the Java, .NET, Go, Zig and Nim bindings over the `lean_xmss` facade:
+//! The internal C ABI of the Java, .NET, Go, Zig and Nim bindings over `lean_xmss`:
 //! opaque handles and owned buffers, not a public API.
 #![allow(clippy::missing_safety_doc)] // Safety contract is documented in include/lean_xmss_native.h.
 
@@ -34,7 +34,7 @@ struct ZeroizingSeed(Seed);
 
 impl Drop for ZeroizingSeed {
     fn drop(&mut self) {
-        lean_xmss_core::internals::wipe(&mut self.0);
+        lean_xmss::internals::wipe(&mut self.0);
     }
 }
 
@@ -119,7 +119,7 @@ unsafe fn put_key(out: NonNull<*mut SecretKeyHandle>, key: SecretKey) {
 /// so no reference to it is made.
 unsafe fn put_buffer(out: *mut LxmssBuffer, mut value: Vec<u8>) -> Result<(), String> {
     let Some(out) = NonNull::new(out) else {
-        lean_xmss_core::internals::wipe(&mut value);
+        lean_xmss::internals::wipe(&mut value);
         return Err("buffer output pointer must not be null".to_owned());
     };
     let len = value.len();
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn lxmss_buffer_free(data: *mut u8, len: usize) {
     if !data.is_null() && len != 0 {
         let mut buffer = unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(data, len)) };
         // A buffer can hold a secret key's seed: wiped, best effort.
-        lean_xmss_core::internals::wipe(&mut buffer);
+        lean_xmss::internals::wipe(&mut buffer);
     }
 }
 

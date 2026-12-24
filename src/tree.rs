@@ -54,11 +54,11 @@ mod build {
     use super::{CACHED_LEVEL, above, node_adrs};
     use crate::hash::{ADRS_SURROGATE, Digest, N, PublicParam, adrs, secrets, th_many};
     use crate::wots::wots_public_leaves;
-    use crate::{LOG_LIFETIME, LeafIndex, SecretKey};
+    use crate::{LOG_LIFETIME, LeafIndex, Seed};
 
     fn node_or_surrogate(
         pp: &PublicParam,
-        seed: &SecretKey,
+        seed: &Seed,
         nodes: &[Digest],
         first: u32,
         level: usize,
@@ -70,7 +70,7 @@ mod build {
             .unwrap_or_else(|| surrogate(pp, seed, level, j))
     }
 
-    fn surrogate(pp: &PublicParam, seed: &SecretKey, level: usize, j: u32) -> Digest {
+    fn surrogate(pp: &PublicParam, seed: &Seed, level: usize, j: u32) -> Digest {
         let mut out = [[0u8; N]];
         secrets(pp, seed, &adrs(ADRS_SURROGATE, 0, level as u32, j), &mut out);
         out[0]
@@ -79,7 +79,7 @@ mod build {
     /// Builds tree levels `from..=to` upward from `base` (nodes at `from`, starting at `first`).
     fn build_levels(
         pp: &PublicParam,
-        seed: &SecretKey,
+        seed: &Seed,
         first: u32,
         from: usize,
         to: usize,
@@ -107,7 +107,7 @@ mod build {
     /// Recomputes levels `0..=CACHED_LEVEL` for the bottom subtree containing `leaf`.
     pub(crate) fn subtree(
         pp: &PublicParam,
-        seed: &SecretKey,
+        seed: &Seed,
         b: u32,
         leaf: LeafIndex,
     ) -> Vec<Vec<Digest>> {
@@ -124,7 +124,7 @@ mod build {
     }
 
     impl Tree {
-        pub(crate) fn build(pp: &PublicParam, seed: &SecretKey, b: u32) -> Self {
+        pub(crate) fn build(pp: &PublicParam, seed: &Seed, b: u32) -> Self {
             let count = cached_nodes(b);
             let threads = std::thread::available_parallelism()
                 .map_or(1, usize::from)
@@ -155,7 +155,7 @@ mod build {
         pub(crate) fn build_gpu(
             gpu: &crate::gpu::GpuKeygen,
             pp: &PublicParam,
-            seed: &SecretKey,
+            seed: &Seed,
             b: u32,
         ) -> Result<Self, String> {
             if (b as usize) < CACHED_LEVEL {
@@ -167,7 +167,7 @@ mod build {
 
         fn from_cached_level(
             pp: &PublicParam,
-            seed: &SecretKey,
+            seed: &Seed,
             b: u32,
             cached: Vec<Digest>,
         ) -> Self {
@@ -177,7 +177,7 @@ mod build {
 
         pub(crate) fn load(
             pp: &PublicParam,
-            seed: &SecretKey,
+            seed: &Seed,
             b: u32,
             cached: &[u8],
         ) -> Option<Self> {
@@ -200,7 +200,7 @@ mod build {
         pub(crate) fn path(
             &self,
             pp: &PublicParam,
-            seed: &SecretKey,
+            seed: &Seed,
             leaf: LeafIndex,
         ) -> [Digest; LOG_LIFETIME] {
             let lower = subtree(pp, seed, self.b, leaf);
@@ -227,7 +227,7 @@ mod build {
 
         fn by_the_rule(
             pp: &PublicParam,
-            seed: &SecretKey,
+            seed: &Seed,
             b: u32,
             level: usize,
             j: u32,

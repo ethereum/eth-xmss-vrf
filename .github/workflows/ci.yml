@@ -81,7 +81,7 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: |
           cargo clippy --release --workspace --all-targets -- -D warnings
-          cargo doc --release --no-deps -p lean-xmss
+          cargo doc --release --no-deps -p proved-xmss
       - name: Stage and verify proved native archive
         if: runner.os == 'Linux'
         run: |

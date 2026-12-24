@@ -11,8 +11,8 @@ use crate::hash::{
     truncate,
 };
 use crate::{
-    CHAIN_LEN, LEAF_INDEX_SIZE, LeafIndex, MESSAGE_LEN, Message, RANDOMIZER_LEN, Randomizer,
-    SecretKey, TARGET_SUM, V, W,
+    CHAIN_LEN, LEAF_INDEX_SIZE, LeafIndex, MESSAGE_LEN, Message, RANDOMIZER_LEN, Randomizer, Seed,
+    TARGET_SUM, V, W,
 };
 
 /// Domain context string: `leanXMSS:160-v1` padded with 3 zero bytes (18 bytes).
@@ -25,7 +25,7 @@ pub const DIGEST_INPUT_LEN: usize =
 const _: () = assert!(DIGEST_INPUT_LEN == 124 && DIGEST_INPUT_LEN < RATE);
 
 /// Derives the `v` WOTS chain secrets for leaf `e` directly into `out` (caller wipes `out`).
-pub(crate) fn wots_secrets(pp: &PublicParam, seed: &SecretKey, e: LeafIndex, out: &mut [Digest; V]) {
+pub(crate) fn wots_secrets(pp: &PublicParam, seed: &Seed, e: LeafIndex, out: &mut [Digest; V]) {
     secrets(pp, seed, &adrs(ADRS_WOTS_PRF, e, 0, 0), out);
 }
 
@@ -183,7 +183,7 @@ pub(crate) use signing::wots_open;
 mod signing {
     use super::*;
     use crate::hash::{SkPrf, first_randomizer, shake256_many, th_many, wipe};
-    use crate::{MAX_RANDOMIZER_TRIALS, SECRET_KEY_LEN};
+    use crate::{MAX_RANDOMIZER_TRIALS, SEED_LEN};
 
     /// Candidate randomizers hashed per SIMD batch while grinding.
     pub(super) const GRIND_BATCH: usize = 64;
@@ -220,7 +220,7 @@ mod signing {
     /// Opens each WOTS chain of leaf `e` to position `x[i]`, wiping the secret chain starts.
     pub(crate) fn wots_open(
         pp: &PublicParam,
-        seed: &SecretKey,
+        seed: &Seed,
         e: LeafIndex,
         x: &[u8; V],
     ) -> [Digest; V] {
@@ -236,7 +236,7 @@ mod signing {
     pub fn wots_sign(
         pp: &PublicParam,
         root: &Digest,
-        seed: &SecretKey,
+        seed: &Seed,
         sk_prf: &SkPrf,
         e: LeafIndex,
         message: &Message,
@@ -251,7 +251,7 @@ mod signing {
     /// chain steps, and public key compression across all `n` leaves.
     pub(crate) fn wots_public_leaves(
         pp: &PublicParam,
-        seed: &SecretKey,
+        seed: &Seed,
         first: LeafIndex,
         n: usize,
     ) -> Vec<Digest> {
@@ -280,11 +280,11 @@ mod signing {
 
     fn wots_secrets_many(
         pp: &PublicParam,
-        seed: &SecretKey,
+        seed: &Seed,
         first: LeafIndex,
         n: usize,
     ) -> Vec<Digest> {
-        const INPUT_LEN: usize = PREFIX_LEN + SECRET_KEY_LEN;
+        const INPUT_LEN: usize = PREFIX_LEN + SEED_LEN;
         let mut inputs = Vec::with_capacity(n * INPUT_LEN);
         for k in 0..n as u32 {
             inputs.extend_from_slice(pp);
@@ -304,7 +304,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::hash::{SkPrf, first_randomizer, key_values};
 
-    pub(crate) fn one_key_leaf(pp: &PublicParam, seed: &SecretKey, e: LeafIndex) -> Digest {
+    pub(crate) fn one_key_leaf(pp: &PublicParam, seed: &Seed, e: LeafIndex) -> Digest {
         let mut chain_starts = [[0; N]; V];
         wots_secrets(pp, seed, e, &mut chain_starts);
         let ends = core::array::from_fn(|i| chain(pp, e, i, 0, CHAIN_LEN - 1, chain_starts[i]));

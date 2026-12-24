@@ -2,6 +2,7 @@
 name = "lean_xmss"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 description = "leanXMSS post-quantum stateful hash-based signature scheme over Keccak-256"
 repository = "https://github.com/ethereum/lean-xmss-signatures"
@@ -11,7 +12,7 @@ categories = ["cryptography", "no-std"]
 
 [features]
 default = ["std"]
-std = []
+std = ["dep:getrandom"]
 gpu = ["std", "dep:wgpu", "dep:pollster"]
 
 [lints.rust]
@@ -22,6 +23,7 @@ needless_range_loop = "allow"
 too_many_arguments = "allow"
 
 [dependencies]
+getrandom = { version = "0.3", optional = true }
 keccak = { version = "0.2", default-features = false, features = ["parallel"] }
 pollster = { version = "1", optional = true }
 sha3 = { version = "0.11", default-features = false, features = ["zeroize"] }
@@ -29,6 +31,7 @@ wgpu = { version = "31", default-features = false, features = ["std", "vulkan", 
 zeroize = { version = "1.8", default-features = false }
 
 [dev-dependencies]
+proptest = { version = "1.12", default-features = false, features = ["std"] }
 rand = "0.9"
 
 [[test]]
