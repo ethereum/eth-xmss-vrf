@@ -10,7 +10,7 @@
 #
 # Usage:
 #   ./formal/scripts/check.sh [--x64-so PATH] [--arm-so PATH] [--require-linked-elf]
-#                             [--clean-cache] [--skip-comparator]
+#                             [--clean-cache] [--skip-cache-get] [--skip-comparator]
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -21,6 +21,7 @@ x64_so=""
 arm_so=""
 require_linked_elf=0
 clean_cache=0
+skip_cache_get=0
 skip_comparator=0
 
 while [ $# -gt 0 ]; do
@@ -41,12 +42,16 @@ while [ $# -gt 0 ]; do
       clean_cache=1
       shift
       ;;
+    --skip-cache-get)
+      skip_cache_get=1
+      shift
+      ;;
     --skip-comparator)
       skip_comparator=1
       shift
       ;;
     *)
-      echo "usage: $0 [--x64-so PATH] [--arm-so PATH] [--require-linked-elf] [--clean-cache] [--skip-comparator]" >&2
+      echo "usage: $0 [--x64-so PATH] [--arm-so PATH] [--require-linked-elf] [--clean-cache] [--skip-cache-get] [--skip-comparator]" >&2
       exit 2
       ;;
   esac
@@ -65,9 +70,11 @@ echo "=== 1. Verify formal/verified_asm/SHA256SUMS ==="
 echo "=== 2. Fetch Mathlib cache and build formal proofs + CLIs ==="
 (
   cd "$formal"
-  lake exe cache get
-  if [ "$clean_cache" -eq 1 ]; then
-    rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/mathlib"
+  if [ "$skip_cache_get" -eq 0 ]; then
+    lake exe cache get
+    if [ "$clean_cache" -eq 1 ]; then
+      rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/mathlib"
+    fi
   fi
   lake build EthXmssProofs EthXmssChallenge check-xmss-bytes-kat check-linked-elf-xmss-x64 check-linked-elf-xmss-arm
 )
