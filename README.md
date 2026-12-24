@@ -108,7 +108,7 @@ Measured on an AMD Ryzen 9 7950X3D (16c/32t) and NVIDIA GeForce RTX 5090 (Linux 
 
 ## Specification & Formal Verification
 
-- **Normative specification & security proofs**: [ethereum/lean-xmss-specs](https://github.com/ethereum/lean-xmss-specs) ([`formal/Scheme/Spec.lean`](https://github.com/ethereum/lean-xmss-specs/blob/main/formal/Scheme/Spec.lean)), tested against commit `3b90ffe0b12ca3686240cb4024d1c30a3e7bc345` (`v0.1`).
+- **Normative specification & security proofs**: [ethereum/lean-xmss-specs](https://github.com/ethereum/lean-xmss-specs) ([`formal/Scheme/Spec.lean`](https://github.com/ethereum/lean-xmss-specs/blob/main/formal/Scheme/Spec.lean)), conforming to `v0.1`.
 - **Assembly proofs**: [`formal/`](formal/README.md) proves the Linux `x86_64` and `aarch64` assembly verifiers in [`verified_asm/`](verified_asm/) against `Spec.Schemes.LeanXmss.verify` (`./formal/scripts/check.sh`).
 
 ## License
