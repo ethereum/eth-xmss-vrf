@@ -51,13 +51,10 @@ clang --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/signatures-${arc
 clang --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/xmss-wrapper-${arch}.s" -o "$tmp/ref_xmss_wrapper.o"
 "$llvm_objcopy" \
     --redefine-sym=xmss_verify=__leanvm_proved_xmss_verify \
-    --redefine-sym=xmss_verify_bool=__leanvm_proved_xmss_verify_bool \
     --redefine-sym=xmss_verify_checked=__leanvm_proved_xmss_verify_checked \
     "$tmp/ref_xmss_wrapper.o"
 "$llvm_objcopy" \
-    --keep-global-symbol=__leanvm_proved_xmss_verify_bool \
     --keep-global-symbol=__leanvm_proved_xmss_verify_checked \
-    --set-symbol-visibility=__leanvm_proved_xmss_verify_bool=hidden \
     --set-symbol-visibility=__leanvm_proved_xmss_verify_checked=hidden \
     "$tmp/ref_xmss_wrapper.o"
 

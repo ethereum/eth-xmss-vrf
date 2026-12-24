@@ -3,14 +3,13 @@ module
 import Kraken.AArch64.Print
 import EthXmss.Asm.Arm.Code.Xmss
 import EthXmss.Asm.Arm.Code.XmssAlign
-import EthXmss.Asm.Arm.Wrapper.Code.XmssBool
 import EthXmss.Asm.Arm.Wrapper.Code.XmssChecked
 import EthXmss.Asm.Arm.Code.Common.Program
 
 /-!
 # `print-rustc-code-arm`
 
-`lake exe print-rustc-code-arm xmss FILE.s` (or `xmss_wrapper_bool`, `xmss_wrapper_checked`, `common`)
+`lake exe print-rustc-code-arm xmss FILE.s` (or `xmss_wrapper_checked`, `common`)
 writes an ingested rustc program as an assembly file, each directive printed by Kraken's printer
 (`Kraken.AArch64.Print.directive`). Sections and alignment are added: each function (a label
 not starting with `.L`) opens a section `.text.<name>`, as rustc's do, and each data label of `rodata`
@@ -52,7 +51,6 @@ public def main (args : List String) : IO UInt32 := do
     return 0
   let prog? : Option (Program × Program × (String → Nat)) := match args with
     | ["xmss", _] => some (NativeRustcArm.Xmss.code, NativeRustcArm.Xmss.rodata, NativeRustcArm.Xmss.dataAlign)
-    | ["xmss_wrapper_bool", _] => some (NativeRustcArm.Wrapper.XmssBool.code, [], fun _ => 0)
     | ["xmss_wrapper_checked", _] => some (NativeRustcArm.Wrapper.XmssChecked.code, [], fun _ => 0)
     | ["common", _] => some (NativeRustcArm.Common.code, NativeRustcArm.Common.rodata, fun _ => 0)
     | _ => none
@@ -62,5 +60,5 @@ public def main (args : List String) : IO UInt32 := do
     | .ok s => IO.FS.writeFile path s; return 0
     | .error e => IO.eprintln e; return 1
   | _, _ =>
-    IO.eprintln "usage: print-rustc-code-arm ((xmss|xmss_wrapper_bool|xmss_wrapper_checked|common) FILE.s | common-entries)"
+    IO.eprintln "usage: print-rustc-code-arm ((xmss|xmss_wrapper_checked|common) FILE.s | common-entries)"
     return 2

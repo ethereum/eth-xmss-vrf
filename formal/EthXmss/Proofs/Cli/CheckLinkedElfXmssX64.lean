@@ -45,16 +45,7 @@ def parseHint (s : String) : Except String (String × Nat) :=
     | none => throw s!"invalid address in --entry-hint `{s}`"
   | _ => throw s!"expected NAME=ADDR for --entry-hint, got `{s}`"
 
-def parseWrapperMode (s : String) : Except String WrapperMode :=
-  match s with
-  | "all" => pure .all
-  | "bool" => pure .bool
-  | "checked" => pure .checked
-  | "none" => pure .none
-  | _ => throw s!"invalid --wrappers mode `{s}` (expected all|bool|checked|none)"
-
 structure CliArgs where
-  wrappers : WrapperMode := .all
   requireCaller : Bool := true
   entryHints : List (String × Nat) := []
   files : List String := []
@@ -62,11 +53,7 @@ structure CliArgs where
 def parseAllArgs (args : List String) : Except String CliArgs := do
   let rec go : List String → CliArgs → Except String CliArgs
     | [], acc => pure acc
-    | "--no-wrappers" :: rest, acc => go rest { acc with wrappers := .none }
     | "--no-require-caller" :: rest, acc => go rest { acc with requireCaller := false }
-    | "--wrappers" :: m :: rest, acc => do
-      let wm ← parseWrapperMode m
-      go rest { acc with wrappers := wm }
     | "--entry-hint" :: h :: rest, acc => do
       let parsed ← parseHint h
       go rest { acc with entryHints := acc.entryHints ++ [parsed] }
@@ -75,33 +62,24 @@ def parseAllArgs (args : List String) : Except String CliArgs := do
       else go rest { acc with files := acc.files ++ [arg] }
   let parsed ← go args {}
   if parsed.files.isEmpty then
-    throw "usage: check-linked-elf-xmss-x64 [--wrappers all|bool|checked|none] [--no-wrappers] [--no-require-caller] [--entry-hint NAME=ADDR] ELF...\n\
-      The caller check (on by default) requires a call or jump from outside the proved code to each selected\n\
-      wrapper; it is an accident gate, not a proof."
+    throw "usage: check-linked-elf-xmss-x64 [--no-require-caller] [--entry-hint NAME=ADDR] ELF...\n\
+      The caller check (on by default) requires a call or jump from outside the proved code to\n\
+      `xmss_verify_checked`; it is an accident gate, not a proof."
   pure parsed
 
-/-- The number of core functions, which come first in a specification: the wrappers follow them. -/
-def coreCount : Nat := (xmssX64ElfSpecFor .none).codeFns.length
-
-/-- The entry points a binding calls: the selected wrappers, or `xmss_verify` when there is none. -/
-def entryNames (spec : X64ElfSpec) : List String :=
-  match (spec.codeFns.drop coreCount).map (·.1) with
-  | [] => spec.codeFns.take 1 |>.map (·.1)
-  | ws => ws
-
-def checkBytes (elfBytes : ByteArray) (wrappers : WrapperMode)
+def checkBytes (elfBytes : ByteArray)
     (entryHints : List (String × Nat)) (requireCaller : Bool) : Except String String := do
-  let spec := xmssX64ElfSpecFor wrappers
+  let spec := xmssX64ElfSpec
   let lay ← checkLinkedElfX64 spec elfBytes entryHints
   let elf ← NativeRustc.Binary.Elf64.parse elfBytes
-  -- The entry points: `xmss_verify` and the selected wrappers, which follow the core functions.
-  for (name, copies) in x64DuplicateCopies (spec.codeFns.take 1 ++ spec.codeFns.drop coreCount) elf
+  -- Entry points: `xmss_verify` (index 0) and `xmss_verify_checked` (index 7).
+  for (name, copies) in x64DuplicateCopies (spec.codeFns.take 1 ++ spec.codeFns.drop 7) elf
       [] none do
     throw s!"{copies.length} copies of proved function `{name}` at {copies.map hexNat}"
   let proved := lay.codeAddrs.zip (lay.instrSizes.map fun szs => szs.foldl (· + ·) 0)
   let mut callerLines : List String := []
   if requireCaller then
-    for name in entryNames spec do
+    for (name, _) in spec.codeFns.drop 7 do
       let some (_, va) := (spec.codeFns.map (·.1)).zip lay.codeAddrs |>.find? (·.1 == name)
         | throw s!"internal: no address for `{name}`"
       match x64CallersOf elf va proved with
@@ -137,7 +115,7 @@ public def main (args : List String) : IO UInt32 := do
         IO.eprintln s!"FAIL {path}: {e}"
         failed := true
         continue
-    match CheckLinkedElfXmssX64.checkBytes bytes cli.wrappers cli.entryHints cli.requireCaller with
+    match CheckLinkedElfXmssX64.checkBytes bytes cli.entryHints cli.requireCaller with
     | .ok summary => IO.println s!"{path}: {summary}"
     | .error msg =>
       IO.eprintln s!"FAIL {path}: {msg}"

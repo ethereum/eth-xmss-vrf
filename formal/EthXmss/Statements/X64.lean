@@ -14,14 +14,13 @@ public import EthXmss.Asm.X64.Code.Common.KeccakF
 public import EthXmss.Asm.X64.Code.Common.Update
 public import EthXmss.Asm.X64.Code.Common.Finalize
 public import EthXmss.Asm.X64.Code.Common.Hash
-public import EthXmss.Asm.X64.Wrapper.Code.XmssBool
 public import EthXmss.Asm.X64.Wrapper.Code.XmssChecked
 
 /-!
 # End-theorem statements for the x86-64 rustc-compiled leanXMSS verifier
 
-Statement-only module defining the correctness and confinement statements for `xmss_verify`,
-`xmss_verify_bool`, and `xmss_verify_checked` over Kraken's x86-64 `Host`.
+Statement-only module defining the correctness and confinement statements for `xmss_verify` and
+the C-ABI `xmss_verify_checked` wrapper over Kraken's x86-64 `Host`.
 Proved in `EthXmss/Proofs/XmssAsm/X64.lean` under Lean's three standard axioms.
 -/
 
@@ -69,7 +68,7 @@ structure CorePlaced [Host] : Prop where
   finalize : ∃ k, Placed Common.Finalize.code k
   hash     : ∃ k, Placed Common.Hash.code k
 
-/-- Common precondition for `xmss_verify`, `xmss_verify_bool`, and valid `xmss_verify_checked`. -/
+/-- Common precondition for `xmss_verify` and valid `xmss_verify_checked`. -/
 def VerifyPre [Labels] (stackSize : Nat) (pkReg msgReg sigReg : Reg64) (gotSyms : List Label)
     (pkBytes : Vector UInt8 pkSize) (msgBytes : Vector UInt8 msgSize)
     (sigBytes : Vector UInt8 sigSize) (initState : MachineData) (retAddr : Int64) : Prop :=
@@ -89,7 +88,7 @@ def verifyRegions [Labels] (stackSize : Nat) (pkReg msgReg sigReg : Reg64) (gotS
     (roundConstsAddr, roundConstsSize) ] ++
   gotSyms.map fun sym => (gotAddr sym, gotSlotSize)
 
-/-- Postcondition shared by `xmss_verify`, `xmss_verify_bool`, and valid `xmss_verify_checked`:
+/-- Postcondition shared by `xmss_verify` and valid `xmss_verify_checked`:
 returns to `retAddr`, pops the return address, sets `RAX = expectedRet`, modifies no memory outside
 the `stackSize`-byte stack frame, and preserves System V callee-saved registers, `zmms`, and `df`. -/
 def VerifyPost (initState : MachineData) (retAddr : Int64) (stackSize : Nat)
@@ -132,28 +131,6 @@ def VerifyConfinedOn [Host] : Prop :=
     RunConfined NativeRustcX64.Xmss.XmssVerify.entryLabel initState
       (verifyRegions xmssStackSize .rdi .rsi .rdx ["memcpy", "memset"] initState)
       (fun s => VerifyPost s retAddr xmssStackSize
-        (if LeanXmss.verify ⟨pkBytes⟩ ⟨msgBytes⟩ ⟨sigBytes⟩ then 1 else 0))
-
-/-- Full-memory correctness of x86-64 `xmss_verify_bool` on `Host`. -/
-def WrapperBoolCorrectOn [Host] : Prop :=
-  ∀ (pkBytes : Vector UInt8 pkSize) (msgBytes : Vector UInt8 msgSize)
-    (sigBytes : Vector UInt8 sigSize) (initState : MachineData) (retAddr : Int64),
-    VerifyPre wrapperStackSize .rdi .rsi .rdx ["xmss_verify", "memcpy", "memset"]
-      pkBytes msgBytes sigBytes initState retAddr →
-    Eventually (step1 Host.exe)
-      (VerifyPost initState retAddr wrapperStackSize
-        (if LeanXmss.verify ⟨pkBytes⟩ ⟨msgBytes⟩ ⟨sigBytes⟩ then 1 else 0))
-      ⟨initState, label NativeRustcX64.Wrapper.XmssBool.entryLabel⟩
-
-/-- Memory-confined correctness of x86-64 `xmss_verify_bool` on `Host`. -/
-def WrapperBoolConfinedOn [Host] : Prop :=
-  ∀ (pkBytes : Vector UInt8 pkSize) (msgBytes : Vector UInt8 msgSize)
-    (sigBytes : Vector UInt8 sigSize) (initState : MachineData) (retAddr : Int64),
-    VerifyPre wrapperStackSize .rdi .rsi .rdx ["xmss_verify", "memcpy", "memset"]
-      pkBytes msgBytes sigBytes initState retAddr →
-    RunConfined NativeRustcX64.Wrapper.XmssBool.entryLabel initState
-      (verifyRegions wrapperStackSize .rdi .rsi .rdx ["xmss_verify", "memcpy", "memset"] initState)
-      (fun s => VerifyPost s retAddr wrapperStackSize
         (if LeanXmss.verify ⟨pkBytes⟩ ⟨msgBytes⟩ ⟨sigBytes⟩ then 1 else 0))
 
 /-- Invalid pointer/length rejection by x86-64 `xmss_verify_checked`, confined to the 8-byte return
@@ -226,12 +203,6 @@ def VerifyCorrect : Prop :=
 
 def VerifyConfined : Prop :=
   ∀ [Host], CorePlaced → VerifyConfinedOn
-
-def WrapperBoolConfined : Prop :=
-  ∀ [Host], (∃ k, Placed NativeRustcX64.Wrapper.XmssBool.code k) → CorePlaced → WrapperBoolConfinedOn
-
-def WrapperBoolCorrect : Prop :=
-  ∀ [Host], (∃ k, Placed NativeRustcX64.Wrapper.XmssBool.code k) → CorePlaced → WrapperBoolCorrectOn
 
 def WrapperCheckedInvalid : Prop :=
   ∀ [Host], (∃ k, Placed NativeRustcX64.Wrapper.XmssChecked.code k) → WrapperCheckedInvalidOn

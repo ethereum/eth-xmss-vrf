@@ -100,7 +100,6 @@ globs = [
   "EthXmss.Asm.Arm.Code.Xmss",
   "EthXmss.Asm.Arm.Code.Xmss.+",
   "EthXmss.Asm.Arm.Code.XmssAlign",
-  "EthXmss.Asm.Arm.Wrapper.Code.XmssBool",
   "EthXmss.Asm.Arm.Wrapper.Code.XmssChecked",
 ]
 needs = [
@@ -118,7 +117,6 @@ globs = [
   "EthXmss.Asm.X64.Code.Xmss",
   "EthXmss.Asm.X64.Code.Xmss.+",
   "EthXmss.Asm.X64.Code.XmssAlign",
-  "EthXmss.Asm.X64.Wrapper.Code.XmssBool",
   "EthXmss.Asm.X64.Wrapper.Code.XmssChecked",
 ]
 needs = [

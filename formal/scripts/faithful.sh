@@ -16,7 +16,6 @@ trap 'rm -rf "$tmp"' EXIT
 status=0
 for spec in \
   "xmss:xmss_verify:signatures:" \
-  "xmss_wrapper_bool:xmss_verify_bool:xmss-wrapper:--allow-extern=xmss_verify" \
   "xmss_wrapper_checked:xmss_verify_checked:xmss-wrapper:--allow-extern=xmss_verify" \
   "common::signatures:"; do
   IFS=: read -r mode entry prefix extra <<<"$spec"

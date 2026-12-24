@@ -1,13 +1,11 @@
 module
 
 public import EthXmss.Proofs.Elf.X64.Sym
-public import EthXmss.Asm.X64.Wrapper.Code.XmssBool
-public meta import EthXmss.Asm.X64.Wrapper.Code.XmssBool
 public import EthXmss.Asm.X64.Wrapper.Code.XmssChecked
 public meta import EthXmss.Asm.X64.Wrapper.Code.XmssChecked
 
 /-!
-# Symbolic execution of x86-64 wrapper blocks (`xmss_verify_bool`, `xmss_verify_checked`)
+# Symbolic execution of x86-64 `xmss_verify_checked` wrapper blocks
 -/
 
 namespace NativeRustcX64.Wrapper.Xmss
@@ -35,9 +33,6 @@ end
 
 -- One declaration at a time, to bound the memory of this module's kernel checks, as the generated modules do (`RustcIngest.Core.sequential`).
 set_option Elab.async false
-
-sym_block bool_b0 := exec XmssBool.b0 sCall
-sym_block bool_b1 := exec XmssBool.b1 sAfterCall
 
 sym_block chk_b0 := exec XmssChecked.b0 sNone
 sym_block chk_b1 := exec XmssChecked.b1 sNone
