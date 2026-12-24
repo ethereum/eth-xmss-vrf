@@ -1,6 +1,6 @@
 {
-  "challenge_module": "Challenge.Arm",
-  "solution_module": "XmssAsm.Arm",
+  "challenge_module": "EthXmss.Challenge.Arm",
+  "solution_module": "EthXmss.Proofs.XmssAsm.Arm",
   "theorem_names": [
     "XmssAsm.Arm.theorems_hold",
     "XmssAsm.Arm.linkedElfVerifyConfined"
