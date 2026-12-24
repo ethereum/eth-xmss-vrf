@@ -1,4 +1,4 @@
-//! Known-answer tests from the reference implementation (<https://github.com/ethereum/lean-xmss>),
+//! Known-answer tests from the reference implementation (<https://github.com/ethereum/lean-xmss-specs>),
 //! stored in `tests/lean_xmss/reference.hex`.
 
 use crate::unhex;

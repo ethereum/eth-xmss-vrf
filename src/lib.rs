@@ -1,5 +1,5 @@
 //! leanXMSS over Keccak-256: one height-32 Merkle tree over WOTS+C keys, conforming to the
-//! [leanXMSS specification](https://github.com/ethereum/lean-xmss).
+//! [leanXMSS specification](https://github.com/ethereum/lean-xmss-specs).
 //!
 //! leanXMSS is stateful: a key signs at `2^32` leaf indices, and must never sign two different
 //! messages at the same leaf index.

@@ -7,7 +7,7 @@ Node.js, Go, Java, Nim, and Zig).
 
 On Linux `x86_64` and `aarch64`, all bindings verify leanXMSS signatures using the formally
 verified assembly (`asm/signatures-{x86_64,aarch64}.s` and `asm/xmss-wrapper-{x86_64,aarch64}.s`,
-pinned by `asm/SHA256SUMS`) ported from [leanVM](https://github.com/leanEthereum/leanVM). Other
+pinned by `asm/SHA256SUMS` and proved in [`formal/`](../formal/README.md)). Other
 targets fall back to the pure Rust verifier in the root `lean_xmss` crate.
 
 Building from source on Linux requires `clang` and Rust's `llvm-tools` component

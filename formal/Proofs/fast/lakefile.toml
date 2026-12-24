@@ -1,0 +1,22 @@
+name = "fast"
+version = "0.1.0"
+defaultTargets = ["Fast"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+relaxedAutoImplicit = false
+pp.unicode.fun = true
+
+[[require]]
+name = "spec"
+path = "../../Spec"
+
+[[lean_lib]]
+name = "Fast"
+globs = ["Fast.Keccak", "Fast.Copy"]
+
+[[lean_lib]]
+name = "FastElaborators"
+roots = ["Fast.Copy"]
+precompileModules = true

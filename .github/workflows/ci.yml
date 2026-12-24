@@ -87,12 +87,20 @@ jobs:
         run: |
           sh bindings/native/scripts/stage-static.sh "${{ matrix.target }}" staged-native
           sh bindings/native/scripts/check-proved-objects.sh staged-native/liblean_xmss_native.a "${{ matrix.arch }}"
+          (cd bindings && cargo build --release -p lean-xmss-native)
       - name: Upload Linux x86_64 static archive
         if: matrix.name == 'linux-x86_64'
         uses: actions/upload-artifact@v4
         with:
           name: native-linux-x86_64
           path: staged-native/liblean_xmss_native.a
+          retention-days: 1
+      - name: Upload Linux shared library for ELF verification
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-so-${{ matrix.name }}
+          path: bindings/target/release/liblean_xmss_native.so
           retention-days: 1
 
   python:
@@ -211,3 +219,32 @@ jobs:
       - name: Test
         working-directory: bindings/zig
         run: zig build test -Doptimize=ReleaseSafe -Dnative-dir="$GITHUB_WORKSPACE/staged-native"
+
+  formal:
+    name: Formal verification (Lean 4)
+    needs: bindings-rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure clang is available
+        run: command -v clang >/dev/null || (sudo apt-get update && sudo apt-get install -y clang)
+      - name: Install elan
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-so-linux-x86_64
+          path: staged-so/x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-so-linux-aarch64
+          path: staged-so/aarch64
+      - name: Run formal verification checks
+        run: |
+          ./formal/check.sh \
+            --x64-so staged-so/x86_64/liblean_xmss_native.so \
+            --arm-so staged-so/aarch64/liblean_xmss_native.so \
+            --require-linked-elf \
+            --clean-cache

@@ -1,0 +1,16 @@
+name = "spec"
+version = "0.1.0"
+defaultTargets = ["Spec"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+relaxedAutoImplicit = false
+pp.unicode.fun = true
+
+# No external dependencies: imports only Lean core.
+# Normative scheme specification lives in https://github.com/ethereum/lean-xmss-specs.
+[[lean_lib]]
+name = "Spec"
+srcDir = ".."
+globs = ["Spec.Keccak", "Spec.Schemes.HashSignatures", "Spec.Schemes.LeanXmss"]

@@ -1,0 +1,62 @@
+# Formal Verification
+
+Lean 4 machine-code proofs (using [Kraken](https://github.com/kevaundray/kraken)) that the pinned
+Linux `x86_64` and `aarch64` assembly verifiers in [`asm/`](../asm/) implement leanXMSS
+verification (`Spec.Schemes.LeanXmss.verify`), preserve the calling convention, and only touch
+their stack frame and documented read-only input regions.
+
+## Normative Specification & Security Proofs
+
+The authoritative leanXMSS specification and SUF-CMA security proof live in
+**[ethereum/lean-xmss-specs](https://github.com/ethereum/lean-xmss-specs)**:
+
+- Normative scheme spec: [`formal/Scheme/Spec.lean`](https://github.com/ethereum/lean-xmss-specs/blob/main/formal/Scheme/Spec.lean)
+- Security proofs: [`formal/README.md`](https://github.com/ethereum/lean-xmss-specs/blob/main/formal/README.md)
+- Reference EVM verifier & Python signer: [`evm/`](https://github.com/ethereum/lean-xmss-specs/tree/main/evm)
+
+[`Spec/Schemes/LeanXmss.lean`](Spec/Schemes/LeanXmss.lean) states the pure Lean verifier
+specification (`LeanXmss.verify`) that the machine-code proofs target.
+
+## What Is Proved
+
+Both architectures export two end theorems, each pinned by `#guard_msgs` to Lean's three standard
+axioms (`[propext, Classical.choice, Quot.sound]`, zero `sorry`):
+
+- [`Proofs/lean_sig_asm/XmssAsm/X64.lean`](Proofs/lean_sig_asm/XmssAsm/X64.lean):
+  - `XmssAsm.X64.theorems_hold` — functional correctness, memory confinement, and System V ABI
+    preservation of `xmss_verify`, `xmss_verify_bool`, and `xmss_verify_checked` on x86-64.
+  - `XmssAsm.X64.linkedElfVerifyConfined` — any raw ELF64 binary accepted by the pure Lean
+    validator `verifyX64Elf` satisfies the confined verification theorems.
+- [`Proofs/lean_sig_asm/XmssAsm/Arm.lean`](Proofs/lean_sig_asm/XmssAsm/Arm.lean):
+  - `XmssAsm.Arm.theorems_hold` — functional correctness, memory confinement, and AAPCS64 ABI
+    preservation of `xmss_verify`, `xmss_verify_bool`, and `xmss_verify_checked` on AArch64.
+  - `XmssAsm.Arm.linkedElfVerifyConfined` — linked ELF64 binary theorem for AArch64.
+
+## How the Pinned Assembly Is Checked
+
+1. **Ingest faithfulness** ([`Proofs/lean_sig_asm/ingest/faithful.sh`](Proofs/lean_sig_asm/ingest/faithful.sh)):
+   Kraken re-prints the ingested Lean programs (`print-rustc-code-{x64,arm}`), assembles both the
+   re-printed assembly and `asm/{signatures,xmss-wrapper}-{x86_64,aarch64}.s` with `clang`, and
+   checks byte-for-byte and relocation equality via `compare.py`.
+2. **Known-answer tests** (`check-xmss-bytes-kat`): cross-checks `LeanXmss.verify` and the byte
+   model against [`tests/lean_xmss/known_answer.hex`](../tests/lean_xmss/known_answer.hex),
+   [`tests/lean_xmss/known_answer_rejects.hex`](../tests/lean_xmss/known_answer_rejects.hex), and
+   derived single-byte mutations (23 vectors total).
+3. **Linked-ELF verification** (`check-linked-elf-xmss-{x64,arm}`): pure Lean ELF64 parser and
+   x86-64/AArch64 instruction decoder that verifies the compiled `liblean_xmss_native.so` directly
+   from raw bytes.
+
+> Note: `asm/signatures-{x86_64,aarch64}.s` and `asm/xmss-wrapper-{x86_64,aarch64}.s` are pinned
+> rustc 1.99.1 fat-LTO artifacts (compiled without SIMD/FP registers because Kraken models
+> general-purpose registers only). Changing the Rust verifier does not automatically re-prove new
+> assembly — updating `asm/*.s` requires updating the corresponding basic-block proofs in
+> `Proofs/lean_sig_asm/`.
+
+## Running the Proofs
+
+Requires Lean 4 (`elan`, toolchain `leanprover/lean4:v4.36.0` from `lean-toolchain`), `clang`, and
+`python3`:
+
+```sh
+./formal/check.sh
+```

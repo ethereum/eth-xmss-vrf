@@ -1,0 +1,121 @@
+name = "bridge"
+version = "0.1.0"
+defaultTargets = [
+  "BridgeElf",
+  "BridgeRustcIngest",
+  "BridgeNative",
+  "XmssAsmStatement",
+  "NativeRustcArmCode",
+  "NativeRustcX64Code",
+]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+relaxedAutoImplicit = false
+# Kraken's `[Labels]` has no parameters; the loaded program supplies its instance.
+weak.linter.concreteInstances = false
+
+[[require]]
+name = "spec"
+path = "../Spec"
+
+[[require]]
+name = "Kraken"
+git = "https://github.com/kevaundray/kraken"
+rev = "6930e39c710ac5e5307612e985f97520858023ab"
+
+# Assembly inputs live at the repository root in `asm/`.
+[[input_file]]
+name = "rustcArmInputs"
+path = "../../asm/signatures-aarch64.s"
+
+[[input_file]]
+name = "rustcX64Inputs"
+path = "../../asm/signatures-x86_64.s"
+
+[[input_file]]
+name = "rustcArmAligns"
+path = "../../asm/signatures-aarch64.aligns"
+
+[[input_file]]
+name = "rustcX64Aligns"
+path = "../../asm/signatures-x86_64.aligns"
+
+[[input_file]]
+name = "rustcArmXmssWrapperAligns"
+path = "../../asm/xmss-wrapper-aarch64.aligns"
+
+[[input_file]]
+name = "rustcX64XmssWrapperAligns"
+path = "../../asm/xmss-wrapper-x86_64.aligns"
+
+[[input_file]]
+name = "rustcArmXmssWrapperInputs"
+path = "../../asm/xmss-wrapper-aarch64.s"
+
+[[input_file]]
+name = "rustcX64XmssWrapperInputs"
+path = "../../asm/xmss-wrapper-x86_64.s"
+
+[[lean_lib]]
+name = "BridgeElf"
+srcDir = ".."
+roots = []
+globs = ["Bridge.Elf.+"]
+
+[[lean_lib]]
+name = "BridgeRustcIngest"
+srcDir = ".."
+roots = []
+globs = ["Bridge.RustcIngest.+"]
+
+[[lean_lib]]
+name = "BridgeNative"
+srcDir = ".."
+roots = []
+globs = ["Bridge.NativeRustcArm.Rodata.Names", "Bridge.NativeRustcX64.Rodata.Names"]
+
+[[lean_lib]]
+name = "XmssAsmStatement"
+srcDir = ".."
+roots = []
+globs = ["Bridge.XmssAsm.Statement.+"]
+
+[[lean_lib]]
+name = "NativeRustcArmCode"
+srcDir = ".."
+roots = []
+globs = [
+  "Bridge.NativeRustcArm.Code.Common.+",
+  "Bridge.NativeRustcArm.Code.Xmss",
+  "Bridge.NativeRustcArm.Code.Xmss.+",
+  "Bridge.NativeRustcArm.Code.XmssAlign",
+  "Bridge.NativeRustcArm.Wrapper.Code.XmssBool",
+  "Bridge.NativeRustcArm.Wrapper.Code.XmssChecked",
+]
+needs = [
+  "@/rustcArmInputs",
+  "@/rustcArmAligns",
+  "@/rustcArmXmssWrapperInputs",
+  "@/rustcArmXmssWrapperAligns",
+]
+
+[[lean_lib]]
+name = "NativeRustcX64Code"
+srcDir = ".."
+roots = []
+globs = [
+  "Bridge.NativeRustcX64.Code.Common.+",
+  "Bridge.NativeRustcX64.Code.Xmss",
+  "Bridge.NativeRustcX64.Code.Xmss.+",
+  "Bridge.NativeRustcX64.Code.XmssAlign",
+  "Bridge.NativeRustcX64.Wrapper.Code.XmssBool",
+  "Bridge.NativeRustcX64.Wrapper.Code.XmssChecked",
+]
+needs = [
+  "@/rustcX64Inputs",
+  "@/rustcX64Aligns",
+  "@/rustcX64XmssWrapperInputs",
+  "@/rustcX64XmssWrapperAligns",
+]
