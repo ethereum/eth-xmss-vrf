@@ -1,10 +1,10 @@
 module
 
-public import Bridge.NativeRustcArm.Rodata.Names
+public import AsmModel.NativeRustcArm.Rodata.Names
 
-public import Bridge.Elf.Arm.Spec.Mem
-public import Bridge.Elf.Arm.Data
-public import Bridge.NativeRustcArm.Code.Common.Program
+public import AsmModel.Elf.Arm.Spec.Mem
+public import AsmModel.Elf.Arm.Data
+public import AsmModel.NativeRustcArm.Code.Common.Program
 public import NativeRustc.Keccak.Hasher
 
 /-!

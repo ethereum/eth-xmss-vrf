@@ -67,47 +67,42 @@ path = "verified_asm/xmss-wrapper-aarch64.s"
 name = "rustcX64XmssWrapperInputs"
 path = "verified_asm/xmss-wrapper-x86_64.s"
 
-# ---- Spec & statement libraries (zero proof imports) ----
+# ---- Spec, model & statement libraries (zero proof imports) ----
 
 [[lean_lib]]
 name = "Spec"
 globs = ["Spec.Keccak", "Spec.Schemes.HashSignatures", "Spec.Schemes.LeanXmss"]
 
 [[lean_lib]]
-name = "SpecEquiv"
+name = "Statement"
 roots = []
-globs = ["SpecEquiv.Statement"]
+globs = ["Statement.+"]
 
 [[lean_lib]]
-name = "BridgeElf"
+name = "AsmModelElf"
 roots = []
-globs = ["Bridge.Elf.+"]
+globs = ["AsmModel.Elf.+"]
 
 [[lean_lib]]
-name = "BridgeRustcIngest"
+name = "AsmModelRustcIngest"
 roots = []
-globs = ["Bridge.RustcIngest.+"]
+globs = ["AsmModel.RustcIngest.+"]
 
 [[lean_lib]]
-name = "BridgeNative"
+name = "AsmModelNative"
 roots = []
-globs = ["Bridge.NativeRustcArm.Rodata.Names", "Bridge.NativeRustcX64.Rodata.Names"]
-
-[[lean_lib]]
-name = "XmssAsmStatement"
-roots = []
-globs = ["Bridge.XmssAsm.Statement.+"]
+globs = ["AsmModel.NativeRustcArm.Rodata.Names", "AsmModel.NativeRustcX64.Rodata.Names"]
 
 [[lean_lib]]
 name = "NativeRustcArmCode"
 roots = []
 globs = [
-  "Bridge.NativeRustcArm.Code.Common.+",
-  "Bridge.NativeRustcArm.Code.Xmss",
-  "Bridge.NativeRustcArm.Code.Xmss.+",
-  "Bridge.NativeRustcArm.Code.XmssAlign",
-  "Bridge.NativeRustcArm.Wrapper.Code.XmssBool",
-  "Bridge.NativeRustcArm.Wrapper.Code.XmssChecked",
+  "AsmModel.NativeRustcArm.Code.Common.+",
+  "AsmModel.NativeRustcArm.Code.Xmss",
+  "AsmModel.NativeRustcArm.Code.Xmss.+",
+  "AsmModel.NativeRustcArm.Code.XmssAlign",
+  "AsmModel.NativeRustcArm.Wrapper.Code.XmssBool",
+  "AsmModel.NativeRustcArm.Wrapper.Code.XmssChecked",
 ]
 needs = [
   "@/rustcArmInputs",
@@ -120,12 +115,12 @@ needs = [
 name = "NativeRustcX64Code"
 roots = []
 globs = [
-  "Bridge.NativeRustcX64.Code.Common.+",
-  "Bridge.NativeRustcX64.Code.Xmss",
-  "Bridge.NativeRustcX64.Code.Xmss.+",
-  "Bridge.NativeRustcX64.Code.XmssAlign",
-  "Bridge.NativeRustcX64.Wrapper.Code.XmssBool",
-  "Bridge.NativeRustcX64.Wrapper.Code.XmssChecked",
+  "AsmModel.NativeRustcX64.Code.Common.+",
+  "AsmModel.NativeRustcX64.Code.Xmss",
+  "AsmModel.NativeRustcX64.Code.Xmss.+",
+  "AsmModel.NativeRustcX64.Code.XmssAlign",
+  "AsmModel.NativeRustcX64.Wrapper.Code.XmssBool",
+  "AsmModel.NativeRustcX64.Wrapper.Code.XmssChecked",
 ]
 needs = [
   "@/rustcX64Inputs",

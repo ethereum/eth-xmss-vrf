@@ -1,9 +1,9 @@
 module
 
 public import NativeRustcArm.XmssVerify.Blocks
-public meta import Bridge.NativeRustcArm.Code.Xmss.XmssVerify.Part1
-public meta import Bridge.NativeRustcArm.Code.Xmss.XmssVerify.Part2
-public meta import Bridge.NativeRustcArm.Code.Xmss.XmssVerify.Part3
+public meta import AsmModel.NativeRustcArm.Code.Xmss.XmssVerify.Part1
+public meta import AsmModel.NativeRustcArm.Code.Xmss.XmssVerify.Part2
+public meta import AsmModel.NativeRustcArm.Code.Xmss.XmssVerify.Part3
 
 /-!
 # The fold's blocks on AArch64, run by the symbolic executor

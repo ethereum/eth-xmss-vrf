@@ -1,7 +1,7 @@
 module
 
 public import Kraken.Mem
-public import Bridge.Elf.ReadRegions
+public import AsmModel.Elf.ReadRegions
 import all Kraken.Mem
 
 /-!

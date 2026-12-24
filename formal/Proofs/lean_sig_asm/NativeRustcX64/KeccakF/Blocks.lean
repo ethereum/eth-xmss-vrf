@@ -1,11 +1,11 @@
 module
 
-public import Bridge.NativeRustcX64.Rodata.Names
+public import AsmModel.NativeRustcX64.Rodata.Names
 
 public import Elf.X64.Sym
-public import Bridge.NativeRustcX64.Code.Common.KeccakF
+public import AsmModel.NativeRustcX64.Code.Common.KeccakF
 public import NativeRustcX64.Spec.Keccak
-public meta import Bridge.NativeRustcX64.Code.Common.KeccakF
+public meta import AsmModel.NativeRustcX64.Code.Common.KeccakF
 public meta import NativeRustcX64.Spec.Keccak
 
 /-!

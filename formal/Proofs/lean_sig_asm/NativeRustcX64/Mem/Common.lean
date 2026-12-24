@@ -1,7 +1,7 @@
 module
 
 public import Elf.X64.Sym
-public import Bridge.Elf.X64.Spec.Mem
+public import AsmModel.Elf.X64.Spec.Mem
 
 /-!
 # What `memcpy`'s and `memset`'s proofs share

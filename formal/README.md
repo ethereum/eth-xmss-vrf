@@ -19,12 +19,12 @@ The authoritative leanXMSS specification and SUF-CMA security proof live in
 
 Everything lives in a single Lake package ([`lakefile.toml`](lakefile.toml)):
 
-- **[`Challenge/`](Challenge/)** & **`comparator-{spec,x64,arm}.json`** — imports only `Spec/`,
-  `SpecEquiv/`, and `Bridge/` (no `Proofs/` imports) and states all 5 headline theorems across
-  three modules (x86-64 and AArch64 are separate because Kraken defines the same root names per
-  architecture). `lake comparator` independently verifies in a `bwrap` sandbox that the proof
-  modules (`SpecEquivProof`, `XmssAsm.X64`, `XmssAsm.Arm`) prove those exact theorem types using
-  only `[propext, Quot.sound, Classical.choice]`:
+- **[`Challenge/`](Challenge/)** & **`comparator-{spec,x64,arm}.json`** — imports only `Statement/`
+  (no `Proofs/` imports) and states all 5 headline theorems across three modules (x86-64 and
+  AArch64 are separate because Kraken defines the same root names per architecture).
+  `lake comparator` independently verifies in a `bwrap` sandbox that the proof modules
+  (`SpecEquivProof`, `XmssAsm.X64`, `XmssAsm.Arm`) prove those exact theorem types using only
+  `[propext, Quot.sound, Classical.choice]`:
   1. `SpecEquiv.verify_eq_spec` — `(leanXMSS.Spec.scheme b).verify` from `ethereum/lean-xmss-specs`
      (`v0.2`) agrees with `LeanXmss.verify` for every pruning height `b ≤ 32` under concrete
      `Keccak-f[1600]`.
@@ -36,9 +36,11 @@ Everything lives in a single Lake package ([`lakefile.toml`](lakefile.toml)):
      preservation of `xmss_verify`, `xmss_verify_bool`, and `xmss_verify_checked` on AArch64.
   5. `XmssAsm.Arm.linkedElfVerifyConfined` — linked ELF64 binary theorem for AArch64.
 - **`Spec/`** — pure Lean verifier specification (`LeanXmss.verify`).
-- **`SpecEquiv/`** — normative-spec equivalence statement (`Statement.lean`).
-- **`Bridge/`** — assembly ingestion (`verified_asm/*.s`), ELF64 parser/decoders, and machine-code
-  theorem statements (`XmssAsm.Statement.*`).
+- **`AsmModel/`** — assembly ingestion (`verified_asm/*.s`), ingested x86-64/AArch64 programs, and
+  ELF64 parser/decoders (`verifyX64Elf`, `verifyArmElf`). (Prefixed `AsmModel` to avoid colliding
+  with `lean-xmss-specs`'s cryptographic `Model` root.)
+- **`Statement/`** — all headline theorem statements (`SpecEquiv.lean`, `Sizes.lean`,
+  `{X64,BinaryX64,Arm,BinaryArm}.lean`).
 - **`Proofs/`** — all proofs (`spec_equiv/`, `lean_sig_asm/`, `elf/`, `fast/`).
 - **`verified_asm/`** — pinned rustc 1.99.1 assembly artifacts (`SHA256SUMS`).
 

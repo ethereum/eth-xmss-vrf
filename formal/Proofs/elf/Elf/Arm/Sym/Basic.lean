@@ -1,6 +1,6 @@
 module
 
-public import Bridge.Elf.Arm.Basic
+public import AsmModel.Elf.Arm.Basic
 public import Elf.Arm.Sym.State
 
 /-!

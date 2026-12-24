@@ -1,6 +1,6 @@
 module
 
-public import Bridge.NativeRustcX64.Code.Xmss.XmssVerify.Names
+public import AsmModel.NativeRustcX64.Code.Xmss.XmssVerify.Names
 
 public import NativeRustcX64.XmssVerify.Compose
 

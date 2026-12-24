@@ -2,8 +2,8 @@ module
 
 public import NativeRustcX64.Mem.Common
 meta import NativeRustcX64.Mem.Common
-public import Bridge.NativeRustcX64.Code.Common.Memset
-meta import Bridge.NativeRustcX64.Code.Common.Memset
+public import AsmModel.NativeRustcX64.Code.Common.Memset
+meta import AsmModel.NativeRustcX64.Code.Common.Memset
 
 /-!
 # `memset`'s blocks, run by the symbolic executor

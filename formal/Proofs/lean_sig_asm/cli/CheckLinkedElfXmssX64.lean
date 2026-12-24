@@ -1,6 +1,6 @@
 module
 
-import Bridge.XmssAsm.Statement.BinaryX64
+import Statement.BinaryX64
 
 /-!
 # Pure Lean linked-ELF verifier CLI for x86-64 leanXMSS (`check-linked-elf-xmss-x64`)

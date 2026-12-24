@@ -1,6 +1,6 @@
 module
 
-public import Bridge.Elf.X64.Spec.Got
+public import AsmModel.Elf.X64.Spec.Got
 public import Elf.X64.Sym.Run
 
 /-!

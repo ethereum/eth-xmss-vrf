@@ -1,10 +1,10 @@
 module
 
 public import Elf.Arm.Sym
-public import Bridge.NativeRustcArm.Wrapper.Code.XmssBool
-public meta import Bridge.NativeRustcArm.Wrapper.Code.XmssBool
-public import Bridge.NativeRustcArm.Wrapper.Code.XmssChecked
-public meta import Bridge.NativeRustcArm.Wrapper.Code.XmssChecked
+public import AsmModel.NativeRustcArm.Wrapper.Code.XmssBool
+public meta import AsmModel.NativeRustcArm.Wrapper.Code.XmssBool
+public import AsmModel.NativeRustcArm.Wrapper.Code.XmssChecked
+public meta import AsmModel.NativeRustcArm.Wrapper.Code.XmssChecked
 
 /-!
 # Symbolic execution of AArch64 wrapper blocks (`xmss_verify_bool`, `xmss_verify_checked`)

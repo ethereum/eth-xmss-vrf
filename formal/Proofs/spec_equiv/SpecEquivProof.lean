@@ -1,12 +1,12 @@
 module
 
-public import SpecEquiv.Statement
+public import Statement.SpecEquiv
 import all Batteries.Data.List.Basic
 
 /-!
 # Proof: equivalence between `ethereum/lean-xmss-specs` and `Spec.Schemes.LeanXmss`
 
-Proves `SpecEquiv.VerifyEqSpec` (stated in `SpecEquiv.Statement`) and pins its axiom footprint
+Proves `SpecEquiv.VerifyEqSpec` (stated in `Statement.SpecEquiv`) and pins its axiom footprint
 to Lean's three standard axioms.
 -/
 

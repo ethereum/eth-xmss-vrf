@@ -1,16 +1,16 @@
 module
 
-public import Bridge.NativeRustcX64.Code.Common.Finalize.Names
-public import Bridge.NativeRustcX64.Code.Common.Hash.Names
-public import Bridge.NativeRustcX64.Code.Common.KeccakF.Names
-public import Bridge.NativeRustcX64.Code.Common.Memcpy.Names
-public import Bridge.NativeRustcX64.Code.Common.Memset.Names
-public import Bridge.NativeRustcX64.Code.Common.Update.Names
+public import AsmModel.NativeRustcX64.Code.Common.Finalize.Names
+public import AsmModel.NativeRustcX64.Code.Common.Hash.Names
+public import AsmModel.NativeRustcX64.Code.Common.KeccakF.Names
+public import AsmModel.NativeRustcX64.Code.Common.Memcpy.Names
+public import AsmModel.NativeRustcX64.Code.Common.Memset.Names
+public import AsmModel.NativeRustcX64.Code.Common.Update.Names
 
 public import NativeRustcX64.Spec.Keccak
 public import NativeRustcX64.Callees
 public import NativeRustc.Xmss.SigMem
-public import Bridge.NativeRustcX64.Code.Xmss.XmssVerify
+public import AsmModel.NativeRustcX64.Code.Xmss.XmssVerify
 
 /-!
 # `xmss_verify` on x86-64: its map, its frame, its regions

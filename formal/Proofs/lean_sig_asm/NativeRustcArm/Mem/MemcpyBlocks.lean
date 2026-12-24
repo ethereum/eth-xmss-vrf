@@ -2,8 +2,8 @@ module
 
 public import NativeRustcArm.Mem.Common
 meta import NativeRustcArm.Mem.Common
-public import Bridge.NativeRustcArm.Code.Common.Memcpy
-meta import Bridge.NativeRustcArm.Code.Common.Memcpy
+public import AsmModel.NativeRustcArm.Code.Common.Memcpy
+meta import AsmModel.NativeRustcArm.Code.Common.Memcpy
 
 /-!
 # `memcpy`'s blocks, run by the symbolic executor

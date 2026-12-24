@@ -1,13 +1,13 @@
 module
 
-public import SpecEquiv.Statement
+public import Statement.SpecEquiv
 
 @[expose] public section
 
 /-!
 # Comparator challenge: normative spec equivalence
 
-Imports only `SpecEquiv.Statement` (no `Proofs/` modules). Checked by
+Imports only `Statement.SpecEquiv` (no `Proofs/` modules). Checked by
 `lake comparator --config comparator-spec.json` against `SpecEquivProof`.
 -/
 

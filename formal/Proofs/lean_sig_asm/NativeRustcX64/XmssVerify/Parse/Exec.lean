@@ -1,7 +1,7 @@
 module
 
 public import NativeRustcX64.XmssVerify.Parse.State
-public meta import Bridge.NativeRustcX64.Code.Xmss.XmssVerify.Part0
+public meta import AsmModel.NativeRustcX64.Code.Xmss.XmssVerify.Part0
 public meta import NativeRustcX64.XmssVerify.Parse.State
 
 /-!

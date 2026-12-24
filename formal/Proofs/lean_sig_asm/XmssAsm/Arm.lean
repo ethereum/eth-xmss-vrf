@@ -1,7 +1,7 @@
 module
 
-public import Bridge.XmssAsm.Statement.Arm
-public import Bridge.XmssAsm.Statement.BinaryArm
+public import Statement.Arm
+public import Statement.BinaryArm
 public import NativeRustcArm.Xmss
 public import NativeRustcArm.Wrapper.Xmss.Proof
 public import Elf.Arm.Frame

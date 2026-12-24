@@ -1,6 +1,6 @@
 module
 
-public import Bridge.NativeRustcX64.Code.Common.Finalize.Names
+public import AsmModel.NativeRustcX64.Code.Common.Finalize.Names
 
 public import NativeRustcX64.Hasher.Bytes
 public import NativeRustcX64.Hasher.FinalizeExec

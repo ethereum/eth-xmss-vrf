@@ -1,11 +1,11 @@
 module
 
 import Kraken.X64.PrintATT
-import Bridge.NativeRustcX64.Code.Xmss
-import Bridge.NativeRustcX64.Code.XmssAlign
-import Bridge.NativeRustcX64.Wrapper.Code.XmssBool
-import Bridge.NativeRustcX64.Wrapper.Code.XmssChecked
-import Bridge.NativeRustcX64.Code.Common.Program
+import AsmModel.NativeRustcX64.Code.Xmss
+import AsmModel.NativeRustcX64.Code.XmssAlign
+import AsmModel.NativeRustcX64.Wrapper.Code.XmssBool
+import AsmModel.NativeRustcX64.Wrapper.Code.XmssChecked
+import AsmModel.NativeRustcX64.Code.Common.Program
 
 /-!
 # `print-rustc-code-x64`

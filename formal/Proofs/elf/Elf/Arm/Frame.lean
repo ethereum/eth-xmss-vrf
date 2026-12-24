@@ -1,7 +1,7 @@
 module
 
-public import Bridge.Elf.Arm.Host
-public import Bridge.Elf.Arm.Basic
+public import AsmModel.Elf.Arm.Host
+public import AsmModel.Elf.Arm.Basic
 public import Elf.MemMono
 import all Kraken.AArch64.Semantics
 import all Kraken.AArch64.OmniSemantics

@@ -2,7 +2,7 @@ module
 
 public import NativeRustcX64.Xmss
 public import NativeRustcX64.Wrapper.Xmss.Exec
-public import Bridge.XmssAsm.Statement.Sizes
+public import Statement.Sizes
 public import Elf.X64.Frame
 
 /-!

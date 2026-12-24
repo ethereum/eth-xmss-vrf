@@ -1,7 +1,7 @@
 module
 
 public import NativeRustcArm.XmssVerify.Blocks
-public meta import Bridge.NativeRustcArm.Code.Xmss.XmssVerify
+public meta import AsmModel.NativeRustcArm.Code.Xmss.XmssVerify
 
 /-!
 # The chains' blocks on AArch64, run by the symbolic executor

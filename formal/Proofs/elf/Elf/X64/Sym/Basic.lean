@@ -1,6 +1,6 @@
 module
 
-public import Bridge.Elf.X64.Basic
+public import AsmModel.Elf.X64.Basic
 public import Elf.X64.Sym.State
 
 /-!

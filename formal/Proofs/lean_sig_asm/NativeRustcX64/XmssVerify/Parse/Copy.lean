@@ -1,7 +1,7 @@
 module
 
 public import NativeRustcX64.XmssVerify.Parse.Loop
-public import Bridge.NativeRustcX64.Code.Common.Memcpy.Names
+public import AsmModel.NativeRustcX64.Code.Common.Memcpy.Names
 
 /-!
 # The parse, part 3: the parsed signature assembled (`b2`, `b3`, x86-64)
