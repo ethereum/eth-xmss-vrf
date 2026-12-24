@@ -1,13 +1,11 @@
 # eth-xmss-vrf
 
-Rust implementation and multi-language bindings for Ethereum's post-quantum validator primitives:
+Rust implementation and multi-language bindings for Ethereum's post-quantum validator primitives. There are two primitives:
 
-- **leanXMSS** (`eth_xmss_vrf::xmss`): stateful hash-based signature scheme over Keccak-256 (`h = 32`, WOTS+C `v = 80, w = 4, T = 160`, 40 B public key, 32 B seed, 40 B message, 2,264 B signature).
-- **leanVRF** (`eth_xmss_vrf::vrf`): slotted hash-based VRF over SHAKE256 (`h = 32`, `2^32` slots, 40 B public key / output, 32 B seed, 1,320 B proof, 33 SHAKE256 permutations to verify).
+- **leanXMSS**: a stateful hash-based signature scheme over Keccak-256
+- **leanVRF**: a hash-based indexed VRF over SHAKE256. Concretely, it is a merkle tree with 40 byte hash digests.
 
-The core crate is `#![forbid(unsafe_code)]` with `no_std` verification for both XMSS and VRF, parallel CPU keygen, and optional cross-platform `wgpu` GPU keygen (`--features gpu`). On Linux `x86_64` and `aarch64`, the bindings verify XMSS signatures using formally verified assembly ([`formal/`](formal/README.md)).
-
-> Stateful XMSS: never sign two different messages at the same leaf index, and never reuse an XMSS seed across two pruning heights `b`.
+On Linux `x86_64` and `aarch64`, the bindings verify XMSS signatures using formally verified assembly ([`formal/`](formal/README.md)).
 
 ## Installation
 
@@ -28,7 +26,7 @@ pip install "git+https://github.com/ethereum/eth-xmss-vrf.git@v0.1.0#subdirector
 ### Node
 
 ```sh
-npm i @ethereum/eth-xmss-vrf@0.1.0
+npm i <TODO>
 ```
 
 ### Java
@@ -36,7 +34,7 @@ npm i @ethereum/eth-xmss-vrf@0.1.0
 Requires Java 25 ([docs](bindings/java/README.md)):
 
 ```kotlin
-implementation("org.ethereum:eth-xmss-vrf:0.1.0")
+<TODO>
 ```
 
 ### Go
@@ -87,15 +85,19 @@ cargo run --release -- vrf keygen --out ./vrf-key --first 0 --last 1048575
 
 ## Benchmarks
 
+To run the benchmarks:
+
 ```sh
 RUSTFLAGS="-C target-cpu=native" cargo bench --locked --bench eth_xmss_vrf  # CPU core crate (XMSS + VRF)
 cargo bench --locked --features gpu --bench gpu_keygen  # XMSS GPU keygen (Vulkan / Metal / DX12)
 (cd bindings && cargo bench --locked -p proved-xmss --bench verify)  # Pure Rust vs. proved Linux asm verify
 ```
 
-### NUC14RVH-B (XMSS)
+### NUC 14 (XMSS)
 
-Intel Core Ultra 7 155H (16c/22t) with integrated Intel Arc Graphics (Vulkan), Ubuntu 24.04 (`x86_64`, `target-cpu=native`; proved asm via bindings benchmark):
+NUC14 satisfies the requirements of EIP-7870.
+
+Intel Core Ultra 7 155H (16c/22t) with integrated Intel Arc Graphics (Vulkan):
 
 | Operation | CPU | GPU (`wgpu` / Intel Arc) |
 | --- | ---: | ---: |
@@ -113,7 +115,9 @@ Extrapolating linearly from `b=27`, a full `b=32` (`2^32`-leaf) keygen takes ~7.
 
 ### Desktop GPU reference: RTX 5090 (XMSS)
 
-AMD Ryzen 9 7950X3D (16c/32t, `target-cpu=native`) and NVIDIA GeForce RTX 5090 (Linux `x86_64`):
+If one has a GPU, then keygen can be significantly faster. Below we show numbers on a powerful server.
+
+AMD Ryzen 9 7950X3D (16c/32t) and NVIDIA GeForce RTX 5090:
 
 | Operation | Ryzen 9 7950X3D | RTX 5090 (`wgpu`) |
 | --- | ---: | ---: |
