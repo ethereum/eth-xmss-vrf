@@ -18,10 +18,13 @@ The authoritative leanXMSS specification and SUF-CMA security proof live in
 ## Package Layout
 
 Everything lives in a single Lake package ([`lakefile.toml`](lakefile.toml)) under the `EthXmss.*`
-namespace (avoiding module-root collisions with `ethereum/lean-xmss-specs` and other dependencies):
+and `EthVRF.*` namespaces (avoiding module-root collisions with `ethereum/lean-xmss-specs` and
+other dependencies):
+
+### `EthXmss/`
 
 - **[`EthXmss/Challenge/`](EthXmss/Challenge/)** & **`comparator-{spec,x64,arm}.json`** — imports
-  only `EthXmss.Statements.*` (no `Proofs/` imports) and states all 5 headline theorems across
+  only `EthXmss.Statements.*` (no `Proofs/` imports) and states all 5 XMSS headline theorems across
   three modules (x86-64 and AArch64 are separate because Kraken defines the same root names per
   architecture). `lake comparator` independently verifies in a `bwrap` sandbox that the proof
   modules (`EthXmss.Proofs.SpecEquiv`, `EthXmss.Proofs.XmssAsm.{X64,Arm}`) prove those exact
@@ -45,19 +48,28 @@ namespace (avoiding module-root collisions with `ethereum/lean-xmss-specs` and o
   and verification CLIs in `Cli/`).
 - **`verified_asm/`** — pinned rustc 1.99.1 assembly artifacts (`SHA256SUMS`).
 
+### `EthVRF/`
+
+- **`EthVRF/Spec/`** — executable Lean 4 specification of leanVRF over SHAKE256
+  ([`Shake.lean`](EthVRF/Spec/Shake.lean), [`LeanVrf.lean`](EthVRF/Spec/LeanVrf.lean)), matching
+  [`doc/lean_vrf/main.tex`](../doc/lean_vrf/main.tex) and `src/vrf/mod.rs`.
+- **`EthVRF/Statements/Correctness.lean`** & **[`EthVRF/Challenge/Correctness.lean`](EthVRF/Challenge/Correctness.lean)** (`comparator-vrf.json`) — states `LeanVrf.VerifyProveCorrect` (for every seed, every pruned or full slot range `[first, last]` within `0..2^32 - 1`, and every `slot ∈ [first, last]`, `verifyBytes` accepts `proveBytes` against `publicKeyBytes`).
+- **`EthVRF/Proofs/`** — proves `LeanVrf.verify_prove_correct` (checked by `lake comparator --config comparator-vrf.json`) and provides `check-vrf-kat`, which cross-checks `publicKeyBytes`, `proveBytes`, and `verifyBytes` against all 15 shared vectors in `tests/lean_vrf/`.
+
 ## How the Pinned Assembly Is Checked
 
-1. **Comparator check** (`lake comparator --config comparator-{spec,x64,arm}.json`): sandboxed check
-   of [`EthXmss/Challenge/`](EthXmss/Challenge/) against `EthXmss.Proofs.SpecEquiv` and
-   `EthXmss.Proofs.XmssAsm.{X64,Arm}` for statement equality, axioms, and kernel acceptance.
+1. **Comparator check** (`lake comparator --config comparator-{spec,x64,arm,vrf}.json`): sandboxed
+   check of [`EthXmss/Challenge/`](EthXmss/Challenge/) and
+   [`EthVRF/Challenge/Correctness.lean`](EthVRF/Challenge/Correctness.lean) against the proof
+   modules for statement equality, axioms, and kernel acceptance.
 2. **Ingest faithfulness** ([`scripts/faithful.sh`](scripts/faithful.sh)):
    Kraken re-prints the ingested Lean programs (`print-rustc-code-{x64,arm}`), assembles both the
    re-printed assembly and `verified_asm/{signatures,xmss-wrapper}-{x86_64,aarch64}.s` with `clang`, and
    checks byte-for-byte and relocation equality via `compare.py`.
-3. **Known-answer tests** (`check-xmss-bytes-kat`): cross-checks `LeanXmss.verify` and the byte
-   model against [`tests/lean_xmss/known_answer.hex`](../tests/lean_xmss/known_answer.hex),
-   [`tests/lean_xmss/known_answer_rejects.hex`](../tests/lean_xmss/known_answer_rejects.hex), and
-   derived single-byte mutations (23 vectors total).
+3. **Known-answer tests** (`check-xmss-bytes-kat` & `check-vrf-kat`): cross-checks `LeanXmss.verify`
+   and `LeanVrf.{publicKeyBytes, proveBytes, verifyBytes}` against
+   [`tests/lean_xmss/`](../tests/lean_xmss/) (23 vectors) and
+   [`tests/lean_vrf/`](../tests/lean_vrf/) (15 vectors).
 4. **Linked-ELF verification** (`check-linked-elf-xmss-{x64,arm}`): pure Lean ELF64 parser and
    x86-64/AArch64 instruction decoder that verifies the compiled `libeth_xmss_vrf_native.so` directly
    from raw bytes.

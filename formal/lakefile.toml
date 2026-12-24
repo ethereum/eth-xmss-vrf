@@ -2,6 +2,7 @@ name = "eth-xmss-formal"
 version = "0.1.0"
 defaultTargets = [
   "EthXmssProofs",
+  "EthVrfProofs",
 ]
 
 [leanOptions]
@@ -208,3 +209,30 @@ srcDir = "EthXmss/Proofs/Cli"
 name = "check-xmss-bytes-kat"
 root = "CheckXmssBytesKat"
 srcDir = "EthXmss/Proofs/Cli"
+
+# ---- EthVRF spec, statements, proofs, challenge & KAT CLI ----
+
+[[lean_lib]]
+name = "EthVrfSpec"
+roots = []
+globs = ["EthVRF.Spec.Shake", "EthVRF.Spec.LeanVrf"]
+
+[[lean_lib]]
+name = "EthVrfStatements"
+roots = []
+globs = ["EthVRF.Statements.+"]
+
+[[lean_lib]]
+name = "EthVrfProofs"
+roots = ["EthVRF.Proofs.Correctness"]
+globs = ["EthVRF.Proofs.Correctness"]
+
+[[lean_lib]]
+name = "EthVrfChallenge"
+roots = ["EthVRF.Challenge.Correctness"]
+leanOptions = { warningAsError = false, autoImplicit = false, relaxedAutoImplicit = false, pp.unicode.fun = true }
+
+[[lean_exe]]
+name = "check-vrf-kat"
+root = "CheckVrfKat"
+srcDir = "EthVRF/Proofs/Cli"

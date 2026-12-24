@@ -8,7 +8,7 @@ Rust implementation and multi-language bindings for Ethereum's post-quantum vali
 ## Specifications
 
 - **leanXMSS specification & security proofs**: [ethereum/lean-xmss-specs](https://github.com/ethereum/lean-xmss-specs) ([`formal/Scheme/Spec.lean`](https://github.com/ethereum/lean-xmss-specs/blob/v0.2/formal/Scheme/Spec.lean)), conforming to `v0.2`.
-- **leanVRF specification**: [`doc/lean_vrf/main.tex`](doc/lean_vrf/main.tex).
+- **leanVRF specification**: [`formal/EthVRF/Spec/LeanVrf.lean`](formal/EthVRF/Spec/LeanVrf.lean) (Lean 4 spec & correctness proof, cross-checked against `tests/lean_vrf/`) and [`doc/lean_vrf/main.tex`](doc/lean_vrf/main.tex).
 
 The VRF is currently specified in this repository, since its just a merkle tree. However this will be moved in the future.
 
