@@ -15,7 +15,7 @@ calls `keccak256::hash` of the 124 bytes at `2736` into `440`: `message_digest`.
 
 namespace NativeRustcX64.XmssVerifyProof.Digest
 
-open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify LeanVM.Protocol.KeccakHash
+open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify EthXmss.Protocol.KeccakHash
 
 public section
 

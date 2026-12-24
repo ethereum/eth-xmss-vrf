@@ -18,7 +18,7 @@ The sponge's blocks read as words: a lane of a byte string is its eight bytes' l
 
 namespace Native.Keccak.Proof
 
-open LeanVM.Semantics LeanVM.Protocol.KeccakHash
+open EthXmss.Semantics EthXmss.Protocol.KeccakHash
 
 /-! ## A lane's bits -/
 
@@ -292,7 +292,7 @@ theorem absorbWith_zero (A : KeccakState) (D : List UInt8) :
 theorem keccak256_lane (data : List UInt8) {k : Nat} (hk : k < 4) :
     (keccak256 data)[k] =
       Keccak.lane (absorbWith perm (data.length / 136) (Vector.replicate 25 0) data) k := by
-  rw [keccak256, LeanVM.Fast.Keccak.keccak256With_id]
+  rw [keccak256, EthXmss.Fast.Keccak.keccak256With_id]
   interval_cases k <;> rfl
 
 /-- **The state before the last permutation**: lane `i` is the lane XOR the remaining word

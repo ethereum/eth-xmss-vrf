@@ -14,7 +14,7 @@ with X8 the last chain value's address in the raw signature.
 namespace NativeRustcArm.XmssVerifyProof.Parse
 
 open NativeRustc NativeRustc.Xmss NativeRustcArm.Sym NativeRustcArm.Xmss.XmssVerify
-  LeanVM.Protocol.KeccakHash
+  EthXmss.Protocol.KeccakHash
 
 public section
 

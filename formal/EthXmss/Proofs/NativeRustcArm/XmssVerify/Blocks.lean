@@ -23,7 +23,7 @@ whole (`rev_word_bytes`); a `u32` zero-extended (`wordBytes_u32`).
 
 namespace NativeRustcArm.XmssVerifyProof
 
-open NativeRustc NativeRustc.Xmss NativeRustcArm.Sym LeanVM.Protocol.KeccakHash
+open NativeRustc NativeRustc.Xmss NativeRustcArm.Sym EthXmss.Protocol.KeccakHash
 
 public section
 

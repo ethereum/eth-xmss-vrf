@@ -297,7 +297,7 @@ theorem rcAt (hpre : r.Pre) {m : MachineData} (hc : r.AtCall m) {n : Nat}
     (hn : n ≤ finalizeStack) : RcAt m n := by
   obtain ⟨hrc, hw, hA⟩ := hpre.2.1
   have hlen : rcBytes.length = 192 := by
-    rw [show rcBytes = Native.Keccak.wordsBytes LeanVM.Parameters.keccakRC from rfl,
+    rw [show rcBytes = Native.Keccak.wordsBytes EthXmss.Parameters.keccakRC from rfl,
       Native.Keccak.Proof.length_wordsBytes]
     rfl
   exact ⟨r.bytesAt_entry hpre hc.2.2.1 hrc (hlen ▸ hA) (hlen ▸ hw), hw, r.apart_below hpre hc hn hA⟩

@@ -15,7 +15,7 @@ restores the callee-saved registers and X30 from the frame and SP, and returns.
 
 namespace NativeRustcArm.KeccakF
 
-open NativeRustcArm.Sym NativeRustc NativeRustc.Keccak LeanVM.Semantics NativeRustcArm
+open NativeRustcArm.Sym NativeRustc NativeRustc.Keccak EthXmss.Semantics NativeRustcArm
 
 public section
 

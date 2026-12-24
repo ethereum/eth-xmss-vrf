@@ -42,7 +42,7 @@ private theorem runWith_map {α β : Type} (f : α → β) (c : leanXMSS.Spec.Pe
 private theorem runWith_queryPermutation
     (hfwd : ∀ x, impl (.inr (.forward x)) = leanXMSS.Keccak.keccakF1600 x)
     (x : leanXMSS.Model.KeccakState) :
-    runWith impl (leanXMSS.Model.queryPermutation x) = LeanVM.Semantics.keccakF1600 x := by
+    runWith impl (leanXMSS.Model.queryPermutation x) = EthXmss.Semantics.keccakF1600 x := by
   simp [runWith, leanXMSS.Model.queryPermutation, hfwd]
   rfl
 
@@ -66,27 +66,27 @@ private theorem runWith_mapM {α β : Type} (f : α → leanXMSS.Spec.Perm β) (
 
 private theorem runWith_absorbBlockWith
     (hfwd : ∀ x, impl (.inr (.forward x)) = leanXMSS.Keccak.keccakF1600 x)
-    (state : LeanVM.Semantics.KeccakState) (block : List UInt8) :
+    (state : EthXmss.Semantics.KeccakState) (block : List UInt8) :
     runWith impl (leanXMSS.Keccak.absorbBlockWith leanXMSS.Model.queryPermutation state block) =
-    Id.run (LeanVM.Protocol.KeccakHash.absorbBlockWith
-      (fun s => (pure (LeanVM.Semantics.keccakF1600 s) : Id _)) state block) := by
-  unfold leanXMSS.Keccak.absorbBlockWith LeanVM.Protocol.KeccakHash.absorbBlockWith
+    Id.run (EthXmss.Protocol.KeccakHash.absorbBlockWith
+      (fun s => (pure (EthXmss.Semantics.keccakF1600 s) : Id _)) state block) := by
+  unfold leanXMSS.Keccak.absorbBlockWith EthXmss.Protocol.KeccakHash.absorbBlockWith
   rw [runWith_queryPermutation impl hfwd]
   rfl
 
 private theorem runWith_absorbWith
     (hfwd : ∀ x, impl (.inr (.forward x)) = leanXMSS.Keccak.keccakF1600 x)
-    (k : Nat) (state : LeanVM.Semantics.KeccakState) (data : List UInt8) :
+    (k : Nat) (state : EthXmss.Semantics.KeccakState) (data : List UInt8) :
     runWith impl (leanXMSS.Keccak.absorbWith leanXMSS.Model.queryPermutation
       leanXMSS.Keccak.padFirst k state data) =
-    Id.run (LeanVM.Protocol.KeccakHash.absorbWith
-      (fun s => (pure (LeanVM.Semantics.keccakF1600 s) : Id _)) k state data) := by
+    Id.run (EthXmss.Protocol.KeccakHash.absorbWith
+      (fun s => (pure (EthXmss.Semantics.keccakF1600 s) : Id _)) k state data) := by
   induction k generalizing state data with
   | zero =>
-    unfold leanXMSS.Keccak.absorbWith LeanVM.Protocol.KeccakHash.absorbWith
+    unfold leanXMSS.Keccak.absorbWith EthXmss.Protocol.KeccakHash.absorbWith
     exact runWith_absorbBlockWith impl hfwd state _
   | succ k ih =>
-    unfold leanXMSS.Keccak.absorbWith LeanVM.Protocol.KeccakHash.absorbWith
+    unfold leanXMSS.Keccak.absorbWith EthXmss.Protocol.KeccakHash.absorbWith
     rw [runWith_bind, runWith_absorbBlockWith impl hfwd]
     exact ih _ _
 
@@ -95,7 +95,7 @@ private theorem runWith_keccak256
     (data : List UInt8) :
     runWith impl (leanXMSS.Spec.keccak256 data) = HashSig.keccak data := by
   unfold leanXMSS.Spec.keccak256 leanXMSS.Keccak.keccak256With
-  unfold HashSig.keccak LeanVM.Protocol.KeccakHash.keccak256 LeanVM.Protocol.KeccakHash.keccak256With
+  unfold HashSig.keccak EthXmss.Protocol.KeccakHash.keccak256 EthXmss.Protocol.KeccakHash.keccak256With
   rw [runWith_map, runWith_bind, runWith_absorbWith impl hfwd, runWith_pure]
   rfl
 
@@ -143,7 +143,7 @@ private theorem adrs_eq (typ kp w2 w3 : Nat) :
 /-! ## Digit extraction (`digits` vs `base2b`) -/
 
 private theorem keccak_length (data : List UInt8) : (HashSig.keccak data).length = 32 := by
-  unfold HashSig.keccak LeanVM.Protocol.KeccakHash.digestBytes LeanVM.Protocol.KeccakHash.wordBytes
+  unfold HashSig.keccak EthXmss.Protocol.KeccakHash.digestBytes EthXmss.Protocol.KeccakHash.wordBytes
   simp
 
 private theorem ofBigEndian_append (xs ys : List UInt8) :

@@ -35,7 +35,7 @@ The end theorem is `XmssAsm.X64.theorems_hold : Theorems`, proved in
 
 namespace XmssAsm.Statement.X64
 
-open NativeRustc NativeRustcX64 LeanVM.Protocol.KeccakHash XmssAsm.Statement
+open NativeRustc NativeRustcX64 EthXmss.Protocol.KeccakHash XmssAsm.Statement
 
 /-- The bytes rustc's assembly holds at the Keccak round-constants label, in the shared functions'
 program. -/

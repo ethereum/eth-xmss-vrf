@@ -19,7 +19,7 @@ loop reads) after a call (`Keep.of_call`) and after a block without writes (`Kee
 
 namespace NativeRustcArm.XmssVerifyProof.Fold
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcArm.Sym LeanVM.Protocol.KeccakHash
+open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcArm.Sym EthXmss.Protocol.KeccakHash
 
 public section
 

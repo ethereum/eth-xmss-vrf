@@ -175,7 +175,7 @@ theorem rc_at {m0 m1 m : MachineData} [Labels] (hpre : HashPre m0) (hpro : Pro m
   have g := geo_of hpre
   have gr := geoRc_of hpre
   have hl : rcBytes.length = 192 := by
-    rw [show rcBytes = Native.Keccak.wordsBytes LeanVM.Parameters.keccakRC from rfl,
+    rw [show rcBytes = Native.Keccak.wordsBytes EthXmss.Parameters.keccakRC from rfl,
       Native.Keccak.Proof.length_wordsBytes]
     rfl
   rw [hl] at hi

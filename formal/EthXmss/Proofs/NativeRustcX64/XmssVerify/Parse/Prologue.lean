@@ -17,7 +17,7 @@ the first chain value (`24`) and RCX to `84` for the copy loop (`24 + 80 j`, `84
 
 namespace NativeRustcX64.XmssVerifyProof.Parse
 
-open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify LeanVM.Protocol.KeccakHash
+open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify EthXmss.Protocol.KeccakHash
 
 @[expose] public section
 

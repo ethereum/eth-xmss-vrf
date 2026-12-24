@@ -13,7 +13,7 @@ through to the absorption (`Full`). The turn's bytes in the model: `takeN`, `cop
 
 namespace NativeRustcX64.Hasher.Update
 
-open NativeRustc NativeRustc.Keccak LeanVM.Protocol.KeccakHash NativeRustcX64.Sym
+open NativeRustc NativeRustc.Keccak EthXmss.Protocol.KeccakHash NativeRustcX64.Sym
 open NativeRustcX64.Common.Update NativeRustcX64.KeccakF NativeRustcX64.Hasher
 
 @[expose] public section

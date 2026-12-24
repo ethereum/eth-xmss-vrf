@@ -23,7 +23,7 @@ the state after the first `i` rounds (`roundsTo`), one round further (`roundsTo_
 
 namespace NativeRustc.Keccak
 
-open LeanVM.Semantics LeanVM.Parameters LeanVM.Fast.Keccak
+open EthXmss.Semantics EthXmss.Parameters EthXmss.Fast.Keccak
 
 /-- θ's parity of column `x`. -/
 def par (A : KeccakState) (x : Nat) : UInt64 :=

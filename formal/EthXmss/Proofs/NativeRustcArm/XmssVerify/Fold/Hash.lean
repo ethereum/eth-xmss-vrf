@@ -12,7 +12,7 @@ children, `finalize` into `6368`: the node, `th` of the children at the node's a
 
 namespace NativeRustcArm.XmssVerifyProof.Fold
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcArm.Sym LeanVM.Protocol.KeccakHash
+open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcArm.Sym EthXmss.Protocol.KeccakHash
 open NativeRustcArm.Xmss.XmssVerify
 
 public section

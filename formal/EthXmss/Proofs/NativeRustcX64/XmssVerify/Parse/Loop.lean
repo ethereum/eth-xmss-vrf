@@ -14,7 +14,7 @@ path's address, `1624`. Result: `LS2` at `b2` (`copy_loop`).
 namespace NativeRustcX64.XmssVerifyProof.Parse
 
 open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify
-  LeanVM.Protocol.KeccakHash
+  EthXmss.Protocol.KeccakHash
 
 @[expose] public section
 

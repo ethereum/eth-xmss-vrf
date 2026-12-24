@@ -15,7 +15,7 @@ head `b14` or, after position 2, through `b43` to `b11` (`seg_b42`).
 namespace NativeRustcX64.XmssVerifyProof.Chains
 
 open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify
-open NativeRustcX64.InlineTh LeanVM.Protocol.KeccakHash
+open NativeRustcX64.InlineTh EthXmss.Protocol.KeccakHash
 
 variable [Host] {r : Run}
 

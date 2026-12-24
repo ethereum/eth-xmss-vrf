@@ -12,7 +12,7 @@ starts at zero and `finalize` absorbs the padded input directly into the zero st
 
 namespace NativeRustcArm.InlineTh
 
-open NativeRustc NativeRustc.Keccak LeanVM.Protocol.KeccakHash Native.Keccak
+open NativeRustc NativeRustc.Keccak EthXmss.Protocol.KeccakHash Native.Keccak
 
 public section
 

@@ -16,7 +16,7 @@ absorbed
 namespace NativeRustcX64.XmssVerifyProof.Chains
 
 open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify
-open LeanVM.Protocol.KeccakHash
+open EthXmss.Protocol.KeccakHash
 
 public section
 

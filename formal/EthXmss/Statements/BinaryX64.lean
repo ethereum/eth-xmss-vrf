@@ -21,7 +21,7 @@ and of the confined theorems of the selected wrappers (`WrapperBoolConfined`,
 namespace XmssAsm.Statement.BinaryX64
 
 open NativeRustc NativeRustcX64 NativeRustcX64.BinaryBridge
-open LeanVM.Protocol.KeccakHash XmssAsm.Statement XmssAsm.Statement.X64
+open EthXmss.Protocol.KeccakHash XmssAsm.Statement XmssAsm.Statement.X64
 
 /-- The labels the proved code refers to outside its functions and the round constants: the panic
 entries it calls. A linked ELF may place them anywhere. -/

@@ -18,7 +18,7 @@ Keccak-256 of the input is the padded last block absorbed into it (`absorbWith_e
 
 namespace NativeRustc.Keccak
 
-open LeanVM.Semantics LeanVM.Protocol.KeccakHash Native.Keccak Native.Keccak.Proof
+open EthXmss.Semantics EthXmss.Protocol.KeccakHash Native.Keccak Native.Keccak.Proof
 
 /-! ## The state's bytes -/
 

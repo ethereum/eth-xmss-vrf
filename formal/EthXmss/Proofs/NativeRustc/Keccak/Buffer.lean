@@ -18,7 +18,7 @@ namespace NativeRustc.Keccak
 private theorem if_neg' {α : Sort _} {c : Prop} [Decidable c] (h : ¬c) (a b : α) :
     (if c then a else b) = b := by simp [h]
 
-open LeanVM.Protocol.KeccakHash Native.Keccak
+open EthXmss.Protocol.KeccakHash Native.Keccak
 
 /-- **A turn of `update`'s loop that leaves room**: the bytes `c` after the `a.length % 136`
 buffered ones, `buf_len` advanced, the input consumed. -/

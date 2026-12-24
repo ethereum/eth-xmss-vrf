@@ -13,7 +13,7 @@ or the path's node), the node address's words (`eval_levelWord`, `eval_indexWord
 
 namespace NativeRustcX64.XmssVerifyProof.Fold
 
-open NativeRustc NativeRustcX64.Sym LeanVM.Protocol.KeccakHash
+open NativeRustc NativeRustcX64.Sym EthXmss.Protocol.KeccakHash
 
 @[expose] public section
 

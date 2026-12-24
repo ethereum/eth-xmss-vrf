@@ -20,7 +20,7 @@ call changing scratch keeps the frame, what the fold keeps and the level's regis
 namespace NativeRustcX64.XmssVerifyProof.Fold
 
 open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify
-  LeanVM.Protocol.KeccakHash
+  EthXmss.Protocol.KeccakHash
 
 @[expose] public section
 

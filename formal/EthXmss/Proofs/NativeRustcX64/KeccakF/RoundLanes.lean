@@ -14,7 +14,7 @@ normalize XOR reassociation under rotations and AND-NOT. The current pair of con
 
 namespace NativeRustcX64.KeccakF
 
-open NativeRustcX64.Sym NativeRustc.Keccak LeanVM.Semantics
+open NativeRustcX64.Sym NativeRustc.Keccak EthXmss.Semantics
 
 public section
 

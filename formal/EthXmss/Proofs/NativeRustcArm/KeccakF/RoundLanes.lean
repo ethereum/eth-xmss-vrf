@@ -16,7 +16,7 @@ XORs, AND-NOTs and rotations of the inputs: rustc's reassociation and operand or
 
 namespace NativeRustcArm.KeccakF
 
-open NativeRustcArm.Sym NativeRustc.Keccak LeanVM.Semantics
+open NativeRustcArm.Sym NativeRustc.Keccak EthXmss.Semantics
 
 public section
 

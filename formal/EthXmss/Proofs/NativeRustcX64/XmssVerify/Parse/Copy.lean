@@ -15,7 +15,7 @@ the randomizer (the signature's `4`, R13) to `6580`, loads `memcpy` into R14 and
 namespace NativeRustcX64.XmssVerifyProof.Parse
 
 open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify
-  LeanVM.Protocol.KeccakHash
+  EthXmss.Protocol.KeccakHash
 
 @[expose] public section
 

@@ -17,7 +17,7 @@ X29 and memory outside the frame.
 
 namespace NativeRustcArm.KeccakF
 
-open NativeRustcArm.Sym NativeRustc NativeRustc.Keccak LeanVM.Semantics LeanVM.Parameters NativeRustcArm
+open NativeRustcArm.Sym NativeRustc NativeRustc.Keccak EthXmss.Semantics EthXmss.Parameters NativeRustcArm
 
 public section
 

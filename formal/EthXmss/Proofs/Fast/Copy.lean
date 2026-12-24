@@ -36,12 +36,12 @@ The copier walks the environment's constants at every command, so this file impo
 
 public meta section
 
-namespace LeanVM.Fast
+namespace EthXmss.Fast
 
 open Lean Meta Elab Command
 
 /-- `E`, the type whose products are replaced. -/
-def eType : Expr := mkConst `LeanVM.Parameters.E
+def eType : Expr := mkConst `EthXmss.Parameters.E
 
 /-- Whether a type is `E`, up to reducible unfolding. -/
 def isE (t : Expr) : MetaM Bool := withReducible (isDefEq t eType)
@@ -49,16 +49,16 @@ def isE (t : Expr) : MetaM Bool := withReducible (isDefEq t eType)
 /-- The value with every product and power in `E` replaced by `mulE` and `powE`, where they are
 defined (`Arith.lean`, which the fields' own copies come before). -/
 def rewriteArith (e : Expr) : MetaM Expr := do
-  unless (← getEnv).contains `LeanVM.Fast.mulE do return e
+  unless (← getEnv).contains `EthXmss.Fast.mulE do return e
   Meta.transform e (post := fun t ↦ do
     match t.getAppFnArgs with
     | (``HMul.hMul, #[α, β, γ, _, a, b]) =>
       if (← isE α) && (← isE β) && (← isE γ) then
-        return .done (mkApp2 (mkConst `LeanVM.Fast.mulE) a b)
+        return .done (mkApp2 (mkConst `EthXmss.Fast.mulE) a b)
       return .continue
     | (``HPow.hPow, #[α, β, γ, _, a, n]) =>
       if (← isE α) && (← withReducible (isDefEq β (mkConst ``Nat))) && (← isE γ) then
-        return .done (mkApp2 (mkConst `LeanVM.Fast.powE) a n)
+        return .done (mkApp2 (mkConst `EthXmss.Fast.powE) a n)
       return .continue
     | _ => return .continue)
 
@@ -254,6 +254,6 @@ elab_rules : command
   | `(fast_copy_modules_complete $ps*) => liftTermElabM <| withOptions (Elab.async.set · false) do
     copyModules (ps.map (·.getId)) #[] true
 
-end LeanVM.Fast
+end EthXmss.Fast
 
 end

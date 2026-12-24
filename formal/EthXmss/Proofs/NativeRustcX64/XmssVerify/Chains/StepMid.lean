@@ -14,7 +14,7 @@ state to `440` (`seg_b33`); `b38`, `b39` zero the block at `304` (`seg_b38`); `b
 namespace NativeRustcX64.XmssVerifyProof.Chains
 
 open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym NativeRustcX64.Xmss.XmssVerify
-open LeanVM.Protocol.KeccakHash
+open EthXmss.Protocol.KeccakHash
 
 variable [Host] {r : Run}
 

@@ -15,7 +15,7 @@ to `4456`, where the message and `BE32(e)` (X25) follow them (`p5`, `p7`, `p9`);
 namespace NativeRustcArm.XmssVerifyProof
 
 open NativeRustc NativeRustc.Xmss NativeRustcArm.Sym NativeRustcArm.Xmss.XmssVerify Digest
-  LeanVM.Protocol.KeccakHash
+  EthXmss.Protocol.KeccakHash
 
 public section
 

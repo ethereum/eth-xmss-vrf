@@ -16,7 +16,7 @@ the state pointer, pushed registers and memory outside the frame.
 
 namespace NativeRustcX64.KeccakF
 
-open NativeRustcX64.Sym NativeRustc NativeRustc.Keccak LeanVM.Semantics LeanVM.Parameters
+open NativeRustcX64.Sym NativeRustc NativeRustc.Keccak EthXmss.Semantics EthXmss.Parameters
 
 public section
 

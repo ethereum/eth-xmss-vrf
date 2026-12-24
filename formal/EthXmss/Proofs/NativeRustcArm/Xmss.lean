@@ -105,7 +105,7 @@ theorem length_framedContextBytes : framedContextBytes.length = framedContextSiz
 /-- The round constants' byte length. The generated ELF witnesses (`run/xmss_witness.py`) use it. -/
 theorem roundConstsSize_eq : roundConstsSize = 192 := by
   show rcTable.length = 192
-  rw [rcTable_eq, show rcBytes.length = (Native.Keccak.wordsBytes LeanVM.Parameters.keccakRC).length
+  rw [rcTable_eq, show rcBytes.length = (Native.Keccak.wordsBytes EthXmss.Parameters.keccakRC).length
     from rfl, Native.Keccak.Proof.length_wordsBytes]
   rfl
 private theorem ReadOnlyBuf.restrict {d : DataMem} {addr : BitVec 64} {bytes : List UInt8}

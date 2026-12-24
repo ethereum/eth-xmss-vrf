@@ -16,7 +16,7 @@ in rustc's layout (`sigMem_eq`).
 namespace NativeRustcArm.XmssVerifyProof.Parse
 
 open NativeRustc NativeRustc.Xmss NativeRustcArm.Sym NativeRustcArm.Xmss.XmssVerify
-  LeanVM.Protocol.KeccakHash
+  EthXmss.Protocol.KeccakHash
 
 public section
 

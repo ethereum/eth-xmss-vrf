@@ -19,7 +19,7 @@ public import EthXmss.Proofs.NativeRustcX64.XmssVerify.Blocks
 
 namespace NativeRustcX64.XmssVerifyProof.Parse
 
-open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym LeanVM.Protocol.KeccakHash
+open NativeRustc NativeRustc.Xmss NativeRustcX64.Sym EthXmss.Protocol.KeccakHash
 
 @[expose] public section
 

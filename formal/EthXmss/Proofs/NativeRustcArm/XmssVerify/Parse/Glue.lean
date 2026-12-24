@@ -23,7 +23,7 @@ public import EthXmss.Proofs.NativeRustcArm.XmssVerify.Parse.Exec
 
 namespace NativeRustcArm.XmssVerifyProof.Parse
 
-open NativeRustc NativeRustc.Xmss NativeRustcArm.Sym LeanVM.Protocol.KeccakHash Native.Keccak
+open NativeRustc NativeRustc.Xmss NativeRustcArm.Sym EthXmss.Protocol.KeccakHash Native.Keccak
 
 public section
 

@@ -37,7 +37,7 @@ open NativeRustc
 
 
 /-- The round constants' bytes: the 24 constants, little-endian. -/
-def rcBytes : List UInt8 := LeanVM.Parameters.keccakRC.flatMap LeanVM.Protocol.KeccakHash.wordBytes
+def rcBytes : List UInt8 := EthXmss.Parameters.keccakRC.flatMap EthXmss.Protocol.KeccakHash.wordBytes
 
 /-- The bytes rustc's assembly holds at the round constants' label. -/
 def rcTable : List UInt8 := tableAt NativeRustcX64.roundConstantsLabel NativeRustcX64.Common.rodata
