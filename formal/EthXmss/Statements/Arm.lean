@@ -14,7 +14,7 @@ public import EthXmss.Asm.Arm.Code.Common.KeccakF
 public import EthXmss.Asm.Arm.Code.Common.Update
 public import EthXmss.Asm.Arm.Code.Common.Finalize
 public import EthXmss.Asm.Arm.Code.Common.Hash
-public import EthXmss.Asm.Arm.Wrapper.Code.XmssChecked
+public import EthXmss.Asm.Arm.Code.Xmss.XmssVerifyChecked
 
 /-!
 # End-theorem statements for the AArch64 rustc-compiled leanXMSS verifier

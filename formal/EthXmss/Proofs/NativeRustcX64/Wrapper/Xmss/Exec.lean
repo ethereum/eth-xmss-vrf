@@ -1,8 +1,8 @@
 module
 
 public import EthXmss.Proofs.Elf.X64.Sym
-public import EthXmss.Asm.X64.Wrapper.Code.XmssChecked
-public meta import EthXmss.Asm.X64.Wrapper.Code.XmssChecked
+public import EthXmss.Asm.X64.Code.Xmss.XmssVerifyChecked
+public meta import EthXmss.Asm.X64.Code.Xmss.XmssVerifyChecked
 
 /-!
 # Symbolic execution of x86-64 `xmss_verify_checked` wrapper blocks

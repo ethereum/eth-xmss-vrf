@@ -3,7 +3,7 @@ module
 import Kraken.AArch64.Print
 import EthXmss.Asm.Arm.Code.Xmss
 import EthXmss.Asm.Arm.Code.XmssAlign
-import EthXmss.Asm.Arm.Wrapper.Code.XmssChecked
+import EthXmss.Asm.Arm.Code.Xmss.XmssVerifyChecked
 import EthXmss.Asm.Arm.Code.Common.Program
 
 /-!
