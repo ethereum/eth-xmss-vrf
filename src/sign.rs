@@ -38,13 +38,25 @@ impl core::fmt::Debug for LeanXmssExpandedSecretKey {
 
 /// Derives the full key (`b = 32`, `2^32` leaves) from `key_seed`.
 ///
-/// Building the full tree hashes all `2^32` one-time keys on one thread; save its cache via
+/// Building the full tree hashes all `2^32` one-time keys; save its cache via
 /// [`LeanXmssExpandedSecretKey::cache_to_bytes`] so it can be reloaded with
 /// [`LeanXmssExpandedSecretKey::from_cache_bytes`].
 pub fn key_gen(key_seed: &SecretKey) -> (LeanXmssExpandedSecretKey, LeanXmssPublicKey) {
     let sk = LeanXmssExpandedSecretKey::pruned(key_seed, LOG_LIFETIME as u32).expect("b = 32");
     let pk = sk.public_key;
     (sk, pk)
+}
+
+/// Derives the full key (`b = 32`, `2^32` leaves) from `key_seed` using the GPU.
+#[cfg(feature = "gpu")]
+pub fn key_gen_gpu(
+    gpu: &crate::gpu::GpuKeygen,
+    key_seed: &SecretKey,
+) -> Result<(LeanXmssExpandedSecretKey, LeanXmssPublicKey), String> {
+    let sk = LeanXmssExpandedSecretKey::pruned_gpu(gpu, key_seed, LOG_LIFETIME as u32)?
+        .expect("b = 32");
+    let pk = sk.public_key;
+    Ok((sk, pk))
 }
 
 /// Inclusive leaf range `0..=2^b - 1`, or `None` if `b > 32`.
@@ -110,6 +122,38 @@ impl LeanXmssExpandedSecretKey {
     /// different values of `b`.
     pub fn pruned(key_seed: &SecretKey, b: u32) -> Option<Self> {
         Self::new(key_seed, b, None)
+    }
+
+    /// Derives a pruned key over leaf indices `0..2^b` (`b <= 32`) using the GPU for leaf and
+    /// level-10 subtree generation. Returns `Ok(None)` if `b > 32`.
+    #[cfg(feature = "gpu")]
+    pub fn pruned_gpu(
+        gpu: &crate::gpu::GpuKeygen,
+        key_seed: &SecretKey,
+        b: u32,
+    ) -> Result<Option<Self>, String> {
+        let Some(leaves) = pruned_leaves(b) else {
+            return Ok(None);
+        };
+        let (public_param, mut sk_prf) = key_values(key_seed, &leaves);
+        let tree = match Tree::build_gpu(gpu, &public_param, key_seed, b) {
+            Ok(tree) => tree,
+            Err(err) => {
+                wipe(&mut sk_prf);
+                return Err(err);
+            }
+        };
+        let key = Self {
+            key_seed: *key_seed,
+            sk_prf,
+            public_key: LeanXmssPublicKey {
+                public_param,
+                merkle_root: tree.root(),
+            },
+            tree,
+        };
+        wipe(&mut sk_prf);
+        Ok(Some(key))
     }
 
     /// Serializes the leaf range and cached tree level (contains no secret material).

@@ -12,6 +12,7 @@ categories = ["cryptography", "no-std"]
 [features]
 default = ["std"]
 std = []
+gpu = ["std", "dep:wgpu", "dep:pollster"]
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -22,7 +23,9 @@ too_many_arguments = "allow"
 
 [dependencies]
 keccak = { version = "0.2", default-features = false, features = ["parallel"] }
+pollster = { version = "1", optional = true }
 sha3 = { version = "0.11", default-features = false, features = ["zeroize"] }
+wgpu = { version = "31", default-features = false, features = ["std", "vulkan", "metal", "dx12", "wgsl"], optional = true }
 zeroize = { version = "1.8", default-features = false }
 
 [dev-dependencies]
@@ -37,6 +40,11 @@ required-features = ["std"]
 name = "lean_xmss"
 harness = false
 required-features = ["std"]
+
+[[bench]]
+name = "gpu_keygen"
+harness = false
+required-features = ["gpu"]
 
 [profile.release]
 lto = "thin"

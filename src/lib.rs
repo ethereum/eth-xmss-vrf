@@ -14,6 +14,8 @@
 #![cfg_attr(not(feature = "std"), allow(dead_code))]
 #![cfg_attr(not(test), warn(unused_crate_dependencies))]
 
+#[cfg(feature = "gpu")]
+mod gpu;
 mod hash;
 #[cfg(feature = "std")]
 mod sign;
@@ -24,6 +26,10 @@ mod wots;
 use hash::{N, PREFIX_LEN, PUBLIC_PARAM_LEN, RATE};
 use wots::DIGEST_INPUT_LEN;
 
+#[cfg(feature = "gpu")]
+pub use gpu::GpuKeygen;
+#[cfg(feature = "gpu")]
+pub use sign::key_gen_gpu;
 #[cfg(feature = "std")]
 pub use sign::{LeanXmssExpandedSecretKey, key_gen, sign};
 pub use verify::{LeanXmssPublicKey, LeanXmssSignature, verify};

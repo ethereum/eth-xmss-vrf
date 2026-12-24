@@ -44,14 +44,16 @@ fn main() {
     let seed = [0x11u8; SECRET_KEY_LEN];
     let message: Message = [0x5Au8; MESSAGE_LEN];
 
-    for b in [8u32, 10, 12] {
-        let iters = match b {
-            8 => 20,
-            10 => 10,
-            _ => 5,
+    for b in [8u32, 10, 12, 14, 16] {
+        let (warmup, iters) = match b {
+            8 => (2, 20),
+            10 => (2, 10),
+            12 => (2, 5),
+            14 => (1, 3),
+            _ => (1, 2),
         };
         let label = format!("keygen pruned b={b} (2^{b} leaves)");
-        bench(&label, 2, iters, || {
+        bench(&label, warmup, iters, || {
             black_box(LeanXmssExpandedSecretKey::pruned(black_box(&seed), b).unwrap());
         });
     }

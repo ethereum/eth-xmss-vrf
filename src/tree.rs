@@ -125,10 +125,44 @@ mod build {
 
     impl Tree {
         pub(crate) fn build(pp: &PublicParam, seed: &SecretKey, b: u32) -> Self {
-            let cached = (0..cached_nodes(b) as u32)
-                .map(|j| subtree(pp, seed, b, j << CACHED_LEVEL)[CACHED_LEVEL][0])
-                .collect();
+            let count = cached_nodes(b);
+            let threads = std::thread::available_parallelism()
+                .map_or(1, usize::from)
+                .min(count);
+            let mut cached = vec![[0u8; N]; count];
+            if threads <= 1 {
+                for (j, slot) in cached.iter_mut().enumerate() {
+                    *slot = subtree(pp, seed, b, (j as u32) << CACHED_LEVEL)[CACHED_LEVEL][0];
+                }
+            } else {
+                let chunk_size = count.div_ceil(threads);
+                std::thread::scope(|scope| {
+                    for (chunk_idx, chunk) in cached.chunks_mut(chunk_size).enumerate() {
+                        let start = (chunk_idx * chunk_size) as u32;
+                        scope.spawn(move || {
+                            for (offset, slot) in chunk.iter_mut().enumerate() {
+                                let j = start + offset as u32;
+                                *slot = subtree(pp, seed, b, j << CACHED_LEVEL)[CACHED_LEVEL][0];
+                            }
+                        });
+                    }
+                });
+            }
             Self::from_cached_level(pp, seed, b, cached)
+        }
+
+        #[cfg(feature = "gpu")]
+        pub(crate) fn build_gpu(
+            gpu: &crate::gpu::GpuKeygen,
+            pp: &PublicParam,
+            seed: &SecretKey,
+            b: u32,
+        ) -> Result<Self, String> {
+            if (b as usize) < CACHED_LEVEL {
+                return Ok(Self::build(pp, seed, b));
+            }
+            let cached = gpu.compute_cached_level(pp, seed, cached_nodes(b))?;
+            Ok(Self::from_cached_level(pp, seed, b, cached))
         }
 
         fn from_cached_level(
@@ -211,7 +245,7 @@ mod build {
         #[test]
         fn root_follows_the_rule() {
             let seed = [5; 32];
-            for b in [0, 1, 3, 10, 11] {
+            for b in [0, 1, 3, 10, 11, 12] {
                 let (pp, _) = key_values(&seed, &(0..=((1u64 << b) - 1) as LeafIndex));
                 let root = Tree::build(&pp, &seed, b).root();
                 assert_eq!(root, by_the_rule(&pp, &seed, b, LOG_LIFETIME, 0), "b = {b}");

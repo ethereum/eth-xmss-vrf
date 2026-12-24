@@ -116,7 +116,13 @@ To build and test the safe Rust API, proved Linux assembly differential/stress s
 Core crate benchmarks can be run by calling:
 
 ```sh
-cargo bench
+cargo bench --bench lean_xmss
+```
+
+Optional cross-platform GPU keygen benchmarks (`wgpu` over Vulkan, Metal, or DX12; requires `--features gpu`):
+
+```sh
+cargo bench --features gpu --bench gpu_keygen
 ```
 
 To benchmark verification comparing pure Rust against the formally verified Linux assembly:
@@ -125,20 +131,34 @@ To benchmark verification comparing pure Rust against the formally verified Linu
 (cd bindings && cargo bench -p lean-xmss)
 ```
 
-> Note: These benchmark the underlying Rust library and verified Linux assembly. They do not account for any FFI marshaling overhead when calling from another language; in practice, that overhead is negligible compared to key generation and signing and small relative to verification.
+> Note: These benchmark the underlying Rust library, optional `wgpu` shader, and verified Linux assembly. They do not account for FFI marshaling overhead when calling from another language; in practice, that overhead is negligible compared to key generation and signing and small relative to verification.
 
-Measured on an AMD Ryzen 9 7950X3D (Linux `x86_64`):
+Measured on an AMD Ryzen 9 7950X3D (16c/32t) and NVIDIA GeForce RTX 5090 (Linux `x86_64`):
 
-### Core crate (`-C target-cpu=native`, RustCrypto `sha3` + `keccak` 4-lane SIMD)
+### Core crate (`-C target-cpu=native`, RustCrypto `sha3` + `keccak` 4-lane SIMD, parallel `Tree::build`)
 
 | Operation | Mean | Median | Min | Throughput |
 | --- | ---: | ---: | ---: | ---: |
-| `keygen pruned b=8` (`2^8` leaves) | 7.510 ms | 7.039 ms | 6.817 ms | 133.2 ops/s |
-| `keygen pruned b=10` (`2^10` leaves) | 30.139 ms | 30.070 ms | 28.292 ms | 33.2 ops/s |
-| `keygen pruned b=12` (`2^12` leaves) | 117.933 ms | 118.528 ms | 114.279 ms | 8.5 ops/s |
-| `cache load b=10` | 17.15 µs | 16.73 µs | 16.65 µs | 58,311 ops/s |
-| `sign (b=10)` | 38.485 ms | 35.754 ms | 28.854 ms | 26.0 ops/s |
-| `verify` (pure Rust) | 18.99 µs | 18.27 µs | 18.05 µs | 52,658 ops/s |
+| `keygen pruned b=8` (`2^8` leaves) | 6.129 ms | 6.130 ms | 6.019 ms | 163.1 ops/s |
+| `keygen pruned b=10` (`2^10` leaves) | 24.670 ms | 24.699 ms | 23.891 ms | 40.5 ops/s |
+| `keygen pruned b=12` (`2^12` leaves) | 31.686 ms | 31.192 ms | 29.674 ms | 31.6 ops/s |
+| `keygen pruned b=14` (`2^14` leaves) | 46.996 ms | 47.346 ms | 46.006 ms | 21.3 ops/s |
+| `keygen pruned b=16` (`2^16` leaves) | 193.148 ms | 197.193 ms | 189.102 ms | 5.2 ops/s |
+| `cache load b=10` | 16.54 µs | 15.54 µs | 15.39 µs | 60,475 ops/s |
+| `sign (b=10)` | 31.757 ms | 30.095 ms | 23.817 ms | 31.5 ops/s |
+| `verify` (pure Rust) | 16.41 µs | 16.29 µs | 15.82 µs | 60,927 ops/s |
+
+### GPU keygen (`--features gpu`, `wgpu` + WGSL on RTX 5090 via Vulkan)
+
+| Operation | Mean | Throughput |
+| --- | ---: | ---: |
+| `keygen GPU b=16` (`2^16` leaves) | 10.408 ms | 6.30M leaves/s |
+| `keygen GPU b=18` (`2^18` leaves) | 20.826 ms | 12.59M leaves/s |
+| `keygen GPU b=20` (`2^20` leaves) | 73.177 ms | 14.33M leaves/s |
+| `keygen GPU b=22` (`2^22` leaves) | 262.186 ms | 16.00M leaves/s |
+| `keygen GPU b=24` (`2^24` leaves) | 1.032 s | 16.25M leaves/s |
+| `keygen GPU b=30` (1.07B leaves, est.) | ~66 s | ~16.25M leaves/s |
+| `keygen GPU b=32` (4.29B leaves, est.) | ~4.4 min | ~16.25M leaves/s |
 
 ### Bindings verifier (portable `x86-64` baseline, Linux `USING_PROVED_ASM = true`)
 
