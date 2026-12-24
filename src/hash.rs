@@ -50,6 +50,13 @@ enum ParOp<'a> {
         out: &'a mut [u8],
         out_len: usize,
     },
+    #[cfg(feature = "std")]
+    WotsLeaves {
+        pp: &'a PublicParam,
+        seed: &'a Seed,
+        first: LeafIndex,
+        out: &'a mut [Digest],
+    },
 }
 
 impl BackendClosure for ParOp<'_> {
@@ -63,6 +70,13 @@ impl BackendClosure for ParOp<'_> {
                 out,
                 out_len,
             } => shake256_many_with::<B>(data, len, out, out_len),
+            #[cfg(feature = "std")]
+            Self::WotsLeaves {
+                pp,
+                seed,
+                first,
+                out,
+            } => wots_leaves_with::<B>(pp, seed, first, out),
         }
     }
 }
@@ -335,6 +349,165 @@ pub(crate) fn th_many<const K: usize>(
     wipe(&mut data);
     wipe(&mut wide);
     out
+}
+
+/// Computes `out.len()` consecutive WOTS+C Merkle leaves starting at `first`, fusing secret
+/// derivation, all 3 chain steps, and WOTS public-key compression in L1 cache with zero per-step
+/// allocations.
+#[cfg(feature = "std")]
+pub(crate) fn wots_leaves_fused(
+    pp: &PublicParam,
+    seed: &Seed,
+    first: LeafIndex,
+    out: &mut [Digest],
+) {
+    Keccak::new().with_backend(ParOp::WotsLeaves {
+        pp,
+        seed,
+        first,
+        out,
+    });
+}
+
+#[cfg(feature = "std")]
+fn wots_leaves_with<B: Backend>(
+    pp: &PublicParam,
+    seed: &Seed,
+    first: LeafIndex,
+    out: &mut [Digest],
+) {
+    use crate::{CHAIN_LEN, SEED_LEN, V};
+    const WOTS_BYTES: usize = V * N;
+    const PK_INPUT_LEN: usize = PREFIX_LEN + WOTS_BYTES;
+
+    let par_f1600 = B::get_par_f1600();
+    let mut states = ParState1600::<B>::default();
+    let width = states.len();
+
+    // Pre-unpack the 20-byte public parameter `P` into the first 3 little-endian Keccak lanes.
+    let p0 = u64::from_le_bytes(pp[0..8].try_into().unwrap());
+    let p1 = u64::from_le_bytes(pp[8..16].try_into().unwrap());
+    let p2 = u64::from_le_bytes([pp[16], pp[17], pp[18], pp[19], 0, 0, 0, 0]);
+
+    // L1-resident scratch buffers reused across all `width`-leaf chunks (`width * 1,642` bytes).
+    let mut pk_bufs = vec![[0u8; PK_INPUT_LEN]; width];
+    let mut lane3_chain = vec![0u64; width];
+    let mut lane4_base = vec![0u64; width];
+    let mut d0 = vec![0u64; width];
+    let mut d1 = vec![0u64; width];
+    let mut d2 = vec![0u64; width];
+
+    let mut prf_in = [0u8; PREFIX_LEN + SEED_LEN];
+    prf_in[..PUBLIC_PARAM_LEN].copy_from_slice(pp);
+    prf_in[PREFIX_LEN..].copy_from_slice(seed);
+
+    let mut base = 0;
+    while base < out.len() {
+        let batch = (out.len() - base).min(width);
+
+        // 1. Batched SHAKE256 secret derivation directly into `pk_bufs[lane][PREFIX_LEN..]`.
+        states.fill([0u64; 25]);
+        for lane in 0..batch {
+            let e = first + (base + lane) as u32;
+            let e_be = e.to_be_bytes();
+            // Bytes 24..40 of the chain input: 0^5 | ADRS_CHAIN(0) | BE32(e) | BE32(i) | 0^2.
+            lane3_chain[lane] = (u64::from(e_be[0]) << 48) | (u64::from(e_be[1]) << 56);
+            lane4_base[lane] = u64::from(e_be[2]) | (u64::from(e_be[3]) << 8);
+
+            prf_in[PUBLIC_PARAM_LEN..PREFIX_LEN].copy_from_slice(&adrs(ADRS_WOTS_PRF, e, 0, 0));
+            xor_padded_tail(&mut states[lane], &prf_in, SHAKE_PAD);
+
+            pk_bufs[lane][..PUBLIC_PARAM_LEN].copy_from_slice(pp);
+            pk_bufs[lane][PUBLIC_PARAM_LEN..PREFIX_LEN]
+                .copy_from_slice(&adrs(ADRS_WOTS_PK, e, 0, 0));
+        }
+        let mut written = 0;
+        while written < WOTS_BYTES {
+            par_f1600(&mut states);
+            let take = (WOTS_BYTES - written).min(RATE);
+            for lane in 0..batch {
+                let dst = PREFIX_LEN + written;
+                read_bytes(&states[lane], &mut pk_bufs[lane][dst..dst + take]);
+            }
+            written += take;
+        }
+
+        // 2. Fused 3-step WOTS chains directly in Keccak lanes (zero byte copies between steps).
+        //    62-byte chain input layout in 8-byte little-endian lanes:
+        //      lanes 0..2: P[0..20] | 0^4
+        //      lane  3:    0^5 | ADRS_CHAIN(0) | e[0..2]
+        //      lane  4:    e[2..4] | 0^3 | i(u8) | 0^2
+        //      lanes 5..7: 0 | step(u8) | digest[0..20] | KECCAK_PAD(0x01) | 0
+        //      lane  16:   0^7 | PAD_LAST(0x80)
+        for i in 0..V {
+            let off = PREFIX_LEN + i * N;
+            let i_word = (i as u64) << 40;
+            for lane in 0..batch {
+                let s = &pk_bufs[lane][off..off + N];
+                d0[lane] = u64::from_le_bytes(s[0..8].try_into().unwrap());
+                d1[lane] = u64::from_le_bytes(s[8..16].try_into().unwrap());
+                d2[lane] = u64::from(u32::from_le_bytes(s[16..20].try_into().unwrap()));
+            }
+            for step in 0..CHAIN_LEN - 1 {
+                let step_word = (step as u64) << 8;
+                for lane in 0..batch {
+                    let st = &mut states[lane];
+                    *st = [0u64; 25];
+                    st[0] = p0;
+                    st[1] = p1;
+                    st[2] = p2;
+                    st[3] = lane3_chain[lane];
+                    st[4] = lane4_base[lane] | i_word;
+                    st[5] = step_word | (d0[lane] << 16);
+                    st[6] = (d0[lane] >> 48) | (d1[lane] << 16);
+                    st[7] = (d1[lane] >> 48) | (d2[lane] << 16) | (u64::from(KECCAK_PAD) << 48);
+                    st[16] = u64::from(PAD_LAST) << 56;
+                }
+                par_f1600(&mut states);
+                for lane in 0..batch {
+                    d0[lane] = states[lane][0];
+                    d1[lane] = states[lane][1];
+                    d2[lane] = states[lane][2] & 0xffff_ffff;
+                }
+            }
+            for lane in 0..batch {
+                let s = &mut pk_bufs[lane][off..off + N];
+                s[0..8].copy_from_slice(&d0[lane].to_le_bytes());
+                s[8..16].copy_from_slice(&d1[lane].to_le_bytes());
+                s[16..20].copy_from_slice(&(d2[lane] as u32).to_le_bytes());
+            }
+        }
+
+        // 3. Batched `wots_pk` directly from `pk_bufs[lane]` (1,642 bytes).
+        states.fill([0u64; 25]);
+        let full_blocks = PK_INPUT_LEN / RATE;
+        for block in 0..full_blocks {
+            let off = block * RATE;
+            for lane in 0..batch {
+                xor_full_block(&mut states[lane], &pk_bufs[lane][off..off + RATE]);
+            }
+            par_f1600(&mut states);
+        }
+        let tail_offset = full_blocks * RATE;
+        for lane in 0..batch {
+            xor_padded_tail(&mut states[lane], &pk_bufs[lane][tail_offset..], KECCAK_PAD);
+        }
+        par_f1600(&mut states);
+        for lane in 0..batch {
+            read_bytes(&states[lane], &mut out[base + lane]);
+        }
+
+        base += batch;
+    }
+
+    wipe(&mut prf_in);
+    wipe(&mut states);
+    wipe(&mut d0);
+    wipe(&mut d1);
+    wipe(&mut d2);
+    for buf in &mut pk_bufs {
+        wipe(buf);
+    }
 }
 
 /// Secret PRF key `SK.prf` used to derive the initial signature randomizer.
