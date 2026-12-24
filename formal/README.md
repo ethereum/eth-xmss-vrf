@@ -43,7 +43,7 @@ axioms (`[propext, Classical.choice, Quot.sound]`, zero `sorry`):
    [`tests/lean_xmss/known_answer_rejects.hex`](../tests/lean_xmss/known_answer_rejects.hex), and
    derived single-byte mutations (23 vectors total).
 3. **Linked-ELF verification** (`check-linked-elf-xmss-{x64,arm}`): pure Lean ELF64 parser and
-   x86-64/AArch64 instruction decoder that verifies the compiled `liblean_xmss_native.so` directly
+   x86-64/AArch64 instruction decoder that verifies the compiled `libeth_xmss_vrf_native.so` directly
    from raw bytes.
 
 > Note: `verified_asm/signatures-{x86_64,aarch64}.s` and `verified_asm/xmss-wrapper-{x86_64,aarch64}.s` are pinned

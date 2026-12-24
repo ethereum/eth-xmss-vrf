@@ -193,6 +193,20 @@ impl XmssSecretKey {
         spawn_key(env, || Ok(xmss::SecretKey::generate()), wrap_xmss)
     }
 
+    /// Generates a pruned key with leaf indices `[0, 2^b - 1]` from OS randomness. Fails if `b > 32`.
+    #[napi(ts_return_type = "Promise<XmssSecretKey>")]
+    pub fn generate_pruned<'a>(env: &'a Env, b: f64) -> Result<Object<'a>> {
+        let b = match uint32(b, "b") {
+            Ok(b) => b,
+            Err(err) => return reject_promise(env, err),
+        };
+        spawn_key(
+            env,
+            move || xmss::SecretKey::generate_pruned(b).map_err(api_error),
+            wrap_xmss,
+        )
+    }
+
     /// Derives a full key from its 32-byte seed.
     #[napi(ts_return_type = "Promise<XmssSecretKey>")]
     pub fn from_seed<'a>(env: &'a Env, seed: Uint8Array) -> Result<Object<'a>> {
@@ -287,18 +301,19 @@ impl XmssSecretKey {
     /// Resolves to a 2264-byte signature, which starts with `leafIndex`.
     #[napi(ts_return_type = "Promise<Buffer>")]
     pub fn sign(&self, message: Uint8Array, leaf_index: f64) -> AsyncTask<XmssSignTask> {
+        let parsed = (|| -> Result<(xmss::Message, u32)> {
+            Ok((array(&message, "message")?, uint32(leaf_index, "leafIndex")?))
+        })();
         AsyncTask::new(XmssSignTask {
             key: self.inner.clone(),
-            message: message.to_vec(),
-            leaf_index,
+            input: parsed,
         })
     }
 }
 
 pub struct XmssSignTask {
     key: Arc<xmss::SecretKey>,
-    message: Vec<u8>,
-    leaf_index: f64,
+    input: Result<(xmss::Message, u32)>,
 }
 
 #[napi]
@@ -308,8 +323,10 @@ impl Task for XmssSignTask {
 
     fn compute(&mut self) -> Result<Self::Output> {
         native_work(|| {
-            let message: xmss::Message = array(&self.message, "message")?;
-            let leaf_index = uint32(self.leaf_index, "leafIndex")?;
+            let (message, leaf_index) = match &self.input {
+                Ok(v) => *v,
+                Err(err) => return Err(Error::new(err.status, err.reason.clone())),
+            };
             let signature = self.key.sign(&message, leaf_index).map_err(api_error)?;
             Ok(signature.to_bytes().to_vec())
         })

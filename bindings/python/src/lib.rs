@@ -2,7 +2,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use ::eth_xmss_vrf::{Error, SEED_LEN, vrf, xmss};
+use ::eth_xmss_vrf::{Error, SEED_LEN, Seed, vrf, xmss};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyValueError};
 use pyo3::prelude::*;
@@ -15,6 +15,15 @@ create_exception!(
     PyException,
     "Unexpected native error from eth-xmss-vrf."
 );
+
+/// Stack/closure seed wiped automatically on drop (including early returns and unwinds).
+struct ZeroizingSeed(Seed);
+
+impl Drop for ZeroizingSeed {
+    fn drop(&mut self) {
+        ::eth_xmss_vrf::internals::wipe(&mut self.0);
+    }
+}
 
 fn api_error(error: Error) -> PyErr {
     match error {
@@ -68,12 +77,20 @@ impl PyXmssSecretKey {
         })
     }
 
+    /// Generates a pruned key with leaf indices `[0, 2^b - 1]` from OS randomness. Fails if `b > 32`.
+    #[classmethod]
+    fn generate_pruned(_cls: &Bound<'_, PyType>, py: Python<'_>, b: u32) -> PyResult<Self> {
+        Ok(Self {
+            inner: native(py, move || xmss::SecretKey::generate_pruned(b))?.map_err(api_error)?,
+        })
+    }
+
     /// Derives a full key from its 32-byte seed.
     #[classmethod]
     fn from_seed(_cls: &Bound<'_, PyType>, py: Python<'_>, seed: &[u8]) -> PyResult<Self> {
-        let seed = fixed(seed, "seed")?;
+        let seed = ZeroizingSeed(fixed(seed, "seed")?);
         Ok(Self {
-            inner: native(py, move || xmss::SecretKey::from_seed(seed))?,
+            inner: native(py, move || xmss::SecretKey::from_seed(seed.0))?,
         })
     }
 
@@ -85,9 +102,9 @@ impl PyXmssSecretKey {
         seed: &[u8],
         b: u32,
     ) -> PyResult<Self> {
-        let seed = fixed(seed, "seed")?;
+        let seed = ZeroizingSeed(fixed(seed, "seed")?);
         Ok(Self {
-            inner: native(py, move || xmss::SecretKey::from_seed_pruned(seed, b))?
+            inner: native(py, move || xmss::SecretKey::from_seed_pruned(seed.0, b))?
                 .map_err(api_error)?,
         })
     }
@@ -108,10 +125,10 @@ impl PyXmssSecretKey {
         cache: &[u8],
     ) -> PyResult<Self> {
         let public_key = xmss::PublicKey::from_bytes(public_key).map_err(api_error)?;
-        let seed = fixed(seed, "seed")?;
+        let seed = ZeroizingSeed(fixed(seed, "seed")?);
         Ok(Self {
             inner: native(py, move || {
-                xmss::SecretKey::from_cache_bytes(seed, &public_key, cache)
+                xmss::SecretKey::from_cache_bytes(seed.0, &public_key, cache)
             })?
             .map_err(api_error)?,
         })
@@ -217,9 +234,9 @@ impl PyVrfSecretKey {
     /// Derives a full VRF key from its 32-byte seed.
     #[classmethod]
     fn from_seed(_cls: &Bound<'_, PyType>, py: Python<'_>, seed: &[u8]) -> PyResult<Self> {
-        let seed = fixed(seed, "seed")?;
+        let seed = ZeroizingSeed(fixed(seed, "seed")?);
         Ok(Self {
-            inner: native(py, move || vrf::SecretKey::from_seed(seed))?,
+            inner: native(py, move || vrf::SecretKey::from_seed(seed.0))?,
         })
     }
 
@@ -232,10 +249,10 @@ impl PyVrfSecretKey {
         first: vrf::Slot,
         last: vrf::Slot,
     ) -> PyResult<Self> {
-        let seed = fixed(seed, "seed")?;
+        let seed = ZeroizingSeed(fixed(seed, "seed")?);
         Ok(Self {
             inner: native(py, move || {
-                vrf::SecretKey::from_seed_pruned(seed, first..=last)
+                vrf::SecretKey::from_seed_pruned(seed.0, first..=last)
             })?
             .map_err(api_error)?,
         })
@@ -257,10 +274,10 @@ impl PyVrfSecretKey {
         cache: &[u8],
     ) -> PyResult<Self> {
         let public_key = vrf::PublicKey::from_bytes(public_key).map_err(api_error)?;
-        let seed = fixed(seed, "seed")?;
+        let seed = ZeroizingSeed(fixed(seed, "seed")?);
         Ok(Self {
             inner: native(py, move || {
-                vrf::SecretKey::from_cache_bytes(seed, &public_key, cache)
+                vrf::SecretKey::from_cache_bytes(seed.0, &public_key, cache)
             })?
             .map_err(api_error)?,
         })

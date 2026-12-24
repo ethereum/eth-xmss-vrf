@@ -127,12 +127,14 @@ impl SecretKey {
     ///
     /// Fails with [`Error::InvalidLength`] when `bytes.len() != 32`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        let seed: Seed = bytes.try_into().map_err(|_| Error::InvalidLength {
+        let mut seed: Seed = bytes.try_into().map_err(|_| Error::InvalidLength {
             encoding: Encoding::XmssSecretKey,
             expected: SEED_LEN,
             actual: bytes.len(),
         })?;
-        Ok(Self::from_seed(seed))
+        let key = Self::from_seed(seed);
+        wipe(&mut seed);
+        Ok(key)
     }
 
     /// Generates a full key (`b = 32`) from OS randomness using the GPU.

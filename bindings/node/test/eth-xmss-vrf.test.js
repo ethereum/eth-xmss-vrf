@@ -98,6 +98,25 @@ test('VRF reproduces pinned root, proves, verifies, and reloads cache', async ()
   await assert.rejects(key.prove(200), /outside the key's range/)
   await assert.rejects(exv.VrfSecretKey.fromCacheBytes(seed(9), VRF_ROOT, cache.subarray(1)), /not this key's tree cache/)
   assert.throws(() => exv.vrfVerify(VRF_ROOT, 150, proof.subarray(1)))
+
+  // uint64 boundary cases (number & BigInt)
+  assert.equal(exv.vrfVerify(VRF_ROOT, (1n << 64n) - 1n, proof), false)
+  for (const badSlot of [Number.NaN, Number.POSITIVE_INFINITY, -1, 1.5, 2 ** 53, -1n, 1n << 64n]) {
+    assert.throws(() => exv.vrfVerify(VRF_ROOT, badSlot, proof))
+  }
+})
+
+test('generatePruned works for XMSS and VRF', async () => {
+  const xmssKey = await exv.XmssSecretKey.generatePruned(2)
+  assert.deepEqual([xmssKey.firstLeafIndex, xmssKey.lastLeafIndex], [0, 3])
+  const msg = new Uint8Array(exv.XMSS_MESSAGE_LEN).fill(0x11)
+  const sig = await xmssKey.sign(msg, 1)
+  assert.equal(exv.xmssVerify(xmssKey.publicKey, msg, sig), true)
+
+  const vrfKey = await exv.VrfSecretKey.generatePruned(10, 15)
+  assert.deepEqual([vrfKey.firstSlot, vrfKey.lastSlot], [10, 15])
+  const proof = await vrfKey.prove(12)
+  assert.equal(exv.vrfVerify(vrfKey.publicKey, 12, proof), true)
 })
 
 test('XMSS known answer verifies and all reject vectors fail', () => {

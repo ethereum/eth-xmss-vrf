@@ -20,7 +20,8 @@ public final class EthXmssVrf {
     /**
      * Returns whether the 2264-byte leanXMSS signature is valid for the public key and message.
      *
-     * @throws IllegalArgumentException if any argument is null or has the wrong byte length
+     * @throws NullPointerException if any argument is null
+     * @throws IllegalArgumentException if any argument has the wrong byte length
      */
     public static boolean xmssVerify(byte[] publicKey, byte[] message, byte[] signature) {
         return Native.xmssVerify(
@@ -34,7 +35,8 @@ public final class EthXmssVrf {
      * 64-bit) under the 40-byte {@code publicKey}. The 40-byte VRF output is the first 40 bytes of
      * {@code proof}.
      *
-     * @throws IllegalArgumentException if any argument is null or has the wrong byte length
+     * @throws NullPointerException if any argument is null
+     * @throws IllegalArgumentException if any argument has the wrong byte length
      */
     public static boolean vrfVerify(byte[] publicKey, long slot, byte[] proof) {
         return Native.vrfVerify(

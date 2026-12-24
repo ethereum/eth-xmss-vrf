@@ -28,12 +28,21 @@ XMSS options:
 
 VRF options:
   --out <DIR>         Output directory for seed.bin, public_key.bin, and cache.bin
-  --first <u32>       First slot covered (inclusive; default: 0)
-  --last <u32>        Last slot covered (inclusive; default: 4294967295)
+  --first <u32>       First slot covered (inclusive; must be paired with --last)
+  --last <u32>        Last slot covered (inclusive; must be paired with --first)
   --seed-file <PATH>  Read a 32-byte raw seed from PATH instead of generating one
   --force             Overwrite existing files in --out
 
   -h, --help          Show this help message";
+
+/// Stack-allocated seed wiped automatically on drop (including early returns).
+struct ZeroizingSeed(Seed);
+
+impl Drop for ZeroizingSeed {
+    fn drop(&mut self) {
+        wipe(&mut self.0);
+    }
+}
 
 struct XmssKeygenArgs {
     out_dir: PathBuf,
@@ -99,8 +108,8 @@ fn parse_xmss_keygen_args(mut args: impl Iterator<Item = String>) -> Result<Xmss
 
 fn parse_vrf_keygen_args(mut args: impl Iterator<Item = String>) -> Result<VrfKeygenArgs, String> {
     let mut out_dir: Option<PathBuf> = None;
-    let mut first: u32 = 0;
-    let mut last: u32 = u32::MAX;
+    let mut first: Option<u32> = None;
+    let mut last: Option<u32> = None;
     let mut seed_file: Option<PathBuf> = None;
     let mut force = false;
 
@@ -112,15 +121,17 @@ fn parse_vrf_keygen_args(mut args: impl Iterator<Item = String>) -> Result<VrfKe
             }
             "--first" => {
                 let val = args.next().ok_or("--first requires a u32 slot")?;
-                first = val
-                    .parse::<u32>()
-                    .map_err(|_| format!("invalid --first value '{val}': expected u32"))?;
+                first = Some(
+                    val.parse::<u32>()
+                        .map_err(|_| format!("invalid --first value '{val}': expected u32"))?,
+                );
             }
             "--last" => {
                 let val = args.next().ok_or("--last requires a u32 slot")?;
-                last = val
-                    .parse::<u32>()
-                    .map_err(|_| format!("invalid --last value '{val}': expected u32"))?;
+                last = Some(
+                    val.parse::<u32>()
+                        .map_err(|_| format!("invalid --last value '{val}': expected u32"))?,
+                );
             }
             "--seed-file" => {
                 let val = args.next().ok_or("--seed-file requires a file path")?;
@@ -135,6 +146,11 @@ fn parse_vrf_keygen_args(mut args: impl Iterator<Item = String>) -> Result<VrfKe
         }
     }
 
+    let (first, last) = match (first, last) {
+        (Some(f), Some(l)) => (f, l),
+        (None, None) => (0, u32::MAX),
+        _ => return Err("--first and --last must be specified together".to_owned()),
+    };
     if first > last {
         return Err(format!("--first ({first}) must be <= --last ({last})"));
     }
@@ -166,19 +182,26 @@ fn write_file(path: &Path, data: &[u8], secret: bool, force: bool) -> Result<(),
     let mut file = opts
         .open(path)
         .map_err(|e| format!("failed to open {}: {e}", path.display()))?;
+    #[cfg(unix)]
+    if secret {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("failed to set 0600 permissions on {}: {e}", path.display()))?;
+    }
     file.write_all(data)
         .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
     file.sync_all()
         .map_err(|e| format!("failed to sync {}: {e}", path.display()))
 }
 
-fn read_seed(path: &Path) -> Result<Seed, String> {
+fn read_seed(path: &Path) -> Result<ZeroizingSeed, String> {
     let mut raw =
         fs::read(path).map_err(|e| format!("failed to read seed {}: {e}", path.display()))?;
     let seed: Result<Seed, _> = raw.as_slice().try_into();
     let len = raw.len();
     wipe(&mut raw);
-    seed.map_err(|_| format!("seed file {} must be {SEED_LEN} bytes, got {len}", path.display()))
+    seed.map(ZeroizingSeed)
+        .map_err(|_| format!("seed file {} must be {SEED_LEN} bytes, got {len}", path.display()))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -211,7 +234,10 @@ fn prepare_out_dir(out_dir: &Path, force: bool) -> Result<(PathBuf, PathBuf, Pat
     Ok((seed_path, pk_path, cache_path))
 }
 
-fn generate_xmss_key(args: &XmssKeygenArgs, seed: Option<Seed>) -> Result<xmss::SecretKey, String> {
+fn generate_xmss_key(
+    args: &XmssKeygenArgs,
+    seed: Option<ZeroizingSeed>,
+) -> Result<xmss::SecretKey, String> {
     if args.gpu {
         #[cfg(feature = "gpu")]
         {
@@ -224,18 +250,14 @@ fn generate_xmss_key(args: &XmssKeygenArgs, seed: Option<Seed>) -> Result<xmss::
                 gpu.backend_name()
             );
             let res = match seed {
-                Some(mut s) => {
-                    let r = xmss::SecretKey::from_seed_pruned_gpu(&gpu, s, args.b);
-                    wipe(&mut s);
-                    r
-                }
+                Some(s) => xmss::SecretKey::from_seed_pruned_gpu(&gpu, s.0, args.b),
                 None => xmss::SecretKey::generate_pruned_gpu(&gpu, args.b),
             };
             res.map_err(|e| e.to_string())
         }
         #[cfg(not(feature = "gpu"))]
         {
-            let _ = seed;
+            drop(seed);
             Err(
                 "--gpu requires building with --features gpu (e.g. `cargo run --release --features gpu -- xmss keygen ...`)"
                     .to_owned(),
@@ -248,11 +270,7 @@ fn generate_xmss_key(args: &XmssKeygenArgs, seed: Option<Seed>) -> Result<xmss::
             args.b, args.b
         );
         let res = match seed {
-            Some(mut s) => {
-                let r = xmss::SecretKey::from_seed_pruned(s, args.b);
-                wipe(&mut s);
-                r
-            }
+            Some(s) => xmss::SecretKey::from_seed_pruned(s.0, args.b),
             None => xmss::SecretKey::generate_pruned(args.b),
         };
         res.map_err(|e| e.to_string())
@@ -260,25 +278,31 @@ fn generate_xmss_key(args: &XmssKeygenArgs, seed: Option<Seed>) -> Result<xmss::
 }
 
 fn run_xmss_keygen(args: XmssKeygenArgs) -> Result<(), String> {
+    #[cfg(not(feature = "gpu"))]
+    if args.gpu {
+        return Err(
+            "--gpu requires building with --features gpu (e.g. `cargo run --release --features gpu -- xmss keygen ...`)"
+                .to_owned(),
+        );
+    }
+
     let (seed_path, pk_path, cache_path) = prepare_out_dir(&args.out_dir, args.force)?;
-    let mut seed = match &args.seed_file {
+    let seed = match &args.seed_file {
         Some(path) => Some(read_seed(path)?),
         None => None,
     };
 
     let start = Instant::now();
-    let key = generate_xmss_key(&args, seed.take())?;
+    let key = generate_xmss_key(&args, seed)?;
     let elapsed = start.elapsed();
 
-    let mut key_seed = key.to_bytes();
+    let key_seed = ZeroizingSeed(key.to_bytes());
     let pk_bytes = key.public_key().to_bytes();
     let cache_bytes = key.cache_to_bytes();
 
-    let write_res = write_file(&seed_path, &key_seed, true, args.force)
+    write_file(&seed_path, &key_seed.0, true, args.force)
         .and_then(|()| write_file(&pk_path, &pk_bytes, false, args.force))
-        .and_then(|()| write_file(&cache_path, &cache_bytes, false, args.force));
-    wipe(&mut key_seed);
-    write_res?;
+        .and_then(|()| write_file(&cache_path, &cache_bytes, false, args.force))?;
 
     let (first, last) = key.leaf_indices().into_inner();
     println!("public_key:   {}", hex(&pk_bytes));
@@ -305,25 +329,19 @@ fn run_vrf_keygen(args: VrfKeygenArgs) -> Result<(), String> {
 
     let start = Instant::now();
     let key = match seed {
-        Some(mut s) => {
-            let r = vrf::SecretKey::from_seed_pruned(s, args.first..=args.last);
-            wipe(&mut s);
-            r
-        }
+        Some(s) => vrf::SecretKey::from_seed_pruned(s.0, args.first..=args.last),
         None => vrf::SecretKey::generate_pruned(args.first..=args.last),
     }
     .map_err(|e| e.to_string())?;
     let elapsed = start.elapsed();
 
-    let mut key_seed = key.to_bytes();
+    let key_seed = ZeroizingSeed(key.to_bytes());
     let pk_bytes = key.public_key().to_bytes();
     let cache_bytes = key.cache_to_bytes();
 
-    let write_res = write_file(&seed_path, &key_seed, true, args.force)
+    write_file(&seed_path, &key_seed.0, true, args.force)
         .and_then(|()| write_file(&pk_path, &pk_bytes, false, args.force))
-        .and_then(|()| write_file(&cache_path, &cache_bytes, false, args.force));
-    wipe(&mut key_seed);
-    write_res?;
+        .and_then(|()| write_file(&cache_path, &cache_bytes, false, args.force))?;
 
     let (first, last) = key.slots().into_inner();
     println!("public_key:  {}", hex(&pk_bytes));
@@ -345,18 +363,20 @@ fn main() -> ExitCode {
     let result = match cmd.as_str() {
         "xmss" => match args.next().as_deref() {
             Some("keygen") => parse_xmss_keygen_args(args).and_then(run_xmss_keygen),
-            Some("-h" | "--help") | None => {
+            Some("-h" | "--help") => {
                 println!("{USAGE}");
                 Ok(())
             }
+            None => Err(format!("missing xmss subcommand\n\n{USAGE}")),
             Some(other) => Err(format!("unknown xmss subcommand '{other}'\n\n{USAGE}")),
         },
         "vrf" => match args.next().as_deref() {
             Some("keygen") => parse_vrf_keygen_args(args).and_then(run_vrf_keygen),
-            Some("-h" | "--help") | None => {
+            Some("-h" | "--help") => {
                 println!("{USAGE}");
                 Ok(())
             }
+            None => Err(format!("missing vrf subcommand\n\n{USAGE}")),
             Some(other) => Err(format!("unknown vrf subcommand '{other}'\n\n{USAGE}")),
         },
         "-h" | "--help" => {

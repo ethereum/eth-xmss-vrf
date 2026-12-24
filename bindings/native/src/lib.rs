@@ -117,7 +117,11 @@ unsafe fn put_buffer(out: *mut ExvBuffer, mut value: Vec<u8>) -> Result<(), Stri
         return Err("buffer output pointer must not be null".to_owned());
     };
     let len = value.len();
-    let data = Box::into_raw(value.into_boxed_slice()).cast::<u8>();
+    let data = if len == 0 {
+        ptr::null_mut()
+    } else {
+        Box::into_raw(value.into_boxed_slice()).cast::<u8>()
+    };
     unsafe { out.as_ptr().write(ExvBuffer { data, len }) };
     Ok(())
 }
@@ -282,6 +286,9 @@ pub unsafe extern "C" fn exv_xmss_secret_key_sign(
     out: *mut ExvBuffer,
 ) -> c_int {
     ffi(|| {
+        if out.is_null() {
+            return Err("buffer output pointer must not be null".to_owned());
+        }
         let key = &unsafe { handle_ref(key, "XMSS secret-key") }?.0;
         let message = unsafe { array(message, message_len, "message") }?;
         let signature = key
@@ -506,6 +513,9 @@ pub unsafe extern "C" fn exv_vrf_secret_key_prove(
     out: *mut ExvBuffer,
 ) -> c_int {
     ffi(|| {
+        if out.is_null() {
+            return Err("buffer output pointer must not be null".to_owned());
+        }
         let key = &unsafe { handle_ref(key, "VRF secret-key") }?.0;
         let proof = key.prove(slot).map_err(|e| e.to_string())?;
         unsafe { put_buffer(out, proof.to_bytes().to_vec()) }

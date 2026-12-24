@@ -41,6 +41,8 @@ export declare class VrfSecretKey {
 export declare class XmssSecretKey {
   /** Generates a full key from OS randomness. Slow: keep its cache. */
   static generate(): Promise<XmssSecretKey>
+  /** Generates a pruned key with leaf indices `[0, 2^b - 1]` from OS randomness. Fails if `b > 32`. */
+  static generatePruned(b: number): Promise<XmssSecretKey>
   /** Derives a full key from its 32-byte seed. */
   static fromSeed(seed: Uint8Array): Promise<XmssSecretKey>
   /** Derives a pruned key with leaf indices `[0, 2^b - 1]`. Fails if `b > 32`. */

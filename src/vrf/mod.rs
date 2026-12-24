@@ -323,8 +323,11 @@ mod proving {
 
         /// Derives the key over the full tree (`0..=u32::MAX`) from its 32-byte seed.
         #[must_use]
-        pub fn from_seed(seed: Seed) -> Self {
-            Self::from_seed_pruned(seed, 0..=Slot::MAX).expect("the whole tree is a valid range")
+        pub fn from_seed(mut seed: Seed) -> Self {
+            let key =
+                Self::from_seed_pruned(seed, 0..=Slot::MAX).expect("the whole tree is a valid range");
+            wipe(&mut seed);
+            key
         }
 
         /// Derives a pruned key over `slots` (inclusive) from its 32-byte seed.
@@ -400,12 +403,14 @@ mod proving {
         ///
         /// Fails with [`Error::InvalidLength`] when `bytes.len() != 32`.
         pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-            let seed: Seed = bytes.try_into().map_err(|_| Error::InvalidLength {
+            let mut seed: Seed = bytes.try_into().map_err(|_| Error::InvalidLength {
                 encoding: Encoding::VrfSecretKey,
                 expected: SEED_LEN,
                 actual: bytes.len(),
             })?;
-            Ok(Self::from_seed(seed))
+            let key = Self::from_seed(seed);
+            wipe(&mut seed);
+            Ok(key)
         }
 
         /// Rebuilds a key from its 32-byte seed, authentic 40-byte public key (root), and cache
