@@ -108,7 +108,7 @@ if [ -z "$x64_so" ] && [ -z "$arm_so" ] && [ "$(uname -s)" = "Linux" ]; then
     *)       checker=""; node_glob="" ;;
   esac
   if [ -n "$checker" ]; then
-    so="$root/bindings/target/release/liblean_xmss_native.so"
+    so="$root/bindings/target/release/libeth_xmss_vrf_native.so"
     if [ -f "$so" ]; then
       echo "=== 5a. Verify linked native shared library (checked wrapper) ==="
       "$checker" --wrappers checked "$so"
@@ -116,7 +116,7 @@ if [ -z "$x64_so" ] && [ -z "$arm_so" ] && [ "$(uname -s)" = "Linux" ]; then
     else
       echo "SKIP: $so not built"
     fi
-    py_so="$root/bindings/target/release/libpy_lean_xmss.so"
+    py_so="$root/bindings/target/release/libeth_xmss_vrf.so"
     if [ -f "$py_so" ]; then
       echo "=== 5b. Verify linked Python extension (bool wrapper) ==="
       "$checker" --wrappers bool "$py_so"

@@ -1,10 +1,13 @@
-# leanXMSS Signatures
+# eth-xmss-vrf
 
-Rust implementation and multi-language bindings for **leanXMSS**, a stateful post-quantum hash-based signature scheme over Keccak-256 (`h = 32`, WOTS+C `v = 80, w = 4, T = 160`, 40 B public key, 32 B seed, 40 B message, 2,264 B signature).
+Rust implementation and multi-language bindings for Ethereum's post-quantum validator primitives:
 
-The core crate is `#![forbid(unsafe_code)]` with `no_std` verification, parallel CPU keygen, and optional cross-platform `wgpu` GPU keygen (`--features gpu`). On Linux `x86_64` and `aarch64`, the bindings verify using formally verified assembly in [`verified_asm/`](verified_asm/), with the Lean 4 machine-code proofs in [`formal/`](formal/).
+- **leanXMSS** (`eth_xmss_vrf::xmss`): stateful hash-based signature scheme over Keccak-256 (`h = 32`, WOTS+C `v = 80, w = 4, T = 160`, 40 B public key, 32 B seed, 40 B message, 2,264 B signature).
+- **leanVRF** (`eth_xmss_vrf::vrf`): slotted hash-based VRF over SHAKE256 (`h = 32`, `2^32` slots, 40 B public key / output, 32 B seed, 1,320 B proof, 33 SHAKE256 permutations to verify).
 
-> Stateful scheme: never sign two different messages at the same leaf index, and never reuse a seed across two pruning heights `b`.
+The core crate is `#![forbid(unsafe_code)]` with `no_std` verification for both XMSS and VRF, parallel CPU keygen, and optional cross-platform `wgpu` GPU keygen (`--features gpu`). On Linux `x86_64` and `aarch64`, the bindings verify XMSS signatures using formally verified assembly in [`verified_asm/`](verified_asm/), with the Lean 4 machine-code proofs in [`formal/`](formal/).
+
+> Stateful XMSS: never sign two different messages at the same leaf index, and never reuse an XMSS seed across two pruning heights `b`.
 
 ## Installation
 
@@ -13,19 +16,19 @@ The core crate is `#![forbid(unsafe_code)]` with `no_std` verification, parallel
 ### Rust
 
 ```toml
-lean_xmss = { git = "https://github.com/ethereum/lean-xmss-signatures.git", tag = "v0.1.0" }
+eth-xmss-vrf = { git = "https://github.com/ethereum/eth-xmss-vrf.git", tag = "v0.1.0" }
 ```
 
 ### Python
 
 ```sh
-pip install "git+https://github.com/ethereum/lean-xmss-signatures.git@v0.1.0#subdirectory=bindings/python"
+pip install "git+https://github.com/ethereum/eth-xmss-vrf.git@v0.1.0#subdirectory=bindings/python"
 ```
 
 ### Node
 
 ```sh
-npm i @ethereum/lean-xmss@0.1.0
+npm i @ethereum/eth-xmss-vrf@0.1.0
 ```
 
 ### Java
@@ -33,7 +36,7 @@ npm i @ethereum/lean-xmss@0.1.0
 Requires Java 25 ([docs](bindings/java/README.md)):
 
 ```kotlin
-implementation("org.ethereum:lean-xmss:0.1.0")
+implementation("org.ethereum:eth-xmss-vrf:0.1.0")
 ```
 
 ### Go
@@ -41,7 +44,7 @@ implementation("org.ethereum:lean-xmss:0.1.0")
 Requires Go 1.24+ with cgo and `CGO_LDFLAGS=-Wl,--no-relax` on Linux ([docs](bindings/go/README.md)):
 
 ```sh
-go get github.com/ethereum/lean-xmss-signatures/bindings/go@v0.1.0
+go get github.com/ethereum/eth-xmss-vrf/bindings/go@v0.1.0
 ```
 
 ### Nim
@@ -49,7 +52,7 @@ go get github.com/ethereum/lean-xmss-signatures/bindings/go@v0.1.0
 Requires Nim 2.4.4+ ([docs](bindings/nim/README.md)):
 
 ```nim
-requires "https://github.com/ethereum/lean-xmss-signatures?subdir=bindings/nim#v0.1.0"
+requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#v0.1.0"
 ```
 
 ### Zig
@@ -57,7 +60,7 @@ requires "https://github.com/ethereum/lean-xmss-signatures?subdir=bindings/nim#v
 Requires Zig 0.16+ ([docs](bindings/zig/README.md)):
 
 ```sh
-zig fetch --save=lean_xmss "https://github.com/ethereum/lean-xmss-signatures/archive/refs/tags/v0.1.0.tar.gz"
+zig fetch --save=eth_xmss_vrf "https://github.com/ethereum/eth-xmss-vrf/archive/refs/tags/v0.1.0.tar.gz"
 ```
 
 <!-- x-release-please-end -->
@@ -74,29 +77,29 @@ cargo check --no-default-features
 
 ### Keygen CLI
 
-Generate a key and tree cache (`seed.bin`, `public_key.bin`, `cache.bin`) loadable from Rust or any binding via `from_cache_bytes`:
+Generate XMSS or VRF keys and tree caches (`seed.bin`, `public_key.bin`, `cache.bin`) loadable from Rust or any binding via `from_cache_bytes`:
 
 ```sh
-cargo run --release -- keygen --out ./key --b 20
-cargo run --release --features gpu -- keygen --out ./key --b 32 --gpu
+cargo run --release -- xmss keygen --out ./xmss-key --b 20
+cargo run --release --features gpu -- xmss keygen --out ./xmss-key --b 32 --gpu
+cargo run --release -- vrf keygen --out ./vrf-key --first 0 --last 1048575
 ```
 
 ## Benchmarks
 
 ```sh
-RUSTFLAGS="-C target-cpu=native" cargo bench --locked --bench lean_xmss  # CPU core crate (native SIMD)
-cargo bench --locked --features gpu --bench gpu_keygen  # GPU keygen (Vulkan / Metal / DX12)
+RUSTFLAGS="-C target-cpu=native" cargo bench --locked --bench eth_xmss_vrf  # CPU core crate (XMSS + VRF)
+cargo bench --locked --features gpu --bench gpu_keygen  # XMSS GPU keygen (Vulkan / Metal / DX12)
 (cd bindings && cargo bench --locked -p proved-xmss --bench verify)  # Pure Rust vs. proved Linux asm verify
 ```
 
-### NUC14RVH-B
+### NUC14RVH-B (XMSS)
 
 Measured on a **NUC14RVH-B** with an Intel Core Ultra 7 155H (16c/22t) and integrated Intel Arc Graphics (Vulkan), running Ubuntu 24.04.5 LTS (Linux `x86_64`, kernel `7.0.0-43-generic`):
 
-- Remeasured on 2026-12-24 against [`5409326`](https://github.com/ethereum/lean-xmss-signatures/commit/5409326c4e4e892c6b951bf65d8c3c674b5389c2); Rust `1.98.0-nightly (f28ac764c 2026-06-23)`; Mesa `25.2.8`. All NUC timings below replace the previous balanced-profile measurements.
-- `performance` system and platform profiles, `performance` CPU energy preference on all 22 logical CPUs, turbo enabled; no profile degradation reported. The active `intel_pstate` driver still reports the governor as `powersave`; this is not the `power-saver` system profile. Benchmarks run sequentially.
+- `performance` system and platform profiles, `performance` CPU energy preference on all 22 logical CPUs, turbo enabled.
 - Unmarked values are the benchmark harnesses' reported means after warmup. CPU core results use `target-cpu=native` (4 Keccak SIMD lanes); the bindings benchmark uses portable Rust and confirms `USING_PROVED_ASM = true`.
-- `†` marks a single keygen CLI measurement, not a warmed benchmark mean; see the method below. `—` means not measured.
+- `†` marks a single keygen CLI measurement, not a warmed benchmark mean. `—` means not measured.
 
 | Operation | CPU (16c/22t, native unless noted) | GPU (`wgpu` / Intel Arc) |
 | --- | ---: | ---: |
@@ -121,18 +124,9 @@ Measured on a **NUC14RVH-B** with an Intel Core Ultra 7 155H (16c/22t) and integ
 | `verify` (proved `x86_64` asm, typed API; bindings benchmark) | 41.65 µs | — |
 | `decode + verify` (proved `x86_64` asm; bindings benchmark) | 41.76 µs | — |
 
-#### Large-tree measurement method and extrapolations
+#### Large-tree extrapolations (NUC14RVH-B)
 
-The stock CPU harness ends at `b=16`, and the GPU harness ends at `b=24`. Larger sizes use the existing keygen CLI: one invocation per size with a fresh random seed, no per-size warmup, and no concurrent benchmarks. The reported `elapsed` measures key generation, including random seed generation and GPU adapter/pipeline initialization when applicable; it excludes compilation, cache serialization, and file writes. Power profile, CPU energy preference, and turbo settings were checked before and after each CLI run.
-
-For example, to reproduce the largest measured size (use fresh output directories):
-
-```sh
-RUSTFLAGS="-C target-cpu=native" cargo run --locked --release -- keygen --out ./key-cpu-b27 --b 27
-cargo run --locked --release --features gpu -- keygen --out ./key-gpu-b27 --b 27 --gpu
-```
-
-Measurements stop at `b=27`: about **14 min 25 s on CPU** and **2 min 41 s on GPU**. The following are **extrapolations, not measurements**, using each backend's `b=27` CLI time and `t(b) = t(27) × 2^(b−27)`. They assume constant throughput as the leaf count doubles; sustained clocks and GPU/driver behavior can change actual runtimes.
+Measurements stop at `b=27`: about **14 min 25 s on CPU** and **2 min 41 s on GPU**. Extrapolating via `t(b) = t(27) × 2^(b−27)`:
 
 | Keygen size | CPU estimate | GPU estimate |
 | --- | ---: | ---: |
@@ -142,11 +136,9 @@ Measurements stop at `b=27`: about **14 min 25 s on CPU** and **2 min 41 s on GP
 | `b=31` | ~230.8 min | ~43.0 min |
 | `b=32` | ~461.6 min | ~86.0 min |
 
-### Desktop keygen reference: RTX 5090
+### Desktop keygen reference: RTX 5090 (XMSS)
 
-Historical measurements on an AMD Ryzen 9 7950X3D (16c/32t) and NVIDIA GeForce RTX 5090 (Linux `x86_64`), retained from the [previous README](https://github.com/ethereum/lean-xmss-signatures/blob/828b375fa5b7d2b7939c0ab479d8f13eee75057a/README.md#benchmarks). These were not rerun for the NUC update.
-
-Speedup is the desktop CPU time divided by the RTX 5090 time, not a comparison against the NUC CPU. `—` means no measured value was reported; estimates are omitted.
+Measurements on an AMD Ryzen 9 7950X3D (16c/32t) and NVIDIA GeForce RTX 5090 (Linux `x86_64`):
 
 | Operation | Ryzen 9 7950X3D (native) | RTX 5090 (`wgpu`) | GPU speedup vs. desktop CPU |
 | --- | ---: | ---: | ---: |
@@ -156,10 +148,11 @@ Speedup is the desktop CPU time divided by the RTX 5090 time, not a comparison a
 | `keygen b=20` (`2^20` leaves) | — | 73.2 ms | — |
 | `keygen b=24` (`2^24` leaves) | — | 1.03 s | — |
 
-## Specification & Formal Verification
+## Specifications & Formal Verification
 
-- **Normative specification & security proofs**: [ethereum/lean-xmss-specs](https://github.com/ethereum/lean-xmss-specs) ([`formal/Scheme/Spec.lean`](https://github.com/ethereum/lean-xmss-specs/blob/main/formal/Scheme/Spec.lean)), conforming to `v0.1`.
-- **Assembly proofs**: [`formal/`](formal/README.md) proves the Linux `x86_64` and `aarch64` assembly verifiers in [`verified_asm/`](verified_asm/) against `Spec.Schemes.LeanXmss.verify` (`./formal/scripts/check.sh`).
+- **leanXMSS specification & security proofs**: [ethereum/lean-xmss-specs](https://github.com/ethereum/lean-xmss-specs) ([`formal/Scheme/Spec.lean`](https://github.com/ethereum/lean-xmss-specs/blob/main/formal/Scheme/Spec.lean)), conforming to `v0.1`.
+- **leanVRF specification**: [`doc/lean_vrf/main.tex`](doc/lean_vrf/main.tex).
+- **Assembly proofs**: [`formal/`](formal/README.md) proves the Linux `x86_64` and `aarch64` XMSS assembly verifiers in [`verified_asm/`](verified_asm/) against `Spec.Schemes.LeanXmss.verify` (`./formal/scripts/check.sh`).
 
 ## License
 

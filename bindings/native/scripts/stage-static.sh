@@ -14,7 +14,7 @@ archive_dir=$2
 target_dir=${CARGO_TARGET_DIR:-"$bindings_dir/target"}
 
 build_static() {
-    if command -v cargo-zigbuild >/dev/null 2>&1; then
+    if command -v cargo-zigbuild >/dev/null 2>&1 && command -v zig >/dev/null 2>&1; then
         (cd "$bindings_dir" && cargo-zigbuild rustc --manifest-path "$bindings_dir/native/Cargo.toml" --release \
             --target "$1" --crate-type staticlib)
     else
@@ -27,12 +27,12 @@ mkdir -p "$archive_dir"
 if [ "$rust_target" = universal2-apple-darwin ]; then
     build_static x86_64-apple-darwin
     build_static aarch64-apple-darwin
-    lipo -create -output "$archive_dir/liblean_xmss_native.a" \
-        "$target_dir/x86_64-apple-darwin/release/liblean_xmss_native.a" \
-        "$target_dir/aarch64-apple-darwin/release/liblean_xmss_native.a"
-    chmod 0644 "$archive_dir/liblean_xmss_native.a"
+    lipo -create -output "$archive_dir/libeth_xmss_vrf_native.a" \
+        "$target_dir/x86_64-apple-darwin/release/libeth_xmss_vrf_native.a" \
+        "$target_dir/aarch64-apple-darwin/release/libeth_xmss_vrf_native.a"
+    chmod 0644 "$archive_dir/libeth_xmss_vrf_native.a"
 else
     build_static "$rust_target"
-    install -m 0644 "$target_dir/$rust_target/release/liblean_xmss_native.a" "$archive_dir/liblean_xmss_native.a"
+    install -m 0644 "$target_dir/$rust_target/release/libeth_xmss_vrf_native.a" "$archive_dir/libeth_xmss_vrf_native.a"
 fi
-sh "$script_dir/strip-archive.sh" "$archive_dir/liblean_xmss_native.a"
+sh "$script_dir/strip-archive.sh" "$archive_dir/libeth_xmss_vrf_native.a"

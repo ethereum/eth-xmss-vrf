@@ -1,0 +1,663 @@
+//! leanVRF: a Merkle tree of depth 32 over SHAKE256 with one leaf per slot, specified in
+//! `doc/lean_vrf/main.tex`.
+//!
+//! [`SecretKey::from_seed`] builds the full tree (`2^32` slots): its public key (root) is fixed by
+//! the seed alone. [`SecretKey::from_seed_pruned`] builds it over an arbitrary inclusive range of
+//! slots for testnets: each subtree with no slot in the range is replaced by a deterministic
+//! surrogate, so the root depends on the range as well.
+//!
+//! Every value is 40 bytes ([`VALUE_LEN`]), and `SHAKE256_40` is the first 40 bytes of FIPS 202
+//! SHAKE256 (`i`, `b`, and `j` as 8 little-endian bytes, `h` as 1 byte):
+//!
+//! ```text
+//!     secret batch b   SHAKE256("VRF_SECRET" | seed | b) squeezed to 1024 * 40 bytes
+//!     secret i         the 40 bytes at 40 * (i mod 1024) of secret batch floor(i / 1024)
+//!     leaf i           SHAKE256_40("VRF_LEAF" | secret i | i)
+//!     node             SHAKE256_40(left | right)
+//!     surrogate        SHAKE256_40("VRF_SURROGATE" | seed | j | h)
+//! ```
+//!
+//! Verification ([`PublicKey::verify`] / [`verify`]) runs 33 SHAKE256 permutations and works in
+//! `no_std`.
+
+use core::fmt;
+
+use crate::keccak_hash::{RATE, shake256};
+use crate::{Encoding, Error};
+
+pub use crate::{PROTOCOL_VERSION, SEED_LEN, Seed};
+
+/// Depth of the VRF Merkle tree (`2^32` slots, every `u32`).
+pub const TREE_DEPTH: usize = 32;
+
+/// Byte length of a VRF tree value (secret/output, leaf, internal node, surrogate, or root).
+pub const VALUE_LEN: usize = 40;
+
+/// Byte length of an encoded [`PublicKey`] (the 40-byte Merkle root).
+pub const PUBLIC_KEY_LEN: usize = VALUE_LEN;
+
+/// Byte length of a VRF [`Output`] (the slot's revealed 40-byte secret).
+pub const OUTPUT_LEN: usize = VALUE_LEN;
+
+/// Byte length of an encoded [`Proof`]: 40-byte secret followed by 32 × 40-byte siblings (1,320 B).
+pub const PROOF_LEN: usize = VALUE_LEN * (TREE_DEPTH + 1);
+
+/// A slot index (leaf of the VRF tree).
+pub type Slot = u32;
+
+/// A 40-byte secret, leaf, internal node, or surrogate of the VRF tree.
+pub type Value = [u8; VALUE_LEN];
+
+/// A 40-byte VRF output (the revealed slot secret).
+pub type Output = [u8; OUTPUT_LEN];
+
+const VRF_SECRET_DOMAIN: &[u8] = b"VRF_SECRET";
+const VRF_LEAF_DOMAIN: &[u8] = b"VRF_LEAF";
+const VRF_SURROGATE_DOMAIN: &[u8] = b"VRF_SURROGATE";
+const SECRET_INPUT_LEN: usize = VRF_SECRET_DOMAIN.len() + SEED_LEN + 8;
+const LEAF_INPUT_LEN: usize = VRF_LEAF_DOMAIN.len() + VALUE_LEN + 8;
+const NODE_INPUT_LEN: usize = 2 * VALUE_LEN;
+const SURROGATE_INPUT_LEN: usize = VRF_SURROGATE_DOMAIN.len() + SEED_LEN + 8 + 1;
+
+// Input lengths are pairwise distinct (domain separation) and each fits in one SHAKE256 block.
+const _: () = assert!(
+    SECRET_INPUT_LEN == 50
+        && SURROGATE_INPUT_LEN == 54
+        && LEAF_INPUT_LEN == 56
+        && NODE_INPUT_LEN == 80
+);
+const _: () = assert!(SURROGATE_INPUT_LEN < RATE && NODE_INPUT_LEN < RATE);
+const _: () = assert!(PUBLIC_KEY_LEN == 40 && PROOF_LEN == 1320);
+
+/// `SHAKE256_40` of `parts` concatenated.
+fn shake40(parts: &[&[u8]]) -> Value {
+    let mut out = [0u8; VALUE_LEN];
+    shake256(parts, &mut out);
+    out
+}
+
+/// A leanVRF public key: the 40-byte Merkle root of the slot commitment tree.
+///
+/// Keys order by their encoded bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PublicKey {
+    root: Value,
+}
+
+impl PublicKey {
+    /// Decodes a 40-byte VRF public key (root). Every 40-byte slice is a well-formed key.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::InvalidLength`] when `bytes.len() != 40`.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        let array: &[u8; PUBLIC_KEY_LEN] = bytes.try_into().map_err(|_| Error::InvalidLength {
+            encoding: Encoding::VrfPublicKey,
+            expected: PUBLIC_KEY_LEN,
+            actual: bytes.len(),
+        })?;
+        Ok(Self::from(*array))
+    }
+
+    /// Encodes the VRF public key as its 40-byte Merkle root.
+    #[must_use]
+    pub fn to_bytes(&self) -> [u8; PUBLIC_KEY_LEN] {
+        self.root
+    }
+
+    /// Verifies that `proof` opens `slot` under this public key and returns the 40-byte VRF output.
+    ///
+    /// The leaf commits to all 64 bits of `slot`, while its 32 low bits choose the Merkle path.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::VrfVerificationFailed`] when the proof does not open `slot`.
+    pub fn verify(&self, slot: u64, proof: &Proof) -> Result<Output, Error> {
+        let mut current = shake40(&[VRF_LEAF_DOMAIN, &proof.secret, &slot.to_le_bytes()]);
+        let mut index = slot;
+        for sibling in &proof.path {
+            let [left, right] = if index & 1 == 0 {
+                [&current, sibling]
+            } else {
+                [sibling, &current]
+            };
+            index >>= 1;
+            current = shake40(&[left, right]);
+        }
+        if current == self.root {
+            Ok(proof.secret)
+        } else {
+            Err(Error::VrfVerificationFailed { slot })
+        }
+    }
+}
+
+impl From<[u8; PUBLIC_KEY_LEN]> for PublicKey {
+    fn from(root: [u8; PUBLIC_KEY_LEN]) -> Self {
+        Self { root }
+    }
+}
+
+impl From<PublicKey> for [u8; PUBLIC_KEY_LEN] {
+    fn from(key: PublicKey) -> Self {
+        key.root
+    }
+}
+
+impl TryFrom<&[u8]> for PublicKey {
+    type Error = Error;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
+        Self::from_bytes(bytes)
+    }
+}
+
+/// A leanVRF proof for one slot: the 40-byte slot secret (output) followed by 32 × 40-byte Merkle
+/// siblings, bottom-up (1,320 bytes).
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Proof {
+    secret: Output,
+    path: [Value; TREE_DEPTH],
+}
+
+impl Proof {
+    /// Returns the 40-byte VRF output (the slot's revealed secret).
+    #[must_use]
+    pub fn output(&self) -> Output {
+        self.secret
+    }
+
+    /// Encodes the proof as 1,320 bytes: 40-byte secret followed by 32 siblings.
+    #[must_use]
+    pub fn to_bytes(&self) -> [u8; PROOF_LEN] {
+        let mut out = [0u8; PROOF_LEN];
+        out[..VALUE_LEN].copy_from_slice(&self.secret);
+        out[VALUE_LEN..].copy_from_slice(self.path.as_flattened());
+        out
+    }
+
+    /// Decodes a 1,320-byte VRF proof ([`Self::to_bytes`]).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::InvalidLength`] when `bytes.len() != 1320`.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        let array: &[u8; PROOF_LEN] = bytes.try_into().map_err(|_| Error::InvalidLength {
+            encoding: Encoding::VrfProof,
+            expected: PROOF_LEN,
+            actual: bytes.len(),
+        })?;
+        Ok(Self::from(*array))
+    }
+}
+
+impl From<[u8; PROOF_LEN]> for Proof {
+    fn from(bytes: [u8; PROOF_LEN]) -> Self {
+        let (chunks, []) = bytes.as_chunks::<VALUE_LEN>() else {
+            unreachable!("PROOF_LEN is (TREE_DEPTH + 1) * VALUE_LEN")
+        };
+        let secret = chunks[0];
+        let path: [Value; TREE_DEPTH] = chunks[1..].try_into().unwrap();
+        Self { secret, path }
+    }
+}
+
+impl From<Proof> for [u8; PROOF_LEN] {
+    fn from(proof: Proof) -> Self {
+        proof.to_bytes()
+    }
+}
+
+impl TryFrom<&[u8]> for Proof {
+    type Error = Error;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
+        Self::from_bytes(bytes)
+    }
+}
+
+impl fmt::Debug for Proof {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Proof")
+            .field("output", &self.secret)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Checks that `proof` opens `slot` under `public_key` and returns the 40-byte VRF output.
+///
+/// # Errors
+///
+/// Fails with [`Error::VrfVerificationFailed`] when the proof does not open `slot`.
+pub fn verify(public_key: &PublicKey, slot: u64, proof: &Proof) -> Result<Output, Error> {
+    public_key.verify(slot, proof)
+}
+
+#[cfg(feature = "std")]
+pub use proving::SecretKey;
+
+#[cfg(feature = "std")]
+mod proving {
+    use core::ops::{Range, RangeInclusive};
+
+    use super::{
+        LEAF_INPUT_LEN, NODE_INPUT_LEN, Proof, PublicKey, SECRET_INPUT_LEN, SEED_LEN, Seed, Slot,
+        TREE_DEPTH, VALUE_LEN, VRF_LEAF_DOMAIN, VRF_SECRET_DOMAIN, VRF_SURROGATE_DOMAIN, Value,
+        shake40,
+    };
+    use crate::keccak_hash::{shake256_many, wipe};
+    use crate::{Encoding, Error};
+
+    /// Height of the subtree one secret batch covers: `2^SECRET_BATCH_LOG` = 1,024 secrets.
+    const SECRET_BATCH_LOG: usize = 10;
+
+    /// `2^CHUNK_LOG` is the least number of slots hashed together per work unit.
+    const CHUNK_LOG: usize = 16;
+
+    /// A leanVRF secret key holding its 32-byte seed, inclusive slot range, and cached upper tree.
+    ///
+    /// Caches one layer of about `sqrt(R)` nodes for a range of `R` slots and all levels above it.
+    /// Dropping wipes the seed, best effort.
+    #[derive(Clone)]
+    pub struct SecretKey {
+        seed: Seed,
+        /// The range of covered slots, end exclusive.
+        slots: Range<u64>,
+        /// Height of the cached layer.
+        level: usize,
+        /// Levels from the cached layer up to the root (left-to-right nodes covering `slots`).
+        upper: Vec<Vec<Value>>,
+    }
+
+    impl Drop for SecretKey {
+        fn drop(&mut self) {
+            wipe(&mut self.seed);
+        }
+    }
+
+    impl core::fmt::Debug for SecretKey {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.debug_struct("SecretKey")
+                .field("slots", &self.slots())
+                .field("public_key", &self.public_key())
+                .finish_non_exhaustive()
+        }
+    }
+
+    impl SecretKey {
+        /// Generates a full key (`0..=u32::MAX`) from OS randomness.
+        ///
+        /// Building the full tree hashes all `2^32` slots: save its cache via
+        /// [`Self::cache_to_bytes`] and reload it with [`Self::from_cache_bytes`].
+        ///
+        /// # Panics
+        ///
+        /// Panics if the operating system cannot supply randomness.
+        #[must_use]
+        pub fn generate() -> Self {
+            Self::generate_pruned(0..=Slot::MAX).expect("the whole tree is a valid range")
+        }
+
+        /// Generates a pruned key over `slots` (inclusive) from OS randomness.
+        ///
+        /// # Errors
+        ///
+        /// Fails with [`Error::InvalidVrfRange`] if `slots` is empty.
+        ///
+        /// # Panics
+        ///
+        /// Panics if the operating system cannot supply randomness.
+        pub fn generate_pruned(slots: RangeInclusive<Slot>) -> Result<Self, Error> {
+            if slots.is_empty() {
+                return Err(Error::InvalidVrfRange {
+                    first: *slots.start(),
+                    last: *slots.end(),
+                });
+            }
+            let mut seed = [0u8; SEED_LEN];
+            getrandom::fill(&mut seed).expect("operating system failed to provide randomness");
+            let key = Self::from_seed_pruned(seed, slots);
+            wipe(&mut seed);
+            key
+        }
+
+        /// Derives the key over the full tree (`0..=u32::MAX`) from its 32-byte seed.
+        #[must_use]
+        pub fn from_seed(seed: Seed) -> Self {
+            Self::from_seed_pruned(seed, 0..=Slot::MAX).expect("the whole tree is a valid range")
+        }
+
+        /// Derives a pruned key over `slots` (inclusive) from its 32-byte seed.
+        ///
+        /// Building hashes every slot of the range once (in parallel across CPU cores when large).
+        ///
+        /// # Errors
+        ///
+        /// Fails with [`Error::InvalidVrfRange`] if `slots` is empty.
+        pub fn from_seed_pruned(
+            mut seed: Seed,
+            slots: RangeInclusive<Slot>,
+        ) -> Result<Self, Error> {
+            let Some(range) = span(&slots) else {
+                wipe(&mut seed);
+                return Err(Error::InvalidVrfRange {
+                    first: *slots.start(),
+                    last: *slots.end(),
+                });
+            };
+            let (level, first, last) = layer(&range);
+            let end = last + 1;
+            let count = (end - first) as usize;
+            // A chunk of cached nodes at a time, so batched SHAKE256 fills SIMD lanes.
+            let chunk = (1usize << CHUNK_LOG >> level).max(1);
+            let num_chunks = count.div_ceil(chunk);
+            let threads = std::thread::available_parallelism()
+                .map_or(1, usize::from)
+                .min(num_chunks);
+
+            let mut cache = vec![[0u8; VALUE_LEN]; count];
+            if threads <= 1 {
+                for (c, dst) in cache.chunks_mut(chunk).enumerate() {
+                    let j = first + (c * chunk) as u64;
+                    let below = j << level..(j + dst.len() as u64) << level;
+                    let (mut secs, mut levels) = subtrees(&seed, &range, below, level);
+                    wipe(&mut secs);
+                    dst.copy_from_slice(levels.pop().expect("a subtree has a top level").as_slice());
+                }
+            } else {
+                let chunks_per_thread = num_chunks.div_ceil(threads);
+                let nodes_per_thread = chunks_per_thread * chunk;
+                let seed_ref = &seed;
+                let range_ref = &range;
+                std::thread::scope(|scope| {
+                    for (t, slice) in cache.chunks_mut(nodes_per_thread).enumerate() {
+                        let base_j = first + (t * nodes_per_thread) as u64;
+                        scope.spawn(move || {
+                            for (c, dst) in slice.chunks_mut(chunk).enumerate() {
+                                let j = base_j + (c * chunk) as u64;
+                                let below = j << level..(j + dst.len() as u64) << level;
+                                let (mut secs, mut levels) =
+                                    subtrees(seed_ref, range_ref, below, level);
+                                wipe(&mut secs);
+                                dst.copy_from_slice(
+                                    levels.pop().expect("a subtree has a top level").as_slice(),
+                                );
+                            }
+                        });
+                    }
+                });
+            }
+
+            let key = Self::cached(seed, range, level, cache);
+            wipe(&mut seed);
+            Ok(key)
+        }
+
+        /// Decodes a full key (`0..=u32::MAX`) from its 32-byte seed. Restore a pruned key with
+        /// [`Self::from_seed_pruned`] or [`Self::from_cache_bytes`].
+        ///
+        /// # Errors
+        ///
+        /// Fails with [`Error::InvalidLength`] when `bytes.len() != 32`.
+        pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+            let seed: Seed = bytes.try_into().map_err(|_| Error::InvalidLength {
+                encoding: Encoding::VrfSecretKey,
+                expected: SEED_LEN,
+                actual: bytes.len(),
+            })?;
+            Ok(Self::from_seed(seed))
+        }
+
+        /// Rebuilds a key from its 32-byte seed, authentic 40-byte public key (root), and cache
+        /// bytes from [`Self::cache_to_bytes`], without hashing the slot range.
+        ///
+        /// # Errors
+        ///
+        /// Fails with [`Error::InvalidCache`] if the cache is malformed or does not lead to
+        /// `public_key`.
+        pub fn from_cache_bytes(
+            mut seed: Seed,
+            public_key: &PublicKey,
+            bytes: &[u8],
+        ) -> Result<Self, Error> {
+            let parsed = (|| -> Option<Self> {
+                let (first, rest) = bytes.split_first_chunk::<4>()?;
+                let (last, nodes) = rest.split_first_chunk::<4>()?;
+                let (first_slot, last_slot) =
+                    (u32::from_le_bytes(*first), u32::from_le_bytes(*last));
+                let slots = span(&(first_slot..=last_slot))?;
+                let (level, first, last) = layer(&slots);
+                let (nodes, []) = nodes.as_chunks::<VALUE_LEN>() else {
+                    return None;
+                };
+                if nodes.len() != (last - first + 1) as usize {
+                    return None;
+                }
+                let key = Self::cached(seed, slots, level, nodes.to_vec());
+                // The root pins the cached nodes, not where the range ends inside the first and
+                // last cached subtrees: verify both boundary slots open under `public_key`.
+                let opens = |slot: u32| {
+                    key.prove(slot)
+                        .is_ok_and(|proof| public_key.verify(slot.into(), &proof).is_ok())
+                };
+                (key.public_key() == *public_key && opens(first_slot) && opens(last_slot))
+                    .then_some(key)
+            })();
+            wipe(&mut seed);
+            parsed.ok_or(Error::InvalidCache)
+        }
+
+        /// Encodes the key as its 32-byte secret seed.
+        #[must_use]
+        pub fn to_bytes(&self) -> Seed {
+            self.seed
+        }
+
+        /// Encodes the cache: the range's first and last slot (4 little-endian bytes each), then
+        /// the cached layer (about `40 * sqrt(R)` bytes). Holds no secret material.
+        #[must_use]
+        pub fn cache_to_bytes(&self) -> Vec<u8> {
+            let (first, last) = self.slots().into_inner();
+            [
+                &first.to_le_bytes(),
+                &last.to_le_bytes(),
+                self.upper[0].as_flattened(),
+            ]
+            .concat()
+        }
+
+        /// Returns the 40-byte VRF public key (root of the tree).
+        #[must_use]
+        pub fn public_key(&self) -> PublicKey {
+            PublicKey::from(self.upper[TREE_DEPTH - self.level][0])
+        }
+
+        /// Returns the inclusive slot range covered by this key.
+        #[must_use]
+        pub fn slots(&self) -> RangeInclusive<Slot> {
+            (self.slots.start as Slot)..=((self.slots.end - 1) as Slot)
+        }
+
+        /// Produces the 1,320-byte VRF proof for `slot` (its 40-byte secret plus 32 siblings).
+        ///
+        /// Rebuilds the slot's cached subtree in about `2 * sqrt(R)` permutations plus at most
+        /// 302 permutations per secret batch in that subtree.
+        ///
+        /// # Errors
+        ///
+        /// Fails with [`Error::InvalidVrfSlot`] if `slot` is outside the key's range.
+        pub fn prove(&self, slot: Slot) -> Result<Proof, Error> {
+            if !self.slots.contains(&u64::from(slot)) {
+                return Err(Error::InvalidVrfSlot { slot });
+            }
+            let (slot_u64, level) = (u64::from(slot), self.level);
+            let below = (slot_u64 >> level) << level..((slot_u64 >> level) + 1) << level;
+            let (mut secs, levels) = subtrees(&self.seed, &self.slots, below.clone(), level);
+            let secret = secs[(slot_u64 - below.start) as usize];
+            wipe(&mut secs);
+            let mut path = [[0u8; VALUE_LEN]; TREE_DEPTH];
+            for z in 0..TREE_DEPTH {
+                let sibling = (slot_u64 >> z) ^ 1;
+                path[z] = if z < level {
+                    levels[z][(sibling - (below.start >> z)) as usize]
+                } else {
+                    self.node(z, sibling)
+                };
+            }
+            Ok(Proof { secret, path })
+        }
+
+        fn cached(seed: Seed, slots: Range<u64>, level: usize, cache: Vec<Value>) -> Self {
+            let mut key = Self {
+                seed,
+                slots,
+                level,
+                upper: vec![cache],
+            };
+            for z in level + 1..=TREE_DEPTH {
+                let pairs: Vec<[u8; NODE_INPUT_LEN]> = (key.slots.start >> z
+                    ..=(key.slots.end - 1) >> z)
+                    .map(|j| {
+                        concat::<NODE_INPUT_LEN>(&[
+                            &key.node(z - 1, 2 * j),
+                            &key.node(z - 1, 2 * j + 1),
+                        ])
+                    })
+                    .collect();
+                key.upper.push(shake40_each(&pairs));
+            }
+            key
+        }
+
+        fn node(&self, level: usize, index: u64) -> Value {
+            if outside(&self.slots, level, index) {
+                return surrogate(&self.seed, level, index);
+            }
+            self.upper[level - self.level][(index - (self.slots.start >> level)) as usize]
+        }
+    }
+
+    impl From<Seed> for SecretKey {
+        fn from(seed: Seed) -> Self {
+            Self::from_seed(seed)
+        }
+    }
+
+    impl TryFrom<&[u8]> for SecretKey {
+        type Error = Error;
+
+        fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
+            Self::from_bytes(bytes)
+        }
+    }
+
+    /// Secrets of `below` and levels `0..=height` over them, with pruned nodes replaced by
+    /// surrogates. Caller wipes the returned secrets.
+    fn subtrees(
+        seed: &Seed,
+        range: &Range<u64>,
+        below: Range<u64>,
+        height: usize,
+    ) -> (Vec<Value>, Vec<Vec<Value>>) {
+        let secs = secrets(seed, below.clone());
+        let mut leaves: Vec<[u8; LEAF_INPUT_LEN]> = below
+            .clone()
+            .zip(&secs)
+            .map(|(i, secret)| {
+                concat::<LEAF_INPUT_LEN>(&[VRF_LEAF_DOMAIN, secret, &i.to_le_bytes()])
+            })
+            .collect();
+        let mut levels = vec![shake40_each(&leaves)];
+        wipe(&mut leaves);
+        for z in 0..=height {
+            if z > 0 {
+                levels.push(shake40_each(
+                    levels[z - 1].as_flattened().as_chunks::<NODE_INPUT_LEN>().0,
+                ));
+            }
+            for (j, value) in (below.start >> z..).zip(&mut levels[z]) {
+                if outside(range, z, j) {
+                    *value = surrogate(seed, z, j);
+                }
+            }
+        }
+        (secs, levels)
+    }
+
+    /// Whether the subtree at `(level, index)` holds no slot of `range`.
+    fn outside(range: &Range<u64>, level: usize, index: u64) -> bool {
+        let below = index << level..(index + 1) << level;
+        below.end <= range.start || below.start >= range.end
+    }
+
+    fn surrogate(seed: &Seed, level: usize, index: u64) -> Value {
+        shake40(&[
+            VRF_SURROGATE_DOMAIN,
+            seed,
+            &index.to_le_bytes(),
+            &[level as u8],
+        ])
+    }
+
+    /// Secrets for non-empty `slots`, squeezing each covering 1024-slot batch in lockstep.
+    fn secrets(seed: &Seed, slots: Range<u64>) -> Vec<Value> {
+        let batches = slots.start >> SECRET_BATCH_LOG..((slots.end - 1) >> SECRET_BATCH_LOG) + 1;
+        let per_batch = if batches.end - batches.start > 1 {
+            1 << SECRET_BATCH_LOG
+        } else {
+            (slots.end - (batches.start << SECRET_BATCH_LOG)) as usize
+        };
+        let len = VALUE_LEN * per_batch;
+        let mut inputs: Vec<u8> = batches
+            .clone()
+            .flat_map(|b| concat::<SECRET_INPUT_LEN>(&[VRF_SECRET_DOMAIN, seed, &b.to_le_bytes()]))
+            .collect();
+        let mut stream = vec![0u8; (batches.end - batches.start) as usize * len];
+        shake256_many(&inputs, SECRET_INPUT_LEN, &mut stream, len);
+        wipe(&mut inputs);
+        let values = stream.as_chunks::<VALUE_LEN>().0;
+        let out: Vec<Value> = slots
+            .map(|s| {
+                let batch = (s >> SECRET_BATCH_LOG) - batches.start;
+                values[batch as usize * per_batch + (s % (1 << SECRET_BATCH_LOG)) as usize]
+            })
+            .collect();
+        wipe(&mut stream);
+        out
+    }
+
+    fn shake40_each<const N: usize>(inputs: &[[u8; N]]) -> Vec<Value> {
+        let mut out = vec![[0u8; VALUE_LEN]; inputs.len()];
+        shake256_many(
+            inputs.as_flattened(),
+            N,
+            out.as_flattened_mut(),
+            VALUE_LEN,
+        );
+        out
+    }
+
+    fn concat<const N: usize>(parts: &[&[u8]]) -> [u8; N] {
+        let mut out = [0u8; N];
+        let mut at = 0;
+        for part in parts {
+            out[at..at + part.len()].copy_from_slice(part);
+            at += part.len();
+        }
+        debug_assert_eq!(at, N);
+        out
+    }
+
+    fn span(slots: &RangeInclusive<Slot>) -> Option<Range<u64>> {
+        (!slots.is_empty()).then(|| u64::from(*slots.start())..u64::from(*slots.end()) + 1)
+    }
+
+    /// Cached layer height (~half the range's subtree height) and first/last node indices.
+    fn layer(slots: &Range<u64>) -> (usize, u64, u64) {
+        let level = (slots.end - slots.start)
+            .next_power_of_two()
+            .ilog2()
+            .div_ceil(2) as usize;
+        (level, slots.start >> level, (slots.end - 1) >> level)
+    }
+}

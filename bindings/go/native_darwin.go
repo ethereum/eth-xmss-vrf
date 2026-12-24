@@ -1,6 +1,6 @@
 //go:build cgo && darwin && (amd64 || arm64)
 
-package leanxmss
+package ethxmssvrf
 
-// #cgo LDFLAGS: -L${SRCDIR}/internal/native/darwin_universal -llean_xmss_native -lm
+// #cgo LDFLAGS: -L${SRCDIR}/internal/native/darwin_universal -leth_xmss_vrf_native -lm
 import "C"

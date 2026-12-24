@@ -1,6 +1,6 @@
 //go:build cgo && linux && arm64
 
-package leanxmss
+package ethxmssvrf
 
-// #cgo LDFLAGS: -L${SRCDIR}/internal/native/linux_arm64 -llean_xmss_native -ldl -lpthread -lm -lgcc_s
+// #cgo LDFLAGS: -L${SRCDIR}/internal/native/linux_arm64 -leth_xmss_vrf_native -ldl -lpthread -lm -lgcc_s
 import "C"

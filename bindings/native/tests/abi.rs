@@ -1,14 +1,14 @@
-use lean_xmss_native::*;
+use eth_xmss_vrf_native::*;
 use std::ptr;
 
 const OK: i32 = 0;
 const ERROR: i32 = 1;
-const INVALID_SIGNATURE: i32 = 3;
+const INVALID: i32 = 3;
 
-unsafe fn take(buffer: LxmssBuffer) -> Vec<u8> {
+unsafe fn take(buffer: ExvBuffer) -> Vec<u8> {
     unsafe {
         let bytes = std::slice::from_raw_parts(buffer.data, buffer.len).to_vec();
-        lxmss_buffer_free(buffer.data, buffer.len);
+        exv_buffer_free(buffer.data, buffer.len);
         bytes
     }
 }
@@ -34,68 +34,74 @@ fn known_answer() -> (Vec<u8>, [u8; 40], Vec<u8>) {
 }
 
 #[test]
-fn native_abi_signs_and_verifies() {
+fn native_abi_xmss_signs_and_verifies() {
     unsafe {
-        assert_eq!(lxmss_protocol_version(), lean_xmss::PROTOCOL_VERSION);
-        lxmss_abi_1();
+        assert_eq!(exv_protocol_version(), eth_xmss_vrf::PROTOCOL_VERSION);
+        exv_abi_1();
         let message = [42u8; 40];
         let other = [43u8; 40];
 
-        // A key pruned at 3 has leaf indices 0..=7. b = 33 fails.
         let mut key = ptr::null_mut();
         assert_eq!(
-            lxmss_secret_key_from_bytes([7; 32].as_ptr(), 31, &mut key),
+            exv_xmss_secret_key_from_bytes([7; 32].as_ptr(), 31, &mut key),
             ERROR
         );
         assert_eq!(
-            lxmss_secret_key_from_seed_pruned([7; 32].as_ptr(), 32, 33, &mut key),
+            exv_xmss_secret_key_from_seed_pruned([7; 32].as_ptr(), 32, 33, &mut key),
             ERROR
         );
         assert!(key.is_null());
         assert_eq!(
-            lxmss_secret_key_from_seed_pruned([7; 32].as_ptr(), 32, 3, &mut key),
+            exv_xmss_secret_key_from_seed_pruned([7; 32].as_ptr(), 32, 3, &mut key),
             OK
         );
 
         let (mut first, mut last) = (0, 0);
-        assert_eq!(lxmss_secret_key_leaf_indices(key, &mut first, &mut last), OK);
+        assert_eq!(
+            exv_xmss_secret_key_leaf_indices(key, &mut first, &mut last),
+            OK
+        );
         assert_eq!((first, last), (0, 7));
 
-        let mut buffer = LxmssBuffer::default();
-        assert_eq!(lxmss_secret_key_to_bytes(key, &mut buffer), OK);
+        let mut buffer = ExvBuffer::default();
+        assert_eq!(exv_xmss_secret_key_to_bytes(key, &mut buffer), OK);
         assert_eq!(take(buffer), [7; 32]);
 
-        let mut buffer = LxmssBuffer::default();
-        assert_eq!(lxmss_secret_key_public_key(key, &mut buffer), OK);
+        let mut buffer = ExvBuffer::default();
+        assert_eq!(exv_xmss_secret_key_public_key(key, &mut buffer), OK);
         let pk = take(buffer);
         assert_eq!(pk.len(), 40);
 
-        // It signs at no leaf from 8 on.
-        let mut buffer = LxmssBuffer::default();
+        let mut buffer = ExvBuffer::default();
         for outside in [8, u32::MAX] {
             assert_eq!(
-                lxmss_secret_key_sign(key, message.as_ptr(), message.len(), outside, &mut buffer),
+                exv_xmss_secret_key_sign(
+                    key,
+                    message.as_ptr(),
+                    message.len(),
+                    outside,
+                    &mut buffer
+                ),
                 ERROR
             );
         }
 
         assert_eq!(
-            lxmss_secret_key_sign(key, message.as_ptr(), message.len(), 5, &mut buffer),
+            exv_xmss_secret_key_sign(key, message.as_ptr(), message.len(), 5, &mut buffer),
             OK
         );
         let sig = take(buffer);
-        assert_eq!(sig.len(), lean_xmss::SIGNATURE_LEN);
+        assert_eq!(sig.len(), eth_xmss_vrf::xmss::SIGNATURE_LEN);
 
-        // The signature verifies at its leaf index only, which its first bytes hold.
         let mut moved = sig.clone();
         moved[..4].copy_from_slice(&6u32.to_be_bytes());
         for (signed, signature, expected) in [
             (&message, &sig, OK),
-            (&other, &sig, INVALID_SIGNATURE),
-            (&message, &moved, INVALID_SIGNATURE),
+            (&other, &sig, INVALID),
+            (&message, &moved, INVALID),
         ] {
             assert_eq!(
-                lxmss_verify(
+                exv_xmss_verify(
                     pk.as_ptr(),
                     pk.len(),
                     signed.as_ptr(),
@@ -107,17 +113,16 @@ fn native_abi_signs_and_verifies() {
             );
         }
 
-        let mut error = LxmssBuffer::default();
-        assert_eq!(lxmss_last_error(&mut error), OK);
+        let mut error = ExvBuffer::default();
+        assert_eq!(exv_last_error(&mut error), OK);
         assert!(!take(error).is_empty());
 
-        // The key loads from its seed and its tree cache, and signs the same.
-        let mut buffer = LxmssBuffer::default();
-        assert_eq!(lxmss_secret_key_cache_to_bytes(key, &mut buffer), OK);
+        let mut buffer = ExvBuffer::default();
+        assert_eq!(exv_xmss_secret_key_cache_to_bytes(key, &mut buffer), OK);
         let cache = take(buffer);
         let mut loaded = ptr::null_mut();
         assert_eq!(
-            lxmss_secret_key_from_cache_bytes(
+            exv_xmss_secret_key_from_cache_bytes(
                 [7; 32].as_ptr(),
                 32,
                 pk.as_ptr(),
@@ -128,17 +133,17 @@ fn native_abi_signs_and_verifies() {
             ),
             OK
         );
-        let mut buffer = LxmssBuffer::default();
+        let mut buffer = ExvBuffer::default();
         assert_eq!(
-            lxmss_secret_key_sign(loaded, message.as_ptr(), message.len(), 5, &mut buffer),
+            exv_xmss_secret_key_sign(loaded, message.as_ptr(), message.len(), 5, &mut buffer),
             OK
         );
         assert_eq!(take(buffer), sig);
-        lxmss_secret_key_destroy(loaded);
+        exv_xmss_secret_key_destroy(loaded);
 
         let mut rejected = ptr::null_mut();
         assert_eq!(
-            lxmss_secret_key_from_cache_bytes(
+            exv_xmss_secret_key_from_cache_bytes(
                 [7; 32].as_ptr(),
                 32,
                 pk.as_ptr(),
@@ -151,7 +156,92 @@ fn native_abi_signs_and_verifies() {
         );
         assert!(rejected.is_null());
 
-        lxmss_secret_key_destroy(key);
+        exv_xmss_secret_key_destroy(key);
+    }
+}
+
+#[test]
+fn native_abi_vrf_proves_and_verifies() {
+    let seed = [9u8; 32];
+    let pinned_pk = "7ceb04e3aeec914e9a1b97242e35cd77040a0585a85e44e87aaf217fe81494d340caab218024afca";
+    unsafe {
+        let mut key = ptr::null_mut();
+        assert_eq!(
+            exv_vrf_secret_key_from_seed_pruned(seed.as_ptr(), 32, 5, 4, &mut key),
+            ERROR
+        );
+        assert!(key.is_null());
+        assert_eq!(
+            exv_vrf_secret_key_from_seed_pruned(seed.as_ptr(), 32, 100, 199, &mut key),
+            OK
+        );
+
+        let (mut first, mut last) = (0, 0);
+        assert_eq!(exv_vrf_secret_key_slots(key, &mut first, &mut last), OK);
+        assert_eq!((first, last), (100, 199));
+
+        let mut buf = ExvBuffer::default();
+        assert_eq!(exv_vrf_secret_key_to_bytes(key, &mut buf), OK);
+        assert_eq!(take(buf), seed);
+
+        let mut buf = ExvBuffer::default();
+        assert_eq!(exv_vrf_secret_key_public_key(key, &mut buf), OK);
+        let pk = take(buf);
+        let pk_hex: String = pk.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(pk_hex, pinned_pk);
+
+        let mut buf = ExvBuffer::default();
+        assert_eq!(exv_vrf_secret_key_prove(key, 99, &mut buf), ERROR);
+        assert_eq!(exv_vrf_secret_key_prove(key, 200, &mut buf), ERROR);
+        assert_eq!(exv_vrf_secret_key_prove(key, 150, &mut buf), OK);
+        let proof = take(buf);
+        assert_eq!(proof.len(), eth_xmss_vrf::vrf::PROOF_LEN);
+
+        assert_eq!(
+            exv_vrf_verify(pk.as_ptr(), pk.len(), 150, proof.as_ptr(), proof.len()),
+            OK
+        );
+        assert_eq!(
+            exv_vrf_verify(pk.as_ptr(), pk.len(), 151, proof.as_ptr(), proof.len()),
+            INVALID
+        );
+        assert_eq!(
+            exv_vrf_verify(
+                pk.as_ptr(),
+                pk.len(),
+                150 + (1u64 << 32),
+                proof.as_ptr(),
+                proof.len()
+            ),
+            INVALID
+        );
+        assert_eq!(
+            exv_vrf_verify(pk.as_ptr(), pk.len(), 150, proof.as_ptr(), proof.len() - 1),
+            ERROR
+        );
+
+        let mut buf = ExvBuffer::default();
+        assert_eq!(exv_vrf_secret_key_cache_to_bytes(key, &mut buf), OK);
+        let cache = take(buf);
+
+        let mut loaded = ptr::null_mut();
+        assert_eq!(
+            exv_vrf_secret_key_from_cache_bytes(
+                seed.as_ptr(),
+                32,
+                pk.as_ptr(),
+                pk.len(),
+                cache.as_ptr(),
+                cache.len(),
+                &mut loaded,
+            ),
+            OK
+        );
+        let mut buf = ExvBuffer::default();
+        assert_eq!(exv_vrf_secret_key_prove(loaded, 150, &mut buf), OK);
+        assert_eq!(take(buf), proof);
+        exv_vrf_secret_key_destroy(loaded);
+        exv_vrf_secret_key_destroy(key);
     }
 }
 
@@ -160,39 +250,50 @@ fn native_abi_verifies_known_answer_and_rejects_bad_arguments() {
     let (pk, msg, sig) = known_answer();
     unsafe {
         assert_eq!(
-            lxmss_verify(pk.as_ptr(), pk.len(), msg.as_ptr(), msg.len(), sig.as_ptr(), sig.len()),
+            exv_xmss_verify(
+                pk.as_ptr(),
+                pk.len(),
+                msg.as_ptr(),
+                msg.len(),
+                sig.as_ptr(),
+                sig.len()
+            ),
             OK
         );
 
-        // Null pointers with non-zero length and wrong lengths are rejected safely without dereferencing.
-        assert_eq!(lxmss_verify(ptr::null(), 40, msg.as_ptr(), 40, sig.as_ptr(), 2264), ERROR);
-        assert_eq!(lxmss_verify(pk.as_ptr(), 39, msg.as_ptr(), 40, sig.as_ptr(), 2264), ERROR);
-        assert_eq!(lxmss_verify(pk.as_ptr(), 40, ptr::null(), 40, sig.as_ptr(), 2264), ERROR);
-        assert_eq!(lxmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 39, sig.as_ptr(), 2264), ERROR);
-        assert_eq!(lxmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 40, ptr::null(), 2264), ERROR);
-        assert_eq!(lxmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 40, sig.as_ptr(), 2263), ERROR);
-        assert_eq!(lxmss_verify(ptr::null(), 0, ptr::null(), 0, ptr::null(), 0), ERROR);
+        assert_eq!(exv_xmss_verify(ptr::null(), 40, msg.as_ptr(), 40, sig.as_ptr(), 2264), ERROR);
+        assert_eq!(exv_xmss_verify(pk.as_ptr(), 39, msg.as_ptr(), 40, sig.as_ptr(), 2264), ERROR);
+        assert_eq!(exv_xmss_verify(pk.as_ptr(), 40, ptr::null(), 40, sig.as_ptr(), 2264), ERROR);
+        assert_eq!(exv_xmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 39, sig.as_ptr(), 2264), ERROR);
+        assert_eq!(exv_xmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 40, ptr::null(), 2264), ERROR);
+        assert_eq!(exv_xmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 40, sig.as_ptr(), 2263), ERROR);
+        assert_eq!(exv_xmss_verify(ptr::null(), 0, ptr::null(), 0, ptr::null(), 0), ERROR);
 
-        // Null handles & output pointers are rejected cleanly.
-        assert_eq!(lxmss_secret_key_generate(ptr::null_mut()), ERROR);
-        assert_eq!(lxmss_secret_key_to_bytes(ptr::null_mut(), ptr::null_mut()), ERROR);
-        assert_eq!(lxmss_secret_key_leaf_indices(ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), ERROR);
-        lxmss_secret_key_destroy(ptr::null_mut());
-        lxmss_buffer_free(ptr::null_mut(), 0);
+        assert_eq!(exv_xmss_secret_key_generate(ptr::null_mut()), ERROR);
+        assert_eq!(exv_xmss_secret_key_to_bytes(ptr::null_mut(), ptr::null_mut()), ERROR);
+        assert_eq!(exv_xmss_secret_key_leaf_indices(ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), ERROR);
+        assert_eq!(exv_vrf_secret_key_generate(ptr::null_mut()), ERROR);
+        assert_eq!(exv_vrf_secret_key_slots(ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), ERROR);
+        exv_xmss_secret_key_destroy(ptr::null_mut());
+        exv_vrf_secret_key_destroy(ptr::null_mut());
+        exv_buffer_free(ptr::null_mut(), 0);
     }
 }
 
 #[test]
 fn copied_c_headers_stay_in_sync() {
     let bindings_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    let canonical = std::fs::read(bindings_dir.join("native/include/lean_xmss_native.h")).unwrap();
+    let canonical = std::fs::read(bindings_dir.join("native/include/eth_xmss_vrf_native.h")).unwrap();
     for rel in [
-        "go/internal/native/include/lean_xmss_native.h",
-        "nim/include/lean_xmss_native.h",
-        "zig/include/lean_xmss_native.h",
+        "go/internal/native/include/eth_xmss_vrf_native.h",
+        "nim/include/eth_xmss_vrf_native.h",
+        "zig/include/eth_xmss_vrf_native.h",
     ] {
         let copy = std::fs::read(bindings_dir.join(rel))
             .unwrap_or_else(|e| panic!("failed to read {rel}: {e}"));
-        assert_eq!(copy, canonical, "{rel} drifted from native/include/lean_xmss_native.h");
+        assert_eq!(
+            copy, canonical,
+            "{rel} drifted from native/include/eth_xmss_vrf_native.h"
+        );
     }
 }

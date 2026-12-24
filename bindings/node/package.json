@@ -1,20 +1,20 @@
 {
-  "name": "@ethereum/lean-xmss",
+  "name": "@ethereum/eth-xmss-vrf",
   "version": "0.1.0",
-  "description": "Node.js bindings for leanXMSS post-quantum signatures",
+  "description": "Node.js bindings for Ethereum post-quantum leanXMSS signatures and leanVRF",
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ethereum/lean-xmss-signatures.git",
+    "url": "git+https://github.com/ethereum/eth-xmss-vrf.git",
     "directory": "bindings/node"
   },
-  "homepage": "https://github.com/ethereum/lean-xmss-signatures/tree/master/bindings/node#readme",
+  "homepage": "https://github.com/ethereum/eth-xmss-vrf/tree/master/bindings/node#readme",
   "bugs": {
-    "url": "https://github.com/ethereum/lean-xmss-signatures/issues"
+    "url": "https://github.com/ethereum/eth-xmss-vrf/issues"
   },
   "keywords": [
     "xmss",
-    "leanxmss",
+    "vrf",
     "post-quantum",
     "ethereum",
     "napi-rs"
@@ -35,7 +35,7 @@
     "node": ">=18.17.0"
   },
   "napi": {
-    "binaryName": "lean_xmss_node",
+    "binaryName": "eth_xmss_vrf_node",
     "targets": [
       "x86_64-unknown-linux-gnu",
       "aarch64-unknown-linux-gnu",

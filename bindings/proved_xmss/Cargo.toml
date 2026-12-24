@@ -9,7 +9,7 @@ description = "Internal bridge to the formally verified leanXMSS assembly"
 license.workspace = true
 
 [dependencies]
-lean_xmss = { workspace = true }
+eth-xmss-vrf = { workspace = true }
 
 [dev-dependencies]
 proptest = "1.11.0"

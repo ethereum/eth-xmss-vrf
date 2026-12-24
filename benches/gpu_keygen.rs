@@ -1,7 +1,8 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use lean_xmss::{GpuKeygen, SEED_LEN, SecretKey};
+use eth_xmss_vrf::SEED_LEN;
+use eth_xmss_vrf::xmss::{GpuKeygen, SecretKey};
 
 fn main() {
     let gpu = GpuKeygen::new().expect("GPU adapter");

@@ -3,13 +3,13 @@ requires = ["maturin>=1.7,<2.0"]
 build-backend = "maturin"
 
 [project]
-name = "py-lean-xmss"
+name = "eth-xmss-vrf"
 dynamic = ["version"]
-description = "Python bindings for leanXMSS post-quantum signatures"
+description = "Python bindings for Ethereum post-quantum leanXMSS signatures and leanVRF"
 readme = "README.md"
 license = "MIT OR Apache-2.0"
 requires-python = ">=3.11"
-keywords = ["xmss", "leanxmss", "post-quantum", "ethereum", "cryptography"]
+keywords = ["xmss", "vrf", "post-quantum", "ethereum", "cryptography"]
 classifiers = [
   "Programming Language :: Rust",
   "Programming Language :: Python :: Implementation :: CPython",
@@ -24,12 +24,12 @@ classifiers = [
 dev = ["maturin>=1.7,<2.0", "pytest>=8", "mypy>=1.10"]
 
 [project.urls]
-Repository = "https://github.com/ethereum/lean-xmss-signatures/tree/master/bindings/python"
-Issues = "https://github.com/ethereum/lean-xmss-signatures/issues"
+Repository = "https://github.com/ethereum/eth-xmss-vrf/tree/master/bindings/python"
+Issues = "https://github.com/ethereum/eth-xmss-vrf/issues"
 
 [tool.maturin]
 features = ["pyo3/extension-module"]
-include = [{ path = "py_lean_xmss.pyi", format = "sdist" }]
+include = [{ path = "eth_xmss_vrf.pyi", format = "sdist" }]
 # `uv run`'s editable install builds in release too: debug builds sign far slower.
 profile = "release"
 

@@ -9,21 +9,49 @@
  */
 export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-wasip1'
 
-/** A stateful leanXMSS secret key. Never sign two different messages at the same leaf index. */
-export declare class SecretKey {
-  /** Generates a full key from OS randomness. Slow: keep its cache. */
-  static generate(): Promise<SecretKey>
-  /** Derives a full key from its 32-byte seed. */
-  static fromSeed(seed: Uint8Array): Promise<SecretKey>
-  /** Derives a pruned key with leaf indices `[0, 2^b - 1]`. Fails if `b > 32`. */
-  static fromSeedPruned(seed: Uint8Array, b: number): Promise<SecretKey>
-  /** Decodes a full key from its 32-byte seed (alias of `fromSeed`). */
-  static fromBytes(data: Uint8Array): Promise<SecretKey>
-  /** Loads a key from its 32-byte seed, authentic 40-byte public key, and tree cache. */
-  static fromCacheBytes(seed: Uint8Array, publicKey: Uint8Array, cache: Uint8Array): Promise<SecretKey>
+/** A leanVRF secret key over a range of slots (the whole tree unless pruned). */
+export declare class VrfSecretKey {
+  /** Generates a full VRF key from OS randomness. Slow: keep its cache. */
+  static generate(): Promise<VrfSecretKey>
+  /** Generates a pruned VRF key over inclusive slots `[first, last]` from OS randomness. */
+  static generatePruned(first: number, last: number): Promise<VrfSecretKey>
+  /** Derives a full VRF key from its 32-byte seed. */
+  static fromSeed(seed: Uint8Array): Promise<VrfSecretKey>
+  /** Derives a pruned VRF key over inclusive slots `[first, last]`. */
+  static fromSeedPruned(seed: Uint8Array, first: number, last: number): Promise<VrfSecretKey>
+  /** Decodes a full VRF key from its 32-byte seed (alias of `fromSeed`). */
+  static fromBytes(data: Uint8Array): Promise<VrfSecretKey>
+  /** Loads a VRF key from its 32-byte seed, authentic 40-byte public key (root), and cache. */
+  static fromCacheBytes(seed: Uint8Array, publicKey: Uint8Array, cache: Uint8Array): Promise<VrfSecretKey>
   /** SECRET KEY MATERIAL: the 32-byte seed. */
   toBytes(): Buffer
-  /** The key's cache, without any secret: its range, then the lowest level of its tree it stores. */
+  /** The key's cache, without any secret material. */
+  cacheToBytes(): Buffer
+  /** The 40-byte VRF public key (Merkle root). */
+  get publicKey(): Buffer
+  /** The first slot covered by this key (inclusive). */
+  get firstSlot(): number
+  /** The last slot covered by this key (inclusive). */
+  get lastSlot(): number
+  /** Resolves to a 1320-byte VRF proof (40-byte output followed by 32 siblings). */
+  prove(slot: number): Promise<Buffer>
+}
+
+/** A stateful leanXMSS secret key. Never sign two different messages at the same leaf index. */
+export declare class XmssSecretKey {
+  /** Generates a full key from OS randomness. Slow: keep its cache. */
+  static generate(): Promise<XmssSecretKey>
+  /** Derives a full key from its 32-byte seed. */
+  static fromSeed(seed: Uint8Array): Promise<XmssSecretKey>
+  /** Derives a pruned key with leaf indices `[0, 2^b - 1]`. Fails if `b > 32`. */
+  static fromSeedPruned(seed: Uint8Array, b: number): Promise<XmssSecretKey>
+  /** Decodes a full key from its 32-byte seed (alias of `fromSeed`). */
+  static fromBytes(data: Uint8Array): Promise<XmssSecretKey>
+  /** Loads a key from its 32-byte seed, authentic 40-byte public key, and tree cache. */
+  static fromCacheBytes(seed: Uint8Array, publicKey: Uint8Array, cache: Uint8Array): Promise<XmssSecretKey>
+  /** SECRET KEY MATERIAL: the 32-byte seed. */
+  toBytes(): Buffer
+  /** The key's cache, without any secret material. */
   cacheToBytes(): Buffer
   /** The 40-byte public key. */
   get publicKey(): Buffer
@@ -35,27 +63,46 @@ export declare class SecretKey {
   sign(message: Uint8Array, leafIndex: number): Promise<Buffer>
 }
 
-/** Height of the XMSS Merkle tree (2^LOG_LIFETIME leaf indices). */
-export declare const LOG_LIFETIME: number
-
-/** Byte length of a message signed by leanXMSS. */
-export declare const MESSAGE_LEN: number
-
 /** Wire-format protocol version. */
 export declare const PROTOCOL_VERSION: number
 
-/** Byte length of an encoded leanXMSS public key. */
-export declare const PUBLIC_KEY_LEN: number
-
-/** Byte length of a leanXMSS secret seed. */
+/** Byte length of an XMSS or VRF secret seed. */
 export declare const SEED_LEN: number
 
+/** Byte length of a leanVRF output (revealed slot secret). */
+export declare const VRF_OUTPUT_LEN: number
+
+/** Byte length of an encoded leanVRF proof. */
+export declare const VRF_PROOF_LEN: number
+
+/** Byte length of an encoded leanVRF public key (root). */
+export declare const VRF_PUBLIC_KEY_LEN: number
+
+/** Depth of the VRF Merkle tree (2^VRF_TREE_DEPTH slots). */
+export declare const VRF_TREE_DEPTH: number
+
+/**
+ * Returns `true` if `proof` opens `slot` under `publicKey`.
+ *
+ * The 40-byte VRF output is the first 40 bytes of `proof`. Throws on wrong byte lengths.
+ */
+export declare function vrfVerify(publicKey: Uint8Array, slot: number | bigint, proof: Uint8Array): boolean
+
+/** Height of the XMSS Merkle tree (2^XMSS_LOG_LIFETIME leaf indices). */
+export declare const XMSS_LOG_LIFETIME: number
+
+/** Byte length of a message signed by leanXMSS. */
+export declare const XMSS_MESSAGE_LEN: number
+
+/** Byte length of an encoded leanXMSS public key. */
+export declare const XMSS_PUBLIC_KEY_LEN: number
+
 /** Byte length of an encoded leanXMSS signature. */
-export declare const SIGNATURE_LEN: number
+export declare const XMSS_SIGNATURE_LEN: number
 
 /**
  * Returns `true` if `signature` is a valid leanXMSS signature of `message` under `publicKey`.
  *
  * Throws if any input has the wrong byte length.
  */
-export declare function verify(publicKey: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean
+export declare function xmssVerify(publicKey: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean

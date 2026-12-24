@@ -1,1 +1,1 @@
-rootProject.name = "lean-xmss"
+rootProject.name = "eth-xmss-vrf"

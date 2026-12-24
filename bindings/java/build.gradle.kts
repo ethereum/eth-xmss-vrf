@@ -24,25 +24,25 @@ dependencies {
 
 val osName = System.getProperty("os.name")
 val nativeLibraryName = when {
-    osName.startsWith("Mac") -> "liblean_xmss_native.dylib"
-    osName.startsWith("Windows") -> "lean_xmss_native.dll"
-    else -> "liblean_xmss_native.so"
+    osName.startsWith("Mac") -> "libeth_xmss_vrf_native.dylib"
+    osName.startsWith("Windows") -> "eth_xmss_vrf_native.dll"
+    else -> "libeth_xmss_vrf_native.so"
 }
 val nativeLibrary = rootProject.projectDir.resolve("../target/release/$nativeLibraryName")
 
 val buildNative by tasks.registering(Exec::class) {
     workingDir(rootProject.projectDir.parentFile)
-    commandLine("cargo", "build", "-p", "lean-xmss-native", "--release")
+    commandLine("cargo", "build", "-p", "eth-xmss-vrf-native", "--release")
 }
 
 tasks.test {
     dependsOn(buildNative)
     useJUnitPlatform()
-    systemProperty("lean.xmss.native.path", nativeLibrary.absolutePath)
+    systemProperty("eth.xmss.vrf.native.path", nativeLibrary.absolutePath)
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 
-val prebuiltNativeDir = providers.gradleProperty("leanXmssNativeDir").map { file(it) }
+val prebuiltNativeDir = providers.gradleProperty("ethXmssVrfNativeDir").map { file(it) }
 val hostArch = System.getProperty("os.arch")
 val hostPlatform = when {
     osName == "Linux" -> when (hostArch) {
@@ -58,11 +58,11 @@ val hostPlatform = when {
 tasks.jar {
     from(files("../../LICENSE-APACHE", "../../LICENSE-MIT")) { into("META-INF") }
     if (prebuiltNativeDir.isPresent) {
-        from(prebuiltNativeDir) { into("org/ethereum/leanxmss/native") }
+        from(prebuiltNativeDir) { into("org/ethereum/ethxmssvrf/native") }
     } else {
         val platform = hostPlatform ?: throw GradleException(
-            "lean-xmss bundles no native library for $osName $hostArch; pass -PleanXmssNativeDir")
+            "eth-xmss-vrf bundles no native library for $osName $hostArch; pass -PethXmssVrfNativeDir")
         dependsOn(buildNative)
-        from(nativeLibrary) { into("org/ethereum/leanxmss/native/$platform") }
+        from(nativeLibrary) { into("org/ethereum/ethxmssvrf/native/$platform") }
     }
 }

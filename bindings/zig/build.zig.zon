@@ -1,5 +1,5 @@
 .{
-    .name = .lean_xmss,
+    .name = .eth_xmss_vrf,
     .version = "0.1.0", // x-release-please-version
     .fingerprint = 0x42b363134a7d2c19,
     .minimum_zig_version = "0.16.0",

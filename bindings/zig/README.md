@@ -1,6 +1,6 @@
-# Zig bindings (`lean_xmss`)
+# Zig bindings (`eth_xmss_vrf`)
 
-Zig 0.16+ bindings for leanXMSS post-quantum signatures.
+Zig 0.16+ bindings for Ethereum post-quantum leanXMSS signatures and leanVRF.
 
 ## Verified Linux linking requirements
 
@@ -12,9 +12,9 @@ final link must preserve those instructions verbatim:
   is not read-only).
 - **Linux `aarch64`**: `lld` relaxes `adrp`+`add` pairs into `nop`+`adr` and Zig rejects
   `-Wl,--no-relax`. Set `exe.use_lld = false` on any Linux `aarch64` executable that imports
-  `lean_xmss` (as `build.zig` does for its tests).
+  `eth_xmss_vrf` (as `build.zig` does for its tests).
 - **Linux `-musl`**: Zig links `-linux-musl` targets statically by default, leaving a writable GOT;
-  set `.linkage = .dynamic` on executables importing `lean_xmss`.
+  set `.linkage = .dynamic` on executables importing `eth_xmss_vrf`.
 
 ## Build and test
 

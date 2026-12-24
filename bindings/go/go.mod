@@ -1,3 +1,3 @@
-module github.com/ethereum/lean-xmss-signatures/bindings/go
+module github.com/ethereum/eth-xmss-vrf/bindings/go
 
 go 1.24

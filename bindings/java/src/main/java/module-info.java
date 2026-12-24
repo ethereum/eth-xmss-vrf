@@ -1,4 +1,4 @@
-/** Java 25 bindings for leanXMSS post-quantum signatures. */
-module org.ethereum.leanxmss {
-    exports org.ethereum.leanxmss;
+/** Java 25 bindings for Ethereum post-quantum leanXMSS signatures and leanVRF. */
+module org.ethereum.ethxmssvrf {
+    exports org.ethereum.ethxmssvrf;
 }

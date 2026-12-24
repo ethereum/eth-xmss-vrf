@@ -3,8 +3,9 @@
 
 use std::sync::LazyLock;
 
-use lean_xmss::{
-    Error, MESSAGE_LEN, PUBLIC_KEY_LEN, PublicKey, SIGNATURE_LEN, SecretKey, Signature,
+use eth_xmss_vrf::Error;
+use eth_xmss_vrf::xmss::{
+    MESSAGE_LEN, PUBLIC_KEY_LEN, PublicKey, SIGNATURE_LEN, SecretKey, Signature,
 };
 use proptest::prelude::*;
 

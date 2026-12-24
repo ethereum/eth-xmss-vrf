@@ -166,6 +166,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "eth-xmss-vrf"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "keccak",
+ "sha3",
+ "zeroize",
+]
+
+[[package]]
+name = "eth-xmss-vrf-native"
+version = "0.1.0"
+dependencies = [
+ "eth-xmss-vrf",
+ "proved-xmss",
+]
+
+[[package]]
+name = "eth-xmss-vrf-node"
+version = "0.1.0"
+dependencies = [
+ "eth-xmss-vrf",
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "proved-xmss",
+]
+
+[[package]]
+name = "eth-xmss-vrf-py"
+version = "0.1.0"
+dependencies = [
+ "eth-xmss-vrf",
+ "proved-xmss",
+ "pyo3",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -329,35 +367,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "hybrid-array",
-]
-
-[[package]]
-name = "lean-xmss-native"
-version = "0.1.0"
-dependencies = [
- "lean_xmss",
- "proved-xmss",
-]
-
-[[package]]
-name = "lean-xmss-node"
-version = "0.1.0"
-dependencies = [
- "lean_xmss",
- "napi",
- "napi-build",
- "napi-derive",
- "proved-xmss",
-]
-
-[[package]]
-name = "lean_xmss"
-version = "0.1.0"
-dependencies = [
- "getrandom 0.3.4",
- "keccak",
- "sha3",
- "zeroize",
 ]
 
 [[package]]
@@ -527,17 +536,8 @@ dependencies = [
 name = "proved-xmss"
 version = "0.0.0"
 dependencies = [
- "lean_xmss",
+ "eth-xmss-vrf",
  "proptest",
-]
-
-[[package]]
-name = "py-lean-xmss"
-version = "0.1.0"
-dependencies = [
- "lean_xmss",
- "proved-xmss",
- "pyo3",
 ]
 
 [[package]]

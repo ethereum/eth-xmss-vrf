@@ -94,14 +94,14 @@ function requireNative() {
   } else if (process.platform === 'android') {
     if (process.arch === 'arm64') {
       try {
-        return require('./lean_xmss_node.android-arm64.node')
+        return require('./eth_xmss_vrf_node.android-arm64.node')
       } catch (e) {
         loadErrors.push(e)
       }
       try {
-        const binding = require('@ethereum/lean-xmss-android-arm64')
+        const binding = require('@ethereum/eth-xmss-vrf-android-arm64')
         if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-          const bindingPackageVersion = require('@ethereum/lean-xmss-android-arm64/package.json').version
+          const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-android-arm64/package.json').version
           if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
             throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
           }
@@ -112,14 +112,14 @@ function requireNative() {
       }
     } else if (process.arch === 'arm') {
       try {
-        return require('./lean_xmss_node.android-arm-eabi.node')
+        return require('./eth_xmss_vrf_node.android-arm-eabi.node')
       } catch (e) {
         loadErrors.push(e)
       }
       try {
-        const binding = require('@ethereum/lean-xmss-android-arm-eabi')
+        const binding = require('@ethereum/eth-xmss-vrf-android-arm-eabi')
         if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-          const bindingPackageVersion = require('@ethereum/lean-xmss-android-arm-eabi/package.json').version
+          const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-android-arm-eabi/package.json').version
           if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
             throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
           }
@@ -135,14 +135,14 @@ function requireNative() {
     if (process.arch === 'x64') {
       if ((process.config && process.config.variables && process.config.variables.shlib_suffix === 'dll.a') || (process.config && process.config.variables && process.config.variables.node_target_type === 'shared_library')) {
         try {
-          return require('./lean_xmss_node.win32-x64-gnu.node')
+          return require('./eth_xmss_vrf_node.win32-x64-gnu.node')
         } catch (e) {
           loadErrors.push(e)
         }
         try {
-          const binding = require('@ethereum/lean-xmss-win32-x64-gnu')
+          const binding = require('@ethereum/eth-xmss-vrf-win32-x64-gnu')
           if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-            const bindingPackageVersion = require('@ethereum/lean-xmss-win32-x64-gnu/package.json').version
+            const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-win32-x64-gnu/package.json').version
             if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
               throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
             }
@@ -153,14 +153,14 @@ function requireNative() {
         }
       } else {
         try {
-          return require('./lean_xmss_node.win32-x64-msvc.node')
+          return require('./eth_xmss_vrf_node.win32-x64-msvc.node')
         } catch (e) {
           loadErrors.push(e)
         }
         try {
-          const binding = require('@ethereum/lean-xmss-win32-x64-msvc')
+          const binding = require('@ethereum/eth-xmss-vrf-win32-x64-msvc')
           if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-            const bindingPackageVersion = require('@ethereum/lean-xmss-win32-x64-msvc/package.json').version
+            const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-win32-x64-msvc/package.json').version
             if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
               throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
             }
@@ -172,14 +172,14 @@ function requireNative() {
       }
     } else if (process.arch === 'ia32') {
       try {
-        return require('./lean_xmss_node.win32-ia32-msvc.node')
+        return require('./eth_xmss_vrf_node.win32-ia32-msvc.node')
       } catch (e) {
         loadErrors.push(e)
       }
       try {
-        const binding = require('@ethereum/lean-xmss-win32-ia32-msvc')
+        const binding = require('@ethereum/eth-xmss-vrf-win32-ia32-msvc')
         if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-          const bindingPackageVersion = require('@ethereum/lean-xmss-win32-ia32-msvc/package.json').version
+          const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-win32-ia32-msvc/package.json').version
           if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
             throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
           }
@@ -190,14 +190,14 @@ function requireNative() {
       }
     } else if (process.arch === 'arm64') {
       try {
-        return require('./lean_xmss_node.win32-arm64-msvc.node')
+        return require('./eth_xmss_vrf_node.win32-arm64-msvc.node')
       } catch (e) {
         loadErrors.push(e)
       }
       try {
-        const binding = require('@ethereum/lean-xmss-win32-arm64-msvc')
+        const binding = require('@ethereum/eth-xmss-vrf-win32-arm64-msvc')
         if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-          const bindingPackageVersion = require('@ethereum/lean-xmss-win32-arm64-msvc/package.json').version
+          const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-win32-arm64-msvc/package.json').version
           if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
             throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
           }
@@ -211,14 +211,14 @@ function requireNative() {
     }
   } else if (process.platform === 'darwin') {
     try {
-      return require('./lean_xmss_node.darwin-universal.node')
+      return require('./eth_xmss_vrf_node.darwin-universal.node')
     } catch (e) {
       loadErrors.push(e)
     }
     try {
-      const binding = require('@ethereum/lean-xmss-darwin-universal')
+      const binding = require('@ethereum/eth-xmss-vrf-darwin-universal')
       if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-        const bindingPackageVersion = require('@ethereum/lean-xmss-darwin-universal/package.json').version
+        const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-darwin-universal/package.json').version
         if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
           throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
         }
@@ -229,14 +229,14 @@ function requireNative() {
     }
     if (process.arch === 'x64') {
       try {
-        return require('./lean_xmss_node.darwin-x64.node')
+        return require('./eth_xmss_vrf_node.darwin-x64.node')
       } catch (e) {
         loadErrors.push(e)
       }
       try {
-        const binding = require('@ethereum/lean-xmss-darwin-x64')
+        const binding = require('@ethereum/eth-xmss-vrf-darwin-x64')
         if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-          const bindingPackageVersion = require('@ethereum/lean-xmss-darwin-x64/package.json').version
+          const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-darwin-x64/package.json').version
           if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
             throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
           }
@@ -247,14 +247,14 @@ function requireNative() {
       }
     } else if (process.arch === 'arm64') {
       try {
-        return require('./lean_xmss_node.darwin-arm64.node')
+        return require('./eth_xmss_vrf_node.darwin-arm64.node')
       } catch (e) {
         loadErrors.push(e)
       }
       try {
-        const binding = require('@ethereum/lean-xmss-darwin-arm64')
+        const binding = require('@ethereum/eth-xmss-vrf-darwin-arm64')
         if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-          const bindingPackageVersion = require('@ethereum/lean-xmss-darwin-arm64/package.json').version
+          const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-darwin-arm64/package.json').version
           if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
             throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
           }
@@ -269,14 +269,14 @@ function requireNative() {
   } else if (process.platform === 'freebsd') {
     if (process.arch === 'x64') {
       try {
-        return require('./lean_xmss_node.freebsd-x64.node')
+        return require('./eth_xmss_vrf_node.freebsd-x64.node')
       } catch (e) {
         loadErrors.push(e)
       }
       try {
-        const binding = require('@ethereum/lean-xmss-freebsd-x64')
+        const binding = require('@ethereum/eth-xmss-vrf-freebsd-x64')
         if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-          const bindingPackageVersion = require('@ethereum/lean-xmss-freebsd-x64/package.json').version
+          const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-freebsd-x64/package.json').version
           if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
             throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
           }
@@ -287,14 +287,14 @@ function requireNative() {
       }
     } else if (process.arch === 'arm64') {
       try {
-        return require('./lean_xmss_node.freebsd-arm64.node')
+        return require('./eth_xmss_vrf_node.freebsd-arm64.node')
       } catch (e) {
         loadErrors.push(e)
       }
       try {
-        const binding = require('@ethereum/lean-xmss-freebsd-arm64')
+        const binding = require('@ethereum/eth-xmss-vrf-freebsd-arm64')
         if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-          const bindingPackageVersion = require('@ethereum/lean-xmss-freebsd-arm64/package.json').version
+          const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-freebsd-arm64/package.json').version
           if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
             throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
           }
@@ -305,14 +305,14 @@ function requireNative() {
       }
     } else if (process.arch === 'ppc64') {
       try {
-        return require('./lean_xmss_node.freebsd-ppc64.node')
+        return require('./eth_xmss_vrf_node.freebsd-ppc64.node')
       } catch (e) {
         loadErrors.push(e)
       }
       try {
-        const binding = require('@ethereum/lean-xmss-freebsd-ppc64')
+        const binding = require('@ethereum/eth-xmss-vrf-freebsd-ppc64')
         if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-          const bindingPackageVersion = require('@ethereum/lean-xmss-freebsd-ppc64/package.json').version
+          const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-freebsd-ppc64/package.json').version
           if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
             throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
           }
@@ -328,14 +328,14 @@ function requireNative() {
     if (process.arch === 'x64') {
       if (isMusl()) {
         try {
-          return require('./lean_xmss_node.linux-x64-musl.node')
+          return require('./eth_xmss_vrf_node.linux-x64-musl.node')
         } catch (e) {
           loadErrors.push(e)
         }
         try {
-          const binding = require('@ethereum/lean-xmss-linux-x64-musl')
+          const binding = require('@ethereum/eth-xmss-vrf-linux-x64-musl')
           if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-            const bindingPackageVersion = require('@ethereum/lean-xmss-linux-x64-musl/package.json').version
+            const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-linux-x64-musl/package.json').version
             if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
               throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
             }
@@ -346,14 +346,14 @@ function requireNative() {
         }
       } else {
         try {
-          return require('./lean_xmss_node.linux-x64-gnu.node')
+          return require('./eth_xmss_vrf_node.linux-x64-gnu.node')
         } catch (e) {
           loadErrors.push(e)
         }
         try {
-          const binding = require('@ethereum/lean-xmss-linux-x64-gnu')
+          const binding = require('@ethereum/eth-xmss-vrf-linux-x64-gnu')
           if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-            const bindingPackageVersion = require('@ethereum/lean-xmss-linux-x64-gnu/package.json').version
+            const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-linux-x64-gnu/package.json').version
             if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
               throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
             }
@@ -366,14 +366,14 @@ function requireNative() {
     } else if (process.arch === 'arm64') {
       if (isMusl()) {
         try {
-          return require('./lean_xmss_node.linux-arm64-musl.node')
+          return require('./eth_xmss_vrf_node.linux-arm64-musl.node')
         } catch (e) {
           loadErrors.push(e)
         }
         try {
-          const binding = require('@ethereum/lean-xmss-linux-arm64-musl')
+          const binding = require('@ethereum/eth-xmss-vrf-linux-arm64-musl')
           if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-            const bindingPackageVersion = require('@ethereum/lean-xmss-linux-arm64-musl/package.json').version
+            const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-linux-arm64-musl/package.json').version
             if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
               throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
             }
@@ -384,14 +384,14 @@ function requireNative() {
         }
       } else {
         try {
-          return require('./lean_xmss_node.linux-arm64-gnu.node')
+          return require('./eth_xmss_vrf_node.linux-arm64-gnu.node')
         } catch (e) {
           loadErrors.push(e)
         }
         try {
-          const binding = require('@ethereum/lean-xmss-linux-arm64-gnu')
+          const binding = require('@ethereum/eth-xmss-vrf-linux-arm64-gnu')
           if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-            const bindingPackageVersion = require('@ethereum/lean-xmss-linux-arm64-gnu/package.json').version
+            const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-linux-arm64-gnu/package.json').version
             if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
               throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
             }
@@ -404,14 +404,14 @@ function requireNative() {
     } else if (process.arch === 'arm') {
       if (isMusl()) {
         try {
-          return require('./lean_xmss_node.linux-arm-musleabihf.node')
+          return require('./eth_xmss_vrf_node.linux-arm-musleabihf.node')
         } catch (e) {
           loadErrors.push(e)
         }
         try {
-          const binding = require('@ethereum/lean-xmss-linux-arm-musleabihf')
+          const binding = require('@ethereum/eth-xmss-vrf-linux-arm-musleabihf')
           if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-            const bindingPackageVersion = require('@ethereum/lean-xmss-linux-arm-musleabihf/package.json').version
+            const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-linux-arm-musleabihf/package.json').version
             if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
               throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
             }
@@ -422,14 +422,14 @@ function requireNative() {
         }
       } else {
         try {
-          return require('./lean_xmss_node.linux-arm-gnueabihf.node')
+          return require('./eth_xmss_vrf_node.linux-arm-gnueabihf.node')
         } catch (e) {
           loadErrors.push(e)
         }
         try {
-          const binding = require('@ethereum/lean-xmss-linux-arm-gnueabihf')
+          const binding = require('@ethereum/eth-xmss-vrf-linux-arm-gnueabihf')
           if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-            const bindingPackageVersion = require('@ethereum/lean-xmss-linux-arm-gnueabihf/package.json').version
+            const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-linux-arm-gnueabihf/package.json').version
             if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
               throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
             }
@@ -442,14 +442,14 @@ function requireNative() {
     } else if (process.arch === 'loong64') {
       if (isMusl()) {
         try {
-          return require('./lean_xmss_node.linux-loong64-musl.node')
+          return require('./eth_xmss_vrf_node.linux-loong64-musl.node')
         } catch (e) {
           loadErrors.push(e)
         }
         try {
-          const binding = require('@ethereum/lean-xmss-linux-loong64-musl')
+          const binding = require('@ethereum/eth-xmss-vrf-linux-loong64-musl')
           if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-            const bindingPackageVersion = require('@ethereum/lean-xmss-linux-loong64-musl/package.json').version
+            const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-linux-loong64-musl/package.json').version
             if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
               throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
             }
@@ -460,14 +460,14 @@ function requireNative() {
         }
       } else {
         try {
-          return require('./lean_xmss_node.linux-loong64-gnu.node')
+          return require('./eth_xmss_vrf_node.linux-loong64-gnu.node')
         } catch (e) {
           loadErrors.push(e)
         }
         try {
-          const binding = require('@ethereum/lean-xmss-linux-loong64-gnu')
+          const binding = require('@ethereum/eth-xmss-vrf-linux-loong64-gnu')
           if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-            const bindingPackageVersion = require('@ethereum/lean-xmss-linux-loong64-gnu/package.json').version
+            const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-linux-loong64-gnu/package.json').version
             if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
               throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
             }
@@ -480,14 +480,14 @@ function requireNative() {
     } else if (process.arch === 'riscv64') {
       if (isMusl()) {
         try {
-          return require('./lean_xmss_node.linux-riscv64-musl.node')
+          return require('./eth_xmss_vrf_node.linux-riscv64-musl.node')
         } catch (e) {
           loadErrors.push(e)
         }
         try {
-          const binding = require('@ethereum/lean-xmss-linux-riscv64-musl')
+          const binding = require('@ethereum/eth-xmss-vrf-linux-riscv64-musl')
           if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-            const bindingPackageVersion = require('@ethereum/lean-xmss-linux-riscv64-musl/package.json').version
+            const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-linux-riscv64-musl/package.json').version
             if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
               throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
             }
@@ -498,14 +498,14 @@ function requireNative() {
         }
       } else {
         try {
-          return require('./lean_xmss_node.linux-riscv64-gnu.node')
+          return require('./eth_xmss_vrf_node.linux-riscv64-gnu.node')
         } catch (e) {
           loadErrors.push(e)
         }
         try {
-          const binding = require('@ethereum/lean-xmss-linux-riscv64-gnu')
+          const binding = require('@ethereum/eth-xmss-vrf-linux-riscv64-gnu')
           if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-            const bindingPackageVersion = require('@ethereum/lean-xmss-linux-riscv64-gnu/package.json').version
+            const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-linux-riscv64-gnu/package.json').version
             if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
               throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
             }
@@ -517,14 +517,14 @@ function requireNative() {
       }
     } else if (process.arch === 'ppc64') {
       try {
-        return require('./lean_xmss_node.linux-ppc64-gnu.node')
+        return require('./eth_xmss_vrf_node.linux-ppc64-gnu.node')
       } catch (e) {
         loadErrors.push(e)
       }
       try {
-        const binding = require('@ethereum/lean-xmss-linux-ppc64-gnu')
+        const binding = require('@ethereum/eth-xmss-vrf-linux-ppc64-gnu')
         if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-          const bindingPackageVersion = require('@ethereum/lean-xmss-linux-ppc64-gnu/package.json').version
+          const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-linux-ppc64-gnu/package.json').version
           if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
             throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
           }
@@ -535,14 +535,14 @@ function requireNative() {
       }
     } else if (process.arch === 's390x') {
       try {
-        return require('./lean_xmss_node.linux-s390x-gnu.node')
+        return require('./eth_xmss_vrf_node.linux-s390x-gnu.node')
       } catch (e) {
         loadErrors.push(e)
       }
       try {
-        const binding = require('@ethereum/lean-xmss-linux-s390x-gnu')
+        const binding = require('@ethereum/eth-xmss-vrf-linux-s390x-gnu')
         if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-          const bindingPackageVersion = require('@ethereum/lean-xmss-linux-s390x-gnu/package.json').version
+          const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-linux-s390x-gnu/package.json').version
           if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
             throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
           }
@@ -557,14 +557,14 @@ function requireNative() {
   } else if (process.platform === 'openharmony') {
     if (process.arch === 'arm64') {
       try {
-        return require('./lean_xmss_node.openharmony-arm64.node')
+        return require('./eth_xmss_vrf_node.openharmony-arm64.node')
       } catch (e) {
         loadErrors.push(e)
       }
       try {
-        const binding = require('@ethereum/lean-xmss-openharmony-arm64')
+        const binding = require('@ethereum/eth-xmss-vrf-openharmony-arm64')
         if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-          const bindingPackageVersion = require('@ethereum/lean-xmss-openharmony-arm64/package.json').version
+          const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-openharmony-arm64/package.json').version
           if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
             throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
           }
@@ -575,14 +575,14 @@ function requireNative() {
       }
     } else if (process.arch === 'x64') {
       try {
-        return require('./lean_xmss_node.openharmony-x64.node')
+        return require('./eth_xmss_vrf_node.openharmony-x64.node')
       } catch (e) {
         loadErrors.push(e)
       }
       try {
-        const binding = require('@ethereum/lean-xmss-openharmony-x64')
+        const binding = require('@ethereum/eth-xmss-vrf-openharmony-x64')
         if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-          const bindingPackageVersion = require('@ethereum/lean-xmss-openharmony-x64/package.json').version
+          const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-openharmony-x64/package.json').version
           if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
             throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
           }
@@ -593,14 +593,14 @@ function requireNative() {
       }
     } else if (process.arch === 'arm') {
       try {
-        return require('./lean_xmss_node.openharmony-arm.node')
+        return require('./eth_xmss_vrf_node.openharmony-arm.node')
       } catch (e) {
         loadErrors.push(e)
       }
       try {
-        const binding = require('@ethereum/lean-xmss-openharmony-arm')
+        const binding = require('@ethereum/eth-xmss-vrf-openharmony-arm')
         if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-          const bindingPackageVersion = require('@ethereum/lean-xmss-openharmony-arm/package.json').version
+          const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-openharmony-arm/package.json').version
           if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
             throw new Error(`Native binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
           }
@@ -718,10 +718,10 @@ if (!nativeBinding || forceWasi) {
     let candidateError = null
     let candidateFailed = false
     try {
-      candidateError = __napiWasiResolveCandidate('./lean_xmss_node.wasi.cjs', false, ['./lean_xmss_node.wasm32-wasi.debug.wasm', './lean_xmss_node.wasm32-wasi.wasm'])
+      candidateError = __napiWasiResolveCandidate('./eth_xmss_vrf_node.wasi.cjs', false, ['./eth_xmss_vrf_node.wasm32-wasi.debug.wasm', './eth_xmss_vrf_node.wasm32-wasi.wasm'])
       candidateFailed = candidateError !== null
       if (!candidateFailed) {
-        wasiBinding = require('./lean_xmss_node.wasi.cjs')
+        wasiBinding = require('./eth_xmss_vrf_node.wasi.cjs')
         nativeBinding = wasiBinding
         __napiLoadedBindingTarget = 'wasm32-wasi'
         wasiBindingLoaded = true
@@ -739,16 +739,16 @@ if (!nativeBinding || forceWasi) {
     let candidateError = null
     let candidateFailed = false
     try {
-      candidateError = __napiWasiResolveCandidate('@ethereum/lean-xmss-wasm32-wasi', true, undefined)
+      candidateError = __napiWasiResolveCandidate('@ethereum/eth-xmss-vrf-wasm32-wasi', true, undefined)
       candidateFailed = candidateError !== null
       if (!candidateFailed) {
         if (process.env.NAPI_RS_ENFORCE_VERSION_CHECK && process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0') {
-          const bindingPackageVersion = require('@ethereum/lean-xmss-wasm32-wasi/package.json').version
+          const bindingPackageVersion = require('@ethereum/eth-xmss-vrf-wasm32-wasi/package.json').version
           if (__napiStripBuildMetadata(bindingPackageVersion) !== '0.1.0') {
             throw new Error(`WASI binding package version mismatch, expected 0.1.0 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`)
           }
         }
-        wasiBinding = require('@ethereum/lean-xmss-wasm32-wasi')
+        wasiBinding = require('@ethereum/eth-xmss-vrf-wasm32-wasi')
         nativeBinding = wasiBinding
         __napiLoadedBindingTarget = 'wasm32-wasi'
         wasiBindingLoaded = true
@@ -896,11 +896,17 @@ function __napiStampBindingTarget(exportsObject, target) {
 // linked import resolves to `undefined`.
 module.exports.__napiBindingTarget = __napiStampBindingTarget(nativeBinding, __napiLoadedBindingTarget)
 module.exports = nativeBinding
-module.exports.SecretKey = nativeBinding.SecretKey
-module.exports.LOG_LIFETIME = nativeBinding.LOG_LIFETIME
-module.exports.MESSAGE_LEN = nativeBinding.MESSAGE_LEN
+module.exports.VrfSecretKey = nativeBinding.VrfSecretKey
+module.exports.XmssSecretKey = nativeBinding.XmssSecretKey
 module.exports.PROTOCOL_VERSION = nativeBinding.PROTOCOL_VERSION
-module.exports.PUBLIC_KEY_LEN = nativeBinding.PUBLIC_KEY_LEN
 module.exports.SEED_LEN = nativeBinding.SEED_LEN
-module.exports.SIGNATURE_LEN = nativeBinding.SIGNATURE_LEN
-module.exports.verify = nativeBinding.verify
+module.exports.VRF_OUTPUT_LEN = nativeBinding.VRF_OUTPUT_LEN
+module.exports.VRF_PROOF_LEN = nativeBinding.VRF_PROOF_LEN
+module.exports.VRF_PUBLIC_KEY_LEN = nativeBinding.VRF_PUBLIC_KEY_LEN
+module.exports.VRF_TREE_DEPTH = nativeBinding.VRF_TREE_DEPTH
+module.exports.vrfVerify = nativeBinding.vrfVerify
+module.exports.XMSS_LOG_LIFETIME = nativeBinding.XMSS_LOG_LIFETIME
+module.exports.XMSS_MESSAGE_LEN = nativeBinding.XMSS_MESSAGE_LEN
+module.exports.XMSS_PUBLIC_KEY_LEN = nativeBinding.XMSS_PUBLIC_KEY_LEN
+module.exports.XMSS_SIGNATURE_LEN = nativeBinding.XMSS_SIGNATURE_LEN
+module.exports.xmssVerify = nativeBinding.xmssVerify

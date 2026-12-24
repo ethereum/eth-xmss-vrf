@@ -1,5 +1,5 @@
 [package]
-name = "lean-xmss-node"
+name = "eth-xmss-vrf-node"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-lean_xmss = { workspace = true }
+eth-xmss-vrf = { workspace = true }
 proved-xmss = { workspace = true }
 napi = { version = "3.12.1", features = ["napi9"] }
 napi-derive = "3.6.3"
