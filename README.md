@@ -137,12 +137,14 @@ AMD Ryzen 9 7950X3D (16c/32t) and NVIDIA GeForce RTX 5090:
 | `keygen b=20` (`2^20` leaves) | 2.88 s | 72.9 ms |
 | `keygen b=24` (`2^24` leaves) | 45.75 s | 1.04 s |
 | `keygen b=27` (`2^27` leaves) | 6m 08s | 8.48 s |
+| `keygen b=30` (`2^30` leaves) | — | 1m 07s |
+| `keygen b=32` (`2^32` leaves) | — | 4m 27s |
 | `cache load b=10` | 15.59 µs | — |
 | `sign (b=10)` | 31.77 ms | — |
 | `verify` (pure Rust) | 16.18 µs | — |
 | `verify` (proved `x86_64` asm) | 33.46 µs | — |
 
-Extrapolating linearly from `b=27`, a full `b=32` (`2^32`-leaf) keygen takes ~3.3 h on CPU or ~4.5 min on RTX 5090.
+Extrapolating linearly from `b=27`, a full `b=32` (`2^32`-leaf) keygen takes ~3.3 h on Ryzen 9 7950X3D (measured: **4m 27s** on RTX 5090).
 
 ## License
 
