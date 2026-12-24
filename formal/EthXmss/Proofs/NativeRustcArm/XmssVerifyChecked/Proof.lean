@@ -2,7 +2,7 @@ module
 
 public import EthXmss.Proofs.NativeRustcArm.Xmss
 public import EthXmss.Proofs.NativeRustcArm.XmssVerifyChecked.Exec
-public import EthXmss.Statements.Sizes
+public import EthXmss.Statements.CAbi
 public import EthXmss.Proofs.Elf.Arm.Frame
 
 /-!

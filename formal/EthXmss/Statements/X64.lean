@@ -1,7 +1,7 @@
 module
 
 public import EthXmss.Spec.Schemes.LeanXmss
-public import EthXmss.Statements.Sizes
+public import EthXmss.Statements.CAbi
 public import EthXmss.Model.X64
 public import EthXmss.Asm.X64.Rodata.Names
 public import EthXmss.Asm.X64.Code.Xmss

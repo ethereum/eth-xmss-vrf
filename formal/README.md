@@ -45,7 +45,7 @@ other dependencies):
   programs (`X64/`, `Arm/`), cross-checked byte-for-byte by [`scripts/faithful.sh`](scripts/faithful.sh).
 - **`EthXmss/Elf/`** — pure Lean linked-ELF64 parser, x86-64/AArch64 instruction decoders, and
   validators (`verifyX64Elf`, `verifyArmElf`, `mkX64Host`, `mkArmHost`).
-- **`EthXmss/Statements/`** — all headline theorem statements (`SpecEquiv.lean`, `Sizes.lean`,
+- **`EthXmss/Statements/`** — all headline theorem statements (`SpecEquiv.lean`, `CAbi.lean`,
   `{X64,BinaryX64,Arm,BinaryArm}.lean`).
 - **`EthXmss/Proofs/`** — all proofs (`SpecEquiv.lean`, `XmssAsm/`, `Elf/`, `Fast/`, `Native*`,
   and verification CLIs in `Cli/`).
