@@ -1,6 +1,6 @@
 module
 
-public import EthXmss.Model.NativeRustcArm.Code.Common.Hash.Names
+public import EthXmss.Asm.Arm.Code.Common.Hash.Names
 
 public import EthXmss.Proofs.NativeRustcArm.Hasher.FinalizeC
 public import EthXmss.Proofs.NativeRustcArm.Hasher.HashExec

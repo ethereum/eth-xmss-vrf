@@ -1,0 +1,349 @@
+module
+
+public import EthXmss.Elf.Arm
+
+/-!
+# Untrusted ELF layout discovery and CLI sanity checks for Arm
+
+Discovers a candidate `ArmElfLayout` from `.symtab` / entry hints and decoded references,
+then checks it with `verifyArmElf`, plus duplicate-copy and caller-existence gates for
+the `check-linked-elf-xmss-*` CLI. Not imported by `Statements/` or `Challenge/`.
+-/
+
+namespace NativeRustcArm.BinaryBridge
+
+open NativeRustc.Binary.Elf64
+open NativeRustc.Binary.Arm
+open NativeRustc.ElfWitness
+open NativeRustcArm
+
+@[expose] public section
+
+/-- Extract a single `(label, addend)` from an AArch64 `ConstExpr` if present. -/
+def extractArmLabelAddend : ConstExpr → Option (Label × Int)
+  | .label l => some (l, 0)
+  | .add (.label l) (.int64 c) => some (l, c.toInt)
+  | .sub (.label l) (.int64 c) => some (l, -c.toInt)
+  | .pg_hi21 e => extractArmLabelAddend e
+  | .lo12 e => extractArmLabelAddend e
+  | _ => none
+
+/-- Discover callee and `.rodata` addresses referenced from a decoded AArch64 function slice. -/
+def scanArmRefs (slice : ByteArray) (vaddr : Nat) (prog : Program)
+    (allowAdrpRelax : Bool := false) :
+    Except String (List (String × Nat) × List (Label × Nat)) := do
+  let rec go (off : Nat) (adrpPages : List (XReg × Nat))
+      (calls : List (String × Nat)) (rodatas : List (Label × Nat)) :
+      Program → Except String (List (String × Nat) × List (Label × Nat))
+    | [] => pure (calls, rodatas)
+    | .label _ :: ds => go off adrpPages calls rodatas ds
+    | .instr expected1 :: .instr expected2 :: ds => do
+      let some w1 := readU32LE slice off
+        | throw s!"truncated AArch64 word during ref scan at {hexNat (vaddr + off)}"
+      let dec1 ← decodeArmWord (vaddr + off) w1
+      if allowAdrpRelax then
+        match expected1, expected2, dec1 with
+        | ⟨.W64, .ADRP (.low (.reg rd1) .W64) e1⟩,
+          ⟨.W64, .ADD_e (.low (.reg rd2) .W64) (.low (.reg rn2) .W64) (.imm ⟨.lo12 e2, .S0⟩)⟩,
+          ⟨.W64, .NOP⟩ =>
+          if rd1 == rd2 && rd1 == rn2 && e1 == e2 then
+            let some w2 := readU32LE slice (off + 4)
+              | throw s!"truncated AArch64 word during ref scan at {hexNat (vaddr + off + 4)}"
+            let dec2 ← decodeArmWord (vaddr + off + 4) w2
+            match dec2 with
+            | ⟨.W64, .ADR (.low (.reg rd3) .W64) (.int64 targetAddr)⟩ =>
+              if rd3 == rd1 then
+                let rodatas' := match extractArmLabelAddend e1 with
+                  | some (lbl, addend) =>
+                    let fullAddr := ((targetAddr.toBitVec.toNat : Int) - addend).toNat
+                    (lbl, fullAddr) :: rodatas
+                  | none => rodatas
+                return ← go (off + 8) adrpPages calls rodatas' ds
+            | _ => pure ()
+        | _, _, _ => pure ()
+      let mut adrpPages' := adrpPages
+      let mut calls' := calls
+      let mut rodatas' := rodatas
+      match expected1, dec1 with
+      | ⟨.W64, .BL (.label tgt)⟩, ⟨.W64, .BL (.int64 addr)⟩ =>
+        calls' := (tgt, addr.toBitVec.toNat) :: calls'
+      | ⟨.W64, .ADRP (.low (.reg rd) .W64) _⟩, ⟨.W64, .ADRP _ (.int64 page)⟩ =>
+        adrpPages' := (rd, page.toBitVec.toNat) :: adrpPages'.filter (fun p => p.1 != rd)
+      | ⟨.W64, .ADD_e _ (.low (.reg rn) .W64) (.imm ⟨e, .S0⟩)⟩,
+        ⟨.W64, .ADD_e _ _ (.imm ⟨.int64 lo, .S0⟩)⟩ =>
+        if let some (lbl, addend) := extractArmLabelAddend e then
+          if let some (_, page) := adrpPages'.find? (fun p => p.1 == rn) then
+            let fullAddr := ((page + lo.toBitVec.toNat : Int) - addend).toNat
+            rodatas' := (lbl, fullAddr) :: rodatas'
+      | ⟨w1, .LDR _ (.addr ⟨.low (.reg rn) .W64, .imm ⟨e, none⟩⟩)⟩,
+        ⟨w2, .LDR _ (.addr ⟨_, .imm ⟨.int64 lo, none⟩⟩)⟩ =>
+        if w1 == w2 then
+          if let some (lbl, addend) := extractArmLabelAddend e then
+            if let some (_, page) := adrpPages'.find? (fun p => p.1 == rn) then
+              let fullAddr := ((page + lo.toBitVec.toNat : Int) - addend).toNat
+              rodatas' := (lbl, fullAddr) :: rodatas'
+      | _, _ => pure ()
+      go (off + 4) adrpPages' calls' rodatas' (.instr expected2 :: ds)
+    | .instr expected :: ds => do
+      let some w32 := readU32LE slice off
+        | throw s!"truncated AArch64 word during ref scan at {hexNat (vaddr + off)}"
+      let decoded ← decodeArmWord (vaddr + off) w32
+      let mut adrpPages' := adrpPages
+      let mut calls' := calls
+      let mut rodatas' := rodatas
+      match expected, decoded with
+      | ⟨.W64, .BL (.label tgt)⟩, ⟨.W64, .BL (.int64 addr)⟩ =>
+        calls' := (tgt, addr.toBitVec.toNat) :: calls'
+      | ⟨.W64, .ADRP (.low (.reg rd) .W64) _⟩, ⟨.W64, .ADRP _ (.int64 page)⟩ =>
+        adrpPages' := (rd, page.toBitVec.toNat) :: adrpPages'.filter (fun p => p.1 != rd)
+      | ⟨.W64, .ADD_e _ (.low (.reg rn) .W64) (.imm ⟨e, .S0⟩)⟩,
+        ⟨.W64, .ADD_e _ _ (.imm ⟨.int64 lo, .S0⟩)⟩ =>
+        if let some (lbl, addend) := extractArmLabelAddend e then
+          if let some (_, page) := adrpPages'.find? (fun p => p.1 == rn) then
+            let fullAddr := ((page + lo.toBitVec.toNat : Int) - addend).toNat
+            rodatas' := (lbl, fullAddr) :: rodatas'
+      | ⟨w1, .LDR _ (.addr ⟨.low (.reg rn) .W64, .imm ⟨e, none⟩⟩)⟩,
+        ⟨w2, .LDR _ (.addr ⟨_, .imm ⟨.int64 lo, none⟩⟩)⟩ =>
+        if w1 == w2 then
+          if let some (lbl, addend) := extractArmLabelAddend e then
+            if let some (_, page) := adrpPages'.find? (fun p => p.1 == rn) then
+              let fullAddr := ((page + lo.toBitVec.toNat : Int) - addend).toNat
+              rodatas' := (lbl, fullAddr) :: rodatas'
+      | _, _ => pure ()
+      go (off + 4) adrpPages' calls' rodatas' ds
+    | _ :: _ => throw "unexpected data directive in AArch64 ref scan"
+  go 0 [] [] [] prog
+
+/-- Extract the first `n` non-label `.instr` directives from a Kraken AArch64 `Program`. -/
+def firstArmInstrs (n : Nat) : Program → List Instr
+  | [] => []
+  | .label _ :: ds => firstArmInstrs n ds
+  | .instr ins :: ds =>
+    match n with
+    | 0 => []
+    | m + 1 => ins :: firstArmInstrs m ds
+  | _ :: _ => []
+
+/-- Check whether the first few 32-bit words at `(bs, off, pc)` decode and match `prefixInsns`
+structurally (ignoring external label targets). -/
+def armPrefixMatches (bs : ByteArray) (off pc : Nat) : List Instr → Bool
+  | [] => true
+  | expected :: rest =>
+    match readU32LE bs off with
+    | some w32 =>
+      match decodeArmWord pc w32 with
+      | .ok decoded =>
+        armInstrMatches expected decoded pc (fun _ => none) (fun _ => true) &&
+        armPrefixMatches bs (off + 4) (pc + 4) rest
+      | .error _ => false
+    | none => false
+
+/-- Every copy of the AArch64 function `prog` at 4-byte-aligned addresses of the executable
+`PT_LOAD` segments (only those without `PF_W` unless `writable`): each address where the full
+function decodes and matches `prog` (any target for its calls to other functions) and whose calls
+agree with the already-located functions in `fnMap`. -/
+def armFuncCopies (elf : File) (prog : Program) (fnMap : List (String × Nat))
+    (allowAdrpRelax : Bool := false) (writable : Bool := false) : List Nat := Id.run do
+  let totalBytes := countArmInstrs prog * 4
+  if totalBytes == 0 then return []
+  let prefix4 := firstArmInstrs 4 prog
+  let mut hits : List Nat := []
+  for seg in elf.execSegments do
+    if writable || (seg.pFlags &&& PF_W) == 0 then
+      let avail := min seg.pFilesz (elf.bytes.size - seg.pOffset)
+      -- An instruction runs at a 4-byte-aligned address, wherever the segment starts.
+      let pad := (4 - seg.pVaddr % 4) % 4
+      if avail >= pad + totalBytes then
+        let nWords := (avail - pad - totalBytes) / 4 + 1
+        for wi in [:nWords] do
+          let off := pad + wi * 4
+          let filePos := seg.pOffset + off
+          let va := seg.pVaddr + off
+          if armPrefixMatches elf.bytes filePos va prefix4 then
+            match sliceBytes elf.bytes filePos totalBytes with
+            | some slice =>
+              match matchArmProgram slice va prog (fun _ => none) (fun _ => true) allowAdrpRelax with
+              | .ok () =>
+                match scanArmRefs slice va prog allowAdrpRelax with
+                | .ok (calls, _) =>
+                  let callsOk := calls.all fun (cname, cva) =>
+                    match fnMap.find? (fun p => p.1 == cname) with
+                    | some (_, knownVa) => knownVa == cva
+                    | none => true
+                  if callsOk then
+                    hits := va :: hits
+                | .error _ => pure ()
+              | .error _ => pure ()
+            | none => pure ()
+  hits.reverse
+
+/-- Locate a unique stripped AArch64 function `prog` by scanning `PF_X && !PF_W` `PT_LOAD` segments
+when `.symtab` does not contain it (`armFuncCopies`). -/
+def findArmFuncInLoads (elf : File) (prog : Program) (fnMap : List (String × Nat))
+    (allowAdrpRelax : Bool := false) : Option Nat :=
+  match armFuncCopies elf prog fnMap allowAdrpRelax with
+  | [va] => some va
+  | _ => none
+
+/-- Discover candidate virtual addresses of all `spec.codeFns` and `spec.rodataSecs` from a linked
+AArch64 ELF binary using `.symtab` (or optional `entryHints`), decoded `BL` / `ADRP`+`ADD`/`LDR`
+references, and `PF_X && !PF_W` segment scanning for stripped binaries. Unverified until passed to
+`verifyArmElf`. -/
+def discoverArmElfLayout (spec : ArmElfSpec) (elfBytes : ByteArray)
+    (entryHints : List (String × Nat) := []) (allowAdrpRelax : Bool := false) :
+    Except String ArmElfLayout := do
+  let elf ← NativeRustc.Binary.Elf64.parse elfBytes
+  let mut fnMap : List (String × Nat) := entryHints
+  for (name, _) in spec.codeFns do
+    if (fnMap.find? (fun p => p.1 == name)).isNone then
+      if let some sym := elf.findSym ("__leanvm_proved_" ++ name) <|> elf.findSym name then
+        fnMap := (name, sym.value) :: fnMap
+  let mut roMap : List (Label × Nat) := []
+  let scanKnown (fnMap0 : List (String × Nat)) (roMap0 : List (Label × Nat)) :
+      Except String (List (String × Nat) × List (Label × Nat)) := do
+    let mut fMap := fnMap0
+    let mut rMap := roMap0
+    for _ in List.range (spec.codeFns.length + 1) do
+      for (name, prog) in spec.codeFns do
+        if let some (_, va) := fMap.find? (fun p => p.1 == name) then
+          let sz := countArmInstrs prog * 4
+          if let some slice := elf.vaddrToSlice va sz then
+            let (calls, rodatas) ← scanArmRefs slice va prog allowAdrpRelax
+            for (cname, cva) in calls do
+              fMap := (cname, cva) :: fMap.filter (fun p => p.1 != cname)
+            for (rlbl, rva) in rodatas do
+              if (rMap.find? (fun p => p.1 == rlbl)).isNone then
+                rMap := (rlbl, rva) :: rMap
+    pure (fMap, rMap)
+  (fnMap, roMap) ← scanKnown fnMap roMap
+  -- Stripped-binary fallback: scan `PF_X && !PF_W` `PT_LOAD` segments for any still-unlocated
+  -- functions (`sphincs_verify` first, so callees resolve before wrappers).
+  for (name, prog) in spec.codeFns do
+    if (fnMap.find? (fun p => p.1 == name)).isNone then
+      if let some va := findArmFuncInLoads elf prog fnMap allowAdrpRelax then
+        fnMap := (name, va) :: fnMap
+        (fnMap, roMap) ← scanKnown fnMap roMap
+  let codeAddrs ← spec.codeFns.mapM fun (name, _) =>
+    match fnMap.find? (fun p => p.1 == name) with
+    | some (_, va) => pure va
+    | none => throw s!"could not locate AArch64 function `{name}`"
+  let rodataAddrs ← spec.rodataSecs.mapM fun (lbl, _) =>
+    match roMap.find? (fun p => p.1 == lbl) with
+    | some (_, va) => pure va
+    | none => throw s!"could not locate AArch64 rodata section `{lbl}`"
+  pure { codeAddrs, rodataAddrs }
+
+/-- Discover and certify a linked AArch64 ELF binary against `spec`. -/
+def checkLinkedElfArm (spec : ArmElfSpec) (elfBytes : ByteArray)
+    (entryHints : List (String × Nat) := []) (allowAdrpRelax : Bool := false) :
+    Except String ArmElfLayout := do
+  let lay ← discoverArmElfLayout spec elfBytes entryHints allowAdrpRelax
+  verifyArmElf spec elfBytes lay allowAdrpRelax
+  pure lay
+
+/-- Whether the words at `va` are the wrapper of another scheme: they decode to a program of
+`others`, with its own branch targets (strict or with relaxed `adrp` pairs), that makes at least
+one call (`bl`), and every call reaches `verifier`. A wrapper is a few instructions around one
+call, so one scheme's wrapper (`xmss_verify_bool` beside `sphincs_verify_bool`) can match the
+other's program word for word and differ only in its callee. Words that cannot be read back or
+scanned are no wrapper. -/
+def armIsOtherWrapper (elf : File) (others : List Program) (verifier : Nat) (va : Nat) : Bool :=
+  others.any fun oprog =>
+    match elf.vaddrToSlice va (countArmInstrs oprog * 4) with
+    | none => false
+    | some slice =>
+      let labels := armProgramLabels va oprog
+      match matchArmProgram slice va oprog (fun l => (labels.find? (fun p => p.1 == l)).map (·.2))
+          (fun _ => true) true with
+      | .error _ => false
+      | .ok () =>
+        match scanArmRefs slice va oprog (allowAdrpRelax := true) with
+        | .error _ => false
+        | .ok (calls, _) => !calls.isEmpty && calls.all (·.2 == verifier)
+
+/-- The functions of `fns` of which `elf` holds more than one copy, each with the addresses of its
+copies. A copy does not count when it is the wrapper of another scheme: `otherVerifier` is the
+address of that scheme's verifier in `elf`, from a check of the whole file against that scheme's
+specification (`checkLinkedElfArm`), and `others` are that scheme's wrappers (`armIsOtherWrapper`).
+Without `otherVerifier` every copy counts, and so does every copy that calls anything else,
+whatever it calls. It counts strict copies and relaxed ones (`armFuncCopies` with `allowAdrpRelax`,
+at every 4-byte-aligned address of every executable segment, writable ones included): words that
+decode to the instructions of the function, any target for its calls to other functions, or to the
+same with `adrp xN; add xN, xN, :lo12:` pairs rewritten to `nop; adr xN`. Applied to the entry
+points a binding calls: a second copy of one is code that `verifyArmElf` checks against nothing, so
+a caller could reach it in place of the checked one. A callee needs no such check, as the checked
+entry points call the checked callee addresses; rustc can also emit a callee such as `keccak_f`
+again for unrelated Rust code. -/
+def armDuplicateCopies (fns : List (String × Program)) (elf : File) (others : List Program := [])
+    (otherVerifier : Option Nat := none) : List (String × List Nat) :=
+  fns.filterMap fun (name, prog) =>
+    let copies := armFuncCopies elf prog [] (allowAdrpRelax := true) (writable := true)
+    let counted := match otherVerifier with
+      | none => copies
+      | some verifier => copies.filter (! armIsOtherWrapper elf others verifier ·)
+    match counted with
+    | _ :: _ :: _ => some (name, counted)
+    | _ => none
+
+/-- How many instructions `armCallersOf` looks ahead from `adrp` to `ldr`, and from `ldr` to `blr`. -/
+def armGotWindow : Nat := 8
+
+/-- The AArch64 call edges into `target` from outside the `excluded` ranges `(start, size)`, at
+4-byte-aligned positions of an executable `PT_LOAD` segment: the address of each `bl` or `b` (26-bit
+immediate) to `target`, and of each `adrp xN, page` followed, within `armGotWindow` instructions, by
+`ldr xM, [xN, #imm]` and then, within as many again, by `blr xM` or `br xM` (compilers schedule
+other instructions between them), whose slot value, as the loader leaves it, is `target`
+(`File.resolveGotSlot` with `R_AARCH64_RELATIVE`: the relocation addend, or the file content of a
+slot without a relocation in `ET_EXEC`), outside `PT_DYNAMIC`, on a page that is read-only at run
+time (a segment without `PF_W`, or RELRO with 64 KiB pages outside the words that lazy binding
+writes in a file that only a dynamic loader runs, `File.runsWithoutLoader`). The scan does not check
+that the instructions between keep `xN` and `xM`. This is an accident gate, not a proof: it shows
+that the binary holds such an edge, not that the edge ever runs. -/
+def armCallersOf (elf : File) (target : Nat) (excluded : List (Nat × Nat)) : List Nat := Id.run do
+  let relSlots := elf.relas.filterMap fun r =>
+    if r.rType == R_AARCH64_RELATIVE && r.addend.toInt == (target : Int) then some r.offset else none
+  -- A slot is resolved only if a relocation or its file content names `target`.
+  let names (slot : Nat) : Bool :=
+    relSlots.contains slot ||
+      ((elf.vaddrToSlice slot 8).bind (readU64LE · 0)).any (·.toNat == target)
+  let mut hits : List Nat := []
+  for seg in elf.execSegments do
+    if seg.pVaddr % 4 == 0 then
+      let avail := min seg.pFilesz (elf.bytes.size - seg.pOffset)
+      for wi in [:avail / 4] do
+        let va := seg.pVaddr + 4 * wi
+        let pos := seg.pOffset + 4 * wi
+        if !excluded.any (fun (s, n) => s ≤ va && va < s + n) then
+          if let some w := readU32LE elf.bytes pos then
+            if w &&& 0x7C000000 == 0x14000000 then
+              let imm := (w &&& 0x3FFFFFF).toNat
+              let rel : Int := if imm < 2 ^ 25 then imm else (imm : Int) - 2 ^ 26
+              if (va : Int) + 4 * rel == (target : Int) then hits := va :: hits
+            else if w &&& 0x9F000000 == 0x90000000 then
+              -- `adrp xN`: the page of `va` plus the signed 21-bit page offset.
+              let rn := w &&& 31
+              let immN := (((w >>> 5) &&& 0x7FFFF) <<< 2 ||| ((w >>> 29) &&& 3)).toNat
+              let immP : Int := if immN < 2 ^ 20 then immN else (immN : Int) - 2 ^ 21
+              let page : Int := ((va / 4096) * 4096 : Nat) + immP * 4096
+              let wordAt (k : Nat) : Option UInt32 :=
+                if 4 * (wi + k) + 4 ≤ avail then readU32LE elf.bytes (pos + 4 * k) else none
+              -- The first `ldr xM, [xN, #imm12 * 8]` in the window, then `blr xM` or `br xM`.
+              let ldrAt := (List.range' 1 armGotWindow).find? fun k =>
+                (wordAt k).any fun (l : UInt32) => l &&& 0xFFC00000 == 0xF9400000 && (l >>> 5) &&& 31 == rn
+              if let some k := ldrAt then
+                if let some l := wordAt k then
+                  let rt := l &&& 31
+                  let callAt := (List.range' (k + 1) armGotWindow).any fun j =>
+                    (wordAt j).any fun (c : UInt32) =>
+                      (c &&& 0xFFFFFC1F == 0xD63F0000 || c &&& 0xFFFFFC1F == 0xD61F0000) &&
+                        (c >>> 5) &&& 31 == rt
+                  if callAt then
+                    let slot := (page + (((l >>> 10) &&& 0xFFF).toNat * 8 : Nat)).toNat
+                    if names slot then
+                      if let .ok t := elf.resolveGotSlot slot R_AARCH64_RELATIVE AARCH64_PAGE_SIZE then
+                        if t == target then hits := va :: hits
+  hits.reverse
+
+end
+
+end NativeRustcArm.BinaryBridge

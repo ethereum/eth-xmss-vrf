@@ -83,22 +83,25 @@ globs = ["EthXmss.Statements.+"]
 name = "EthXmssModelBase"
 roots = []
 globs = [
-  "EthXmss.Model.Elf.+",
-  "EthXmss.Model.RustcIngest.+",
-  "EthXmss.Model.NativeRustcArm.Rodata.Names",
-  "EthXmss.Model.NativeRustcX64.Rodata.Names",
+  "EthXmss.Model.Memory",
+  "EthXmss.Model.X64",
+  "EthXmss.Model.Arm",
+  "EthXmss.Elf.+",
+  "EthXmss.Asm.Ingest.+",
+  "EthXmss.Asm.Arm.Rodata.Names",
+  "EthXmss.Asm.X64.Rodata.Names",
 ]
 
 [[lean_lib]]
 name = "EthXmssModelArmCode"
 roots = []
 globs = [
-  "EthXmss.Model.NativeRustcArm.Code.Common.+",
-  "EthXmss.Model.NativeRustcArm.Code.Xmss",
-  "EthXmss.Model.NativeRustcArm.Code.Xmss.+",
-  "EthXmss.Model.NativeRustcArm.Code.XmssAlign",
-  "EthXmss.Model.NativeRustcArm.Wrapper.Code.XmssBool",
-  "EthXmss.Model.NativeRustcArm.Wrapper.Code.XmssChecked",
+  "EthXmss.Asm.Arm.Code.Common.+",
+  "EthXmss.Asm.Arm.Code.Xmss",
+  "EthXmss.Asm.Arm.Code.Xmss.+",
+  "EthXmss.Asm.Arm.Code.XmssAlign",
+  "EthXmss.Asm.Arm.Wrapper.Code.XmssBool",
+  "EthXmss.Asm.Arm.Wrapper.Code.XmssChecked",
 ]
 needs = [
   "@/rustcArmInputs",
@@ -111,12 +114,12 @@ needs = [
 name = "EthXmssModelX64Code"
 roots = []
 globs = [
-  "EthXmss.Model.NativeRustcX64.Code.Common.+",
-  "EthXmss.Model.NativeRustcX64.Code.Xmss",
-  "EthXmss.Model.NativeRustcX64.Code.Xmss.+",
-  "EthXmss.Model.NativeRustcX64.Code.XmssAlign",
-  "EthXmss.Model.NativeRustcX64.Wrapper.Code.XmssBool",
-  "EthXmss.Model.NativeRustcX64.Wrapper.Code.XmssChecked",
+  "EthXmss.Asm.X64.Code.Common.+",
+  "EthXmss.Asm.X64.Code.Xmss",
+  "EthXmss.Asm.X64.Code.Xmss.+",
+  "EthXmss.Asm.X64.Code.XmssAlign",
+  "EthXmss.Asm.X64.Wrapper.Code.XmssBool",
+  "EthXmss.Asm.X64.Wrapper.Code.XmssChecked",
 ]
 needs = [
   "@/rustcX64Inputs",

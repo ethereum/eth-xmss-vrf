@@ -1,6 +1,6 @@
 module
 
-public import EthXmss.Model.NativeRustcX64.Code.Common.Memcpy.Names
+public import EthXmss.Asm.X64.Code.Common.Memcpy.Names
 
 public import EthXmss.Proofs.NativeRustcX64.Mem.MemcpyBlocks
 

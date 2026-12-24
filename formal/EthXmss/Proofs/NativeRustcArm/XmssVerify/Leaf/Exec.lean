@@ -1,7 +1,7 @@
 module
 
 public import EthXmss.Proofs.NativeRustcArm.XmssVerify.Blocks
-public meta import EthXmss.Model.NativeRustcArm.Code.Xmss.XmssVerify.Part2
+public meta import EthXmss.Asm.Arm.Code.Xmss.XmssVerify.Part2
 
 /-!
 # The leaf's blocks on AArch64, run by the symbolic executor

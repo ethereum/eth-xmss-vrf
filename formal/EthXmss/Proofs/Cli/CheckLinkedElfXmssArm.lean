@@ -1,6 +1,7 @@
 module
 
 import EthXmss.Statements.BinaryArm
+import EthXmss.Proofs.Elf.Binary.DiscoverArm
 
 /-!
 # Pure Lean linked-ELF verifier CLI for AArch64 leanXMSS (`check-linked-elf-xmss-arm`)
@@ -23,7 +24,7 @@ namespace CheckLinkedElfXmssArm
 open NativeRustc.Binary.Elf64
 open NativeRustc.Binary.Arm
 open NativeRustcArm.BinaryBridge
-open XmssAsm.Statement.BinaryArm
+open XmssAsm.Statement XmssAsm.Statement.BinaryArm
 
 def parseHexOrDec (s : String) : Option Nat :=
   if s.startsWith "0x" || s.startsWith "0X" then

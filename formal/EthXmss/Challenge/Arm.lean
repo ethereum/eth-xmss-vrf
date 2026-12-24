@@ -16,10 +16,18 @@ namespace XmssAsm.Arm
 
 open XmssAsm.Statement XmssAsm.Statement.Arm XmssAsm.Statement.BinaryArm
 
-theorem theorems_hold : Theorems :=
+theorem xmss_verify : VerifyConfined ∧ VerifyCorrect :=
   sorry
 
-theorem linkedElfVerifyConfined (mode : WrapperMode) : LinkedElfVerifyConfined mode :=
+theorem xmss_verify_bool : WrapperBoolConfined ∧ WrapperBoolCorrect :=
+  sorry
+
+theorem xmss_verify_checked :
+    WrapperCheckedInvalid ∧ WrapperCheckedInvalidCorrect ∧
+    WrapperCheckedValidConfined ∧ WrapperCheckedValidCorrect :=
+  sorry
+
+theorem linked_elf_verify_confined (mode : WrapperMode) : LinkedElfVerifyConfined mode :=
   sorry
 
 end XmssAsm.Arm

@@ -1,7 +1,7 @@
 module
 
-public import EthXmss.Model.Elf.Arm.Host
-public import EthXmss.Model.Elf.Arm.Basic
+public import EthXmss.Proofs.Elf.Arm.Host
+public import EthXmss.Proofs.Elf.Arm.Basic
 public import EthXmss.Proofs.Elf.MemMono
 import all Kraken.AArch64.Semantics
 import all Kraken.AArch64.OmniSemantics

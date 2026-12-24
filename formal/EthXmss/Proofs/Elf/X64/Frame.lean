@@ -1,6 +1,6 @@
 module
 
-public import EthXmss.Model.Elf.X64.Basic
+public import EthXmss.Proofs.Elf.X64.Basic
 public import EthXmss.Proofs.Elf.MemMono
 import all Kraken.X64.Semantics
 import all Kraken.X64.OmniSemantics

@@ -1,7 +1,7 @@
 module
 
-public import EthXmss.Model.NativeRustcArm.Code.Common.KeccakF.Names
-public import EthXmss.Model.NativeRustcArm.Code.Common.Memcpy.Names
+public import EthXmss.Asm.Arm.Code.Common.KeccakF.Names
+public import EthXmss.Asm.Arm.Code.Common.Memcpy.Names
 
 public import EthXmss.Proofs.NativeRustcArm.Hasher.UpdateB1
 public import EthXmss.Proofs.NativeRustcArm.Hasher.UpdateB7

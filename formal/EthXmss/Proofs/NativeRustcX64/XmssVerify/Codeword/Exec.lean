@@ -2,8 +2,8 @@ module
 
 public import EthXmss.Proofs.NativeRustcX64.XmssVerify.Codeword.Checks
 public import EthXmss.Proofs.NativeRustcX64.XmssVerify.Codeword.Digits
-meta import EthXmss.Model.NativeRustcX64.Code.Xmss.XmssVerify.Part0
-meta import EthXmss.Model.NativeRustcX64.Code.Xmss.XmssVerify.Part1
+meta import EthXmss.Asm.X64.Code.Xmss.XmssVerify.Part0
+meta import EthXmss.Asm.X64.Code.Xmss.XmssVerify.Part1
 meta import EthXmss.Proofs.NativeRustcX64.XmssVerify.Frame
 
 /-!

@@ -1,9 +1,9 @@
 module
 
 public import EthXmss.Proofs.NativeRustcArm.XmssVerify.Blocks
-public meta import EthXmss.Model.NativeRustcArm.Code.Xmss.XmssVerify.Part1
-public meta import EthXmss.Model.NativeRustcArm.Code.Xmss.XmssVerify.Part2
-public meta import EthXmss.Model.NativeRustcArm.Code.Xmss.XmssVerify.Part3
+public meta import EthXmss.Asm.Arm.Code.Xmss.XmssVerify.Part1
+public meta import EthXmss.Asm.Arm.Code.Xmss.XmssVerify.Part2
+public meta import EthXmss.Asm.Arm.Code.Xmss.XmssVerify.Part3
 
 /-!
 # The fold's blocks on AArch64, run by the symbolic executor

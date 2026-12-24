@@ -1,9 +1,9 @@
 module
 
-public import EthXmss.Model.NativeRustcX64.Code.Common.Finalize.Names
-public import EthXmss.Model.NativeRustcX64.Code.Common.KeccakF.Names
-public import EthXmss.Model.NativeRustcX64.Code.Common.Memcpy.Names
-public import EthXmss.Model.NativeRustcX64.Code.Common.Memset.Names
+public import EthXmss.Asm.X64.Code.Common.Finalize.Names
+public import EthXmss.Asm.X64.Code.Common.KeccakF.Names
+public import EthXmss.Asm.X64.Code.Common.Memcpy.Names
+public import EthXmss.Asm.X64.Code.Common.Memset.Names
 
 public import EthXmss.Proofs.NativeRustcX64.Hasher.FinalizeC
 

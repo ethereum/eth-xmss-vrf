@@ -1,0 +1,309 @@
+module
+
+public import Kraken.Layout
+public import Kraken.Data.List.Infix
+
+/-!
+# Generic helpers for instantiating Kraken's single `Host` on real linked ELF binaries
+
+Builds a flat Kraken `Executable` from any non-overlapping list of code and `.rodata` sections by
+sorting sections by unsigned 64-bit virtual address and inserting `.word gap zeroConst` fillers
+between adjacent sections. Discharges the three structural obligations of a real-ELF `Host`:
+
+1. `flatSecsOk_addr_determines_offset`: sorted non-overlapping sections with `lastEnd < 2^64`
+   imply `addr_determines_offset` on the flattened `Executable`.
+2. `flat_isInfixAt` and `flatSecsOk_addrOf`: every section sits as an infix at `flatOffsetOf`
+   with exact starting address `Int64.ofNat sec.vaddr`.
+3. `findIdx?_label_of_nodup`: globally distinct label names (`Nodup`) imply every `.label l`
+   in every section resolves to its exact directive index (`Placed`) and exact virtual address.
+-/
+
+namespace NativeRustc.ElfWitness
+
+open Kraken
+
+@[expose] public section
+
+/-- Extract the label name if a directive is `.label`. -/
+def labelOf {Instr Const : Type} : Directive Instr Const → Option Label
+  | .label l => some l
+  | _ => none
+
+/-- All label names across a single program. -/
+def progLabels {Instr Const : Type} (prog : Program Instr Const) : List Label :=
+  prog.filterMap labelOf
+
+/-- Injective encoding of bytes as a `Nat` (base 257, digits `b + 1`) for fast kernel `Nodup`. -/
+def encBytes : List UInt8 → Nat
+  | [] => 0
+  | b :: bs => b.toNat + 1 + 257 * encBytes bs
+
+/-- Injective encoding of a `Label` as a `Nat`. -/
+def labelKey (s : Label) : Nat := encBytes s.toByteArray.data.toList
+
+/-- Balanced radix-2 tree of `Nat`s for O(log N) kernel instruction-size lookup. -/
+inductive NatTree where
+  | leaf (v : Nat)
+  | node (l r : NatTree)
+
+/-- Lookup index `n` in a `NatTree` (O(log N) steps in the Lean kernel). -/
+def NatTree.get : NatTree → Nat → Nat
+  | .leaf v, _ => v
+  | .node l r, n => if n % 2 == 0 then l.get (n / 2) else r.get (n / 2)
+
+/-- Split a list into even-indexed and odd-indexed elements in one linear pass. -/
+def splitEvenOdd {α : Type _} (xs : List α) : List α × List α :=
+  xs.foldr (fun x (e, o) => (x :: o, e)) ([], [])
+
+/-- Build a `NatTree` of depth at most `fuel` from a list of `Nat`s (pure `List`, no `Array`). -/
+def NatTree.ofListAux : Nat → List Nat → NatTree
+  | 0, xs => .leaf (xs.headD 1)
+  | _ + 1, [] => .leaf 1
+  | _ + 1, [v] => .leaf v
+  | fuel + 1, xs =>
+    let (evens, odds) := splitEvenOdd xs
+    .node (ofListAux fuel evens) (ofListAux fuel odds)
+
+/-- Build a `NatTree` supporting up to `2^16` directives. -/
+def NatTree.ofList (xs : List Nat) : NatTree :=
+  NatTree.ofListAux 16 xs
+
+/-- Aligns per-instruction byte sizes to directive indices. A directive other than `.instr` gets a
+filler `1`, which `Layout.size` does not read. An `.instr` past the end of `szs`, or of size `0`,
+also gets `1`, which misplaces every later directive: use it only where `instrSizesFit prog szs`.
+`verifyX64ElfBytes` ensures it: `matchX64Program` accepts a function's sizes only when they are
+its instructions' decoded sizes. The `max 1` keeps `Layout.instrSize_pos`. -/
+def instrSizeList {Instr Const : Type} : Program Instr Const → List Nat → List Nat
+  | [], _ => []
+  | .instr _ :: ds, s :: ss => max 1 s :: instrSizeList ds ss
+  | .instr _ :: ds, [] => 1 :: instrSizeList ds []
+  | _ :: ds, ss => 1 :: instrSizeList ds ss
+
+/-- Whether `szs` gives one positive size to each `.instr` of `prog`, in order. -/
+def instrSizesFit {Instr Const : Type} (prog : Program Instr Const) (szs : List Nat) : Bool :=
+  (prog.filter fun | .instr _ => true | _ => false).length == szs.length && szs.all (0 < ·)
+
+/-- Linear-time indexed sum over a list (avoids `List.mapIdx` / `Array.push` in the kernel). -/
+def sumIdx {α : Type _} (g : Nat → α → Nat) : List α → Nat → Nat → Nat
+  | [], _, acc => acc
+  | a :: as, i, acc => sumIdx g as (i + 1) (acc + g i a)
+
+/-- Pure `Bool` duplicate check on `List Nat` for fast kernel/runtime `Nodup` certification. -/
+def allDistinct : List Nat → Bool
+  | [] => true
+  | x :: xs => !(xs.elem x) && allDistinct xs
+
+/-- A section (code function or `.rodata` table) to place into a single flat Kraken `Executable`. -/
+structure FlatSec (Instr Const : Type) where
+  vaddr    : Nat
+  prog     : Program Instr Const
+  dirSizes : List Nat
+  byteLen  : Nat
+
+/-- Insert a `FlatSec` into an address-sorted list. -/
+def insertByVaddr {Instr Const : Type} (s : FlatSec Instr Const) :
+    List (FlatSec Instr Const) → List (FlatSec Instr Const)
+  | [] => [s]
+  | x :: xs => if s.vaddr ≤ x.vaddr then s :: x :: xs else x :: insertByVaddr s xs
+
+/-- Sort sections by ascending unsigned virtual address. -/
+def sortByVaddr {Instr Const : Type} : List (FlatSec Instr Const) → List (FlatSec Instr Const)
+  | [] => []
+  | s :: ss => insertByVaddr s (sortByVaddr ss)
+
+/-- Flatten address-sorted sections into one `Program`, filling every inter-section gap with
+`.word gap zeroConst`. Executing a non-zero `.word` produces `.unimplemented` in Kraken. -/
+def flattenProg {Instr Const : Type} (zeroConst : Const) :
+    List (FlatSec Instr Const) → Program Instr Const
+  | [] => []
+  | [s] => s.prog
+  | s₁ :: s₂ :: rest =>
+    s₁.prog ++ [.word (s₂.vaddr - (s₁.vaddr + s₁.byteLen)) zeroConst] ++
+      flattenProg zeroConst (s₂ :: rest)
+
+/-- Flatten per-directive `instrSize` lists to match `flattenProg` (inserting dummy `1` for each
+`.word` filler). -/
+def flattenDirSizes {Instr Const : Type} : List (FlatSec Instr Const) → List Nat
+  | [] => []
+  | [s] => s.dirSizes
+  | s₁ :: s₂ :: rest =>
+    s₁.dirSizes ++ [1] ++ flattenDirSizes (s₂ :: rest)
+
+/-- Starting virtual address of a flattened section list. -/
+def flatStartAddr {Instr Const : Type} : List (FlatSec Instr Const) → Int64
+  | [] => 0
+  | s :: _ => Int64.ofNat s.vaddr
+
+/-- Directive offset of section `idx` inside `flattenProg zeroConst secs`. -/
+def flatOffsetOf {Instr Const : Type} : List (FlatSec Instr Const) → Nat → Nat
+  | [], _ => 0
+  | _ :: _, 0 => 0
+  | s :: rest, i + 1 => s.prog.length + 1 + flatOffsetOf rest i
+
+/-- Laid-out byte size of `prog` starting at global directive index `k`. -/
+def progByteSize {Instr Const : Type} (l : Layout Instr Const) (prog : Program Instr Const)
+    (k : Nat) : Nat :=
+  sumIdx (fun i d => l.size d i) prog k 0
+
+/-- Check that a sorted list of sections matches `l`'s byte lengths, is pairwise non-overlapping,
+and fits strictly below `2^64`. -/
+def flatSecsOk {Instr Const : Type} (l : Layout Instr Const) :
+    List (FlatSec Instr Const) → Nat → Bool
+  | [], _ => true
+  | [s], k =>
+    decide (progByteSize l s.prog k = s.byteLen) &&
+    decide (s.vaddr + s.byteLen < 2 ^ 64)
+  | s₁ :: s₂ :: rest, k =>
+    decide (progByteSize l s₁.prog k = s₁.byteLen) &&
+    decide (s₁.vaddr + s₁.byteLen ≤ s₂.vaddr) &&
+    flatSecsOk l (s₂ :: rest) (k + s₁.prog.length + 1)
+
+end
+
+public section
+
+theorem sumIdx_eq {α : Type _} (g : Nat → α → Nat) (l : List α) (i acc : Nat) :
+    sumIdx g l i acc = acc + (l.mapIdx (fun j a => g (i + j) a)).sum := by
+  induction l generalizing i acc with
+  | nil => simp [sumIdx]
+  | cons a as ih =>
+    simp only [sumIdx, List.mapIdx_cons, List.sum_cons, Nat.add_zero]
+    rw [ih (i + 1) (acc + g i a)]
+    have hfn : (fun j x => g (i + 1 + j) x) = (fun j x => g (i + (j + 1)) x) := by
+      funext j x; congr 1; omega
+    rw [hfn]
+    omega
+
+theorem int64_add_ofNat_toNat_eq {a : Int64} {n : Nat}
+    (hlt : a.toBitVec.toNat + n < 2 ^ 64) :
+    (a + Int64.ofNat n).toBitVec.toNat = a.toBitVec.toNat + n := by
+  have h1 : (a + Int64.ofNat n).toBitVec = a.toBitVec + BitVec.ofNat 64 n := rfl
+  rw [h1, BitVec.toNat_add, BitVec.toNat_ofNat]
+  have hn : n < 2 ^ 64 := by omega
+  rw [Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt hlt]
+
+theorem sizeBefore_le_total {Instr Const : Type} (e : Executable Instr Const) (j : Nat) :
+    e.sizeBefore j ≤ e.sizeBefore e.program.length := by
+  by_cases h : j ≤ e.program.length
+  · exact e.sizeBefore_mono h
+  · have hge : e.program.length ≤ j := Nat.le_of_not_le h
+    unfold Executable.sizeBefore
+    simp only [List.take_of_length_le hge, List.take_length]
+    exact Nat.le_refl _
+
+/-- If `start + totalSize < 2^64`, then addresses inside `e` uniquely determine offsets. -/
+theorem executable_addr_determines_offset_of_noWrap {Instr Const : Type}
+    (e : Executable Instr Const)
+    (hno : e.startAddr.toBitVec.toNat + e.sizeBefore e.program.length < 2 ^ 64) (j k : Nat)
+    (haddr : e.addrOf j = e.addrOf k) : e.sizeBefore j = e.sizeBefore k := by
+  have hj := sizeBefore_le_total e j
+  have hk := sizeBefore_le_total e k
+  have h1 := congrArg (fun x : Int64 => x.toBitVec.toNat) haddr
+  change (e.startAddr + Int64.ofNat (e.sizeBefore j)).toBitVec.toNat =
+    (e.startAddr + Int64.ofNat (e.sizeBefore k)).toBitVec.toNat at h1
+  rw [int64_add_ofNat_toNat_eq (by omega), int64_add_ofNat_toNat_eq (by omega)] at h1
+  omega
+
+@[expose] def spanSize {Instr Const : Type} (l : Layout Instr Const) (p : Program Instr Const)
+    (k : Nat) : Nat :=
+  (p.mapIdx (fun j d => l.size d (k + j))).sum
+
+theorem progByteSize_eq_spanSize {Instr Const : Type} (l : Layout Instr Const)
+    (p : Program Instr Const) (k : Nat) :
+    progByteSize l p k = spanSize l p k := by
+  unfold progByteSize spanSize
+  rw [sumIdx_eq, Nat.zero_add]
+
+theorem spanSize_append {Instr Const : Type} (l : Layout Instr Const)
+    (p₁ p₂ : Program Instr Const) (k : Nat) :
+    spanSize l (p₁ ++ p₂) k = spanSize l p₁ k + spanSize l p₂ (k + p₁.length) := by
+  unfold spanSize
+  induction p₁ generalizing k with
+  | nil => simp
+  | cons d ds ih =>
+    simp only [List.cons_append, List.mapIdx_cons, List.sum_cons, Nat.add_zero, List.length_cons]
+    have h1 : (fun j x => l.size x (k + (j + 1))) = (fun j x => l.size x (k + 1 + j)) := by
+      funext j x; congr 1; omega
+    rw [h1, ih (k + 1)]
+    have h2 : k + 1 + ds.length = k + (ds.length + 1) := by omega
+    rw [h2, Nat.add_assoc]
+
+theorem spanSize_word {Instr Const : Type} (l : Layout Instr Const)
+    (gap : Nat) (z : Const) (k : Nat) :
+    spanSize l [.word gap z] k = gap := by
+  simp [spanSize, Layout.size]
+
+theorem sizeBefore_apply_eq_spanSize {Instr Const : Type} (l : Layout Instr Const)
+    (p : Program Instr Const) (n : Nat) :
+    (l.apply p).sizeBefore n = spanSize l (p.take n) 0 := by
+  unfold Executable.sizeBefore Layout.apply spanSize
+  simp only [Nat.zero_add]
+  congr 1
+  apply List.ext_getElem (by simp)
+  intro i h1 h2
+  simp
+
+private theorem flatSecsOk_spanSize_total {Instr Const : Type} (l : Layout Instr Const)
+    (zeroConst : Const) :
+    ∀ (secs : List (FlatSec Instr Const)) (k : Nat),
+      (hne : secs ≠ []) →
+      flatSecsOk l secs k = true →
+      (secs[0]'(List.length_pos_iff.mpr hne)).vaddr + spanSize l (flattenProg zeroConst secs) k < 2 ^ 64 ∧
+        (secs[0]'(List.length_pos_iff.mpr hne)).vaddr + spanSize l (flattenProg zeroConst secs) k =
+          (secs.getLast hne).vaddr + (secs.getLast hne).byteLen
+  | [], _, hne, _ => (hne rfl).elim
+  | [s], k, _, hok => by
+    simp only [flatSecsOk, Bool.and_eq_true, decide_eq_true_eq, progByteSize_eq_spanSize] at hok
+    simp only [flattenProg, List.getElem_cons_zero, List.getLast_singleton]
+    omega
+  | s₁ :: s₂ :: rest, k, _, hok => by
+    simp only [flatSecsOk, Bool.and_eq_true, decide_eq_true_eq, progByteSize_eq_spanSize] at hok
+    obtain ⟨⟨hsz1, hle⟩, hrest⟩ := hok
+    have ih := flatSecsOk_spanSize_total l zeroConst (s₂ :: rest) (k + s₁.prog.length + 1)
+      (List.cons_ne_nil _ _) hrest
+    simp only [flattenProg, List.getElem_cons_zero] at ih ⊢
+    rw [spanSize_append, spanSize_append, spanSize_word, hsz1]
+    have hidx : k + (s₁.prog ++ [Directive.word (s₂.vaddr - (s₁.vaddr + s₁.byteLen)) zeroConst]).length =
+        k + s₁.prog.length + 1 := by simp [Nat.add_assoc]
+    rw [hidx]
+    have hlast : (s₁ :: s₂ :: rest).getLast (List.cons_ne_nil _ _) =
+        (s₂ :: rest).getLast (List.cons_ne_nil _ _) := rfl
+    rw [hlast]
+    omega
+
+/-- `flatSecsOk` implies `startAddr + totalSize < 2^64` on the flattened `Executable`. -/
+theorem flatSecsOk_noWrap {Instr Const : Type} (l : Layout Instr Const) (zeroConst : Const)
+    (secs : List (FlatSec Instr Const)) (hne : secs ≠ [])
+    (hstart : l.start = flatStartAddr secs) (hok : flatSecsOk l secs 0 = true) :
+    let e := l.apply (flattenProg zeroConst secs)
+    e.startAddr.toBitVec.toNat + e.sizeBefore e.program.length < 2 ^ 64 := by
+  dsimp only
+  have hlen : (l.apply (flattenProg zeroConst secs)).program.length =
+      (flattenProg zeroConst secs).length := by simp [Layout.apply]
+  rw [hlen, sizeBefore_apply_eq_spanSize, List.take_length]
+  have htot := (flatSecsOk_spanSize_total l zeroConst secs 0 hne hok).1
+  cases secs with
+  | nil => exact (hne rfl).elim
+  | cons s₀ rest =>
+    simp only [flatStartAddr] at hstart
+    have hstartEq : (l.apply (flattenProg zeroConst (s₀ :: rest))).startAddr = Int64.ofNat s₀.vaddr :=
+      hstart
+    rw [hstartEq]
+    have hvlt : s₀.vaddr < 2 ^ 64 := by simp at htot; omega
+    have hnat : (Int64.ofNat s₀.vaddr).toBitVec.toNat = s₀.vaddr := by
+      change (BitVec.ofNat 64 s₀.vaddr).toNat = s₀.vaddr
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hvlt]
+    rw [hnat]
+    simpa using htot
+
+/-- `flatSecsOk` discharges `Host.addr_determines_offset` for the flattened `Executable`. -/
+theorem flatSecsOk_addr_determines_offset {Instr Const : Type} (l : Layout Instr Const)
+    (zeroConst : Const) (secs : List (FlatSec Instr Const)) (hne : secs ≠ [])
+    (hstart : l.start = flatStartAddr secs) (hok : flatSecsOk l secs 0 = true) (j k : Nat) :
+    let e := l.apply (flattenProg zeroConst secs)
+    e.addrOf j = e.addrOf k → e.sizeBefore j = e.sizeBefore k :=
+  executable_addr_determines_offset_of_noWrap _ (flatSecsOk_noWrap l zeroConst secs hne hstart hok) j k
+
+end
+
+end NativeRustc.ElfWitness

@@ -1,6 +1,6 @@
 module
 
-public import EthXmss.Model.NativeRustcArm.Rodata.Names
+public import EthXmss.Asm.Arm.Rodata.Names
 
 public import EthXmss.Proofs.NativeRustcArm.XmssVerify.Basic
 public import EthXmss.Proofs.Elf.Arm.Sym.Run

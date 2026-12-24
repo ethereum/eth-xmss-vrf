@@ -1,7 +1,7 @@
 module
 
 public import EthXmss.Proofs.NativeRustcX64.XmssVerify.Parse.State
-public meta import EthXmss.Model.NativeRustcX64.Code.Xmss.XmssVerify.Part0
+public meta import EthXmss.Asm.X64.Code.Xmss.XmssVerify.Part0
 public meta import EthXmss.Proofs.NativeRustcX64.XmssVerify.Parse.State
 
 /-!

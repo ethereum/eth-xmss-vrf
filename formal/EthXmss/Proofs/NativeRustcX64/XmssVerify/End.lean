@@ -1,6 +1,6 @@
 module
 
-public import EthXmss.Model.NativeRustcX64.Code.Xmss.XmssVerify.Names
+public import EthXmss.Asm.X64.Code.Xmss.XmssVerify.Names
 
 public import EthXmss.Proofs.NativeRustcX64.XmssVerify.Compose
 

@@ -2,8 +2,10 @@
   "challenge_module": "EthXmss.Challenge.X64",
   "solution_module": "EthXmss.Proofs.XmssAsm.X64",
   "theorem_names": [
-    "XmssAsm.X64.theorems_hold",
-    "XmssAsm.X64.linkedElfVerifyConfined"
+    "XmssAsm.X64.xmss_verify",
+    "XmssAsm.X64.xmss_verify_bool",
+    "XmssAsm.X64.xmss_verify_checked",
+    "XmssAsm.X64.linked_elf_verify_confined"
   ],
   "permitted_axioms": [
     "propext",

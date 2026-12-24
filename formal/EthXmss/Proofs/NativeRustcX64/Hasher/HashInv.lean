@@ -1,7 +1,7 @@
 module
 
-public import EthXmss.Model.NativeRustcX64.Code.Common.Hash.Names
-public import EthXmss.Model.NativeRustcX64.Code.Common.KeccakF.Names
+public import EthXmss.Asm.X64.Code.Common.Hash.Names
+public import EthXmss.Asm.X64.Code.Common.KeccakF.Names
 
 public import EthXmss.Proofs.NativeRustcX64.Hasher.Bytes
 public import EthXmss.Proofs.NativeRustcX64.Hasher.HashExec

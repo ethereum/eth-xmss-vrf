@@ -1,8 +1,8 @@
 module
 
 public import EthXmss.Proofs.Elf.X64.Sym
-public import EthXmss.Model.NativeRustcX64.Code.Common.Finalize
-public meta import EthXmss.Model.NativeRustcX64.Code.Common.Finalize
+public import EthXmss.Asm.X64.Code.Common.Finalize
+public meta import EthXmss.Asm.X64.Code.Common.Finalize
 
 /-!
 # `Hasher::finalize`'s blocks, run by the symbolic executor (x86-64)
