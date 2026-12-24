@@ -10,15 +10,71 @@ The core crate is `#![forbid(unsafe_code)]` with `no_std` verification, parallel
 
 <!-- x-release-please-start-version -->
 
-- **Rust (core):** `lean_xmss = { git = "https://github.com/ethereum/lean-xmss-signatures.git", tag = "v0.1.0" }`
-- **Rust (bindings + proved Linux asm):** `lean-xmss = { git = "https://github.com/ethereum/lean-xmss-signatures.git", tag = "v0.1.0" }`
-- **Python:** `pip install "git+https://github.com/ethereum/lean-xmss-signatures.git@v0.1.0#subdirectory=bindings/python"`
-- **Node.js:** `npm i @ethereum/lean-xmss@0.1.0`
-- **Java (25+):** `implementation("org.ethereum:lean-xmss:0.1.0")` ([docs](bindings/java/README.md))
-- **C# (.NET 10):** `dotnet add package Ethereum.LeanXmss --version 0.1.0` ([docs](bindings/dotnet/README.md))
-- **Go (1.24+, cgo):** `go get github.com/ethereum/lean-xmss-signatures/bindings/go@v0.1.0` ([docs](bindings/go/README.md))
-- **Nim (2.4.4+):** `requires "https://github.com/ethereum/lean-xmss-signatures?subdir=bindings/nim#v0.1.0"` ([docs](bindings/nim/README.md))
-- **Zig (0.16+):** `zig fetch --save=lean_xmss "https://github.com/ethereum/lean-xmss-signatures/archive/refs/tags/v0.1.0.tar.gz"` ([docs](bindings/zig/README.md))
+### Rust
+
+Core crate:
+
+```toml
+lean_xmss = { git = "https://github.com/ethereum/lean-xmss-signatures.git", tag = "v0.1.0" }
+```
+
+Safe wrapper crate (`bindings/rust`, links proved Linux assembly):
+
+```toml
+lean-xmss = { git = "https://github.com/ethereum/lean-xmss-signatures.git", tag = "v0.1.0" }
+```
+
+### Python
+
+```sh
+pip install "git+https://github.com/ethereum/lean-xmss-signatures.git@v0.1.0#subdirectory=bindings/python"
+```
+
+### Node
+
+```sh
+npm i @ethereum/lean-xmss@0.1.0
+```
+
+### Java
+
+Requires Java 25 ([docs](bindings/java/README.md)):
+
+```kotlin
+implementation("org.ethereum:lean-xmss:0.1.0")
+```
+
+### C# (.NET)
+
+Requires .NET 10 ([docs](bindings/dotnet/README.md)):
+
+```sh
+dotnet add package Ethereum.LeanXmss --version 0.1.0
+```
+
+### Go
+
+Requires Go 1.24+ with cgo and `CGO_LDFLAGS=-Wl,--no-relax` on Linux ([docs](bindings/go/README.md)):
+
+```sh
+go get github.com/ethereum/lean-xmss-signatures/bindings/go@v0.1.0
+```
+
+### Nim
+
+Requires Nim 2.4.4+ ([docs](bindings/nim/README.md)):
+
+```nim
+requires "https://github.com/ethereum/lean-xmss-signatures?subdir=bindings/nim#v0.1.0"
+```
+
+### Zig
+
+Requires Zig 0.16+ ([docs](bindings/zig/README.md)):
+
+```sh
+zig fetch --save=lean_xmss "https://github.com/ethereum/lean-xmss-signatures/archive/refs/tags/v0.1.0.tar.gz"
+```
 
 <!-- x-release-please-end -->
 
