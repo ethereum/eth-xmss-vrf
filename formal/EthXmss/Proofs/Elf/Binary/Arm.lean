@@ -1,6 +1,7 @@
 module
 
-public import EthXmss.Model.Elf.Arm
+public import EthXmss.Elf.Arm
+public import EthXmss.Proofs.Elf.Binary.DiscoverArm
 public import EthXmss.Proofs.Elf.Arm.Basic
 public import EthXmss.Proofs.Elf.Binary.Layout
 

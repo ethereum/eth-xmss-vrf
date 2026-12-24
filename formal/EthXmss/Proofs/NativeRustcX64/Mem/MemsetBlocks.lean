@@ -2,8 +2,8 @@ module
 
 public import EthXmss.Proofs.NativeRustcX64.Mem.Common
 meta import EthXmss.Proofs.NativeRustcX64.Mem.Common
-public import EthXmss.Model.Asm.X64.Code.Common.Memset
-meta import EthXmss.Model.Asm.X64.Code.Common.Memset
+public import EthXmss.Asm.X64.Code.Common.Memset
+meta import EthXmss.Asm.X64.Code.Common.Memset
 
 /-!
 # `memset`'s blocks, run by the symbolic executor

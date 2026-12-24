@@ -1,7 +1,7 @@
 module
 
 public import EthXmss.Proofs.NativeRustcX64.XmssVerify.Parse.Loop
-public import EthXmss.Model.Asm.X64.Code.Common.Memcpy.Names
+public import EthXmss.Asm.X64.Code.Common.Memcpy.Names
 
 /-!
 # The parse, part 3: the parsed signature assembled (`b2`, `b3`, x86-64)

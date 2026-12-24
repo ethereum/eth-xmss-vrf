@@ -1,6 +1,7 @@
 module
 
 import EthXmss.Statements.BinaryArm
+import EthXmss.Proofs.Elf.Binary.DiscoverArm
 
 /-!
 # Pure Lean linked-ELF verifier CLI for AArch64 leanXMSS (`check-linked-elf-xmss-arm`)

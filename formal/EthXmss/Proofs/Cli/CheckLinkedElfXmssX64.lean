@@ -1,6 +1,7 @@
 module
 
 import EthXmss.Statements.BinaryX64
+import EthXmss.Proofs.Elf.Binary.DiscoverX64
 
 /-!
 # Pure Lean linked-ELF verifier CLI for x86-64 leanXMSS (`check-linked-elf-xmss-x64`)

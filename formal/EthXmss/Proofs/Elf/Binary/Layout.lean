@@ -1,6 +1,6 @@
 module
 
-public import EthXmss.Model.Elf.Layout
+public import EthXmss.Elf.Layout
 
 /-!
 # Layout soundness proofs for flattened ELF sections

@@ -3,19 +3,19 @@ module
 public import EthXmss.Spec.Schemes.LeanXmss
 public import EthXmss.Statements.Sizes
 public import EthXmss.Model.X64
-public import EthXmss.Model.Asm.X64.Rodata.Names
-public import EthXmss.Model.Asm.X64.Code.Xmss
-public import EthXmss.Model.Asm.X64.Code.Xmss.XmssVerify
-public import EthXmss.Model.Asm.X64.Code.Xmss.XmssVerify.Names
-public import EthXmss.Model.Asm.X64.Code.Common.Program
-public import EthXmss.Model.Asm.X64.Code.Common.Memcpy
-public import EthXmss.Model.Asm.X64.Code.Common.Memset
-public import EthXmss.Model.Asm.X64.Code.Common.KeccakF
-public import EthXmss.Model.Asm.X64.Code.Common.Update
-public import EthXmss.Model.Asm.X64.Code.Common.Finalize
-public import EthXmss.Model.Asm.X64.Code.Common.Hash
-public import EthXmss.Model.Asm.X64.Wrapper.Code.XmssBool
-public import EthXmss.Model.Asm.X64.Wrapper.Code.XmssChecked
+public import EthXmss.Asm.X64.Rodata.Names
+public import EthXmss.Asm.X64.Code.Xmss
+public import EthXmss.Asm.X64.Code.Xmss.XmssVerify
+public import EthXmss.Asm.X64.Code.Xmss.XmssVerify.Names
+public import EthXmss.Asm.X64.Code.Common.Program
+public import EthXmss.Asm.X64.Code.Common.Memcpy
+public import EthXmss.Asm.X64.Code.Common.Memset
+public import EthXmss.Asm.X64.Code.Common.KeccakF
+public import EthXmss.Asm.X64.Code.Common.Update
+public import EthXmss.Asm.X64.Code.Common.Finalize
+public import EthXmss.Asm.X64.Code.Common.Hash
+public import EthXmss.Asm.X64.Wrapper.Code.XmssBool
+public import EthXmss.Asm.X64.Wrapper.Code.XmssChecked
 
 /-!
 # End-theorem statements for the x86-64 rustc-compiled leanXMSS verifier

@@ -1,6 +1,6 @@
 module
 
-public import EthXmss.Model.Asm.X64.Code.Common.KeccakF.Names
+public import EthXmss.Asm.X64.Code.Common.KeccakF.Names
 
 public import EthXmss.Proofs.NativeRustcX64.Hasher.FinalizeB
 

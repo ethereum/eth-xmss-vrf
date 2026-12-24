@@ -1,16 +1,16 @@
 module
 
-public import EthXmss.Model.Asm.X64.Code.Common.Finalize.Names
-public import EthXmss.Model.Asm.X64.Code.Common.Hash.Names
-public import EthXmss.Model.Asm.X64.Code.Common.KeccakF.Names
-public import EthXmss.Model.Asm.X64.Code.Common.Memcpy.Names
-public import EthXmss.Model.Asm.X64.Code.Common.Memset.Names
-public import EthXmss.Model.Asm.X64.Code.Common.Update.Names
+public import EthXmss.Asm.X64.Code.Common.Finalize.Names
+public import EthXmss.Asm.X64.Code.Common.Hash.Names
+public import EthXmss.Asm.X64.Code.Common.KeccakF.Names
+public import EthXmss.Asm.X64.Code.Common.Memcpy.Names
+public import EthXmss.Asm.X64.Code.Common.Memset.Names
+public import EthXmss.Asm.X64.Code.Common.Update.Names
 
 public import EthXmss.Proofs.NativeRustcX64.Spec.Keccak
 public import EthXmss.Proofs.NativeRustcX64.Callees
 public import EthXmss.Proofs.NativeRustc.Xmss.SigMem
-public import EthXmss.Model.Asm.X64.Code.Xmss.XmssVerify
+public import EthXmss.Asm.X64.Code.Xmss.XmssVerify
 
 /-!
 # `xmss_verify` on x86-64: its map, its frame, its regions

@@ -1,6 +1,6 @@
 module
 
-public import EthXmss.Model.Asm.Arm.Code.Common.Memcpy.Names
+public import EthXmss.Asm.Arm.Code.Common.Memcpy.Names
 
 public import EthXmss.Proofs.NativeRustcArm.Mem.Common
 public import EthXmss.Proofs.NativeRustcArm.Mem.MemcpyBlocks

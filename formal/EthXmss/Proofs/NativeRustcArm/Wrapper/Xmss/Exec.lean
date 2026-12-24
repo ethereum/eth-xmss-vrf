@@ -1,10 +1,10 @@
 module
 
 public import EthXmss.Proofs.Elf.Arm.Sym
-public import EthXmss.Model.Asm.Arm.Wrapper.Code.XmssBool
-public meta import EthXmss.Model.Asm.Arm.Wrapper.Code.XmssBool
-public import EthXmss.Model.Asm.Arm.Wrapper.Code.XmssChecked
-public meta import EthXmss.Model.Asm.Arm.Wrapper.Code.XmssChecked
+public import EthXmss.Asm.Arm.Wrapper.Code.XmssBool
+public meta import EthXmss.Asm.Arm.Wrapper.Code.XmssBool
+public import EthXmss.Asm.Arm.Wrapper.Code.XmssChecked
+public meta import EthXmss.Asm.Arm.Wrapper.Code.XmssChecked
 
 /-!
 # Symbolic execution of AArch64 wrapper blocks (`xmss_verify_bool`, `xmss_verify_checked`)

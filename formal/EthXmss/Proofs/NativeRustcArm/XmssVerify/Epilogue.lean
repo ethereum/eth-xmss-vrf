@@ -3,7 +3,7 @@ module
 public import EthXmss.Proofs.NativeRustcArm.XmssVerify.Frame
 public import EthXmss.Proofs.Elf.Arm.Sym
 public import EthXmss.Proofs.NativeRustcArm.Hasher.Bytes
-public meta import EthXmss.Model.Asm.Arm.Code.Xmss.XmssVerify.Part3
+public meta import EthXmss.Asm.Arm.Code.Xmss.XmssVerify.Part3
 
 /-!
 # `xmss_verify`'s epilogue

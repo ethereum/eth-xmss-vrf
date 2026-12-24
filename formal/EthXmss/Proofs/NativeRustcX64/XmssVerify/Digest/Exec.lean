@@ -2,7 +2,7 @@ module
 
 public import EthXmss.Proofs.NativeRustcX64.XmssVerify.Digest.State
 public import EthXmss.Proofs.Elf.X64.Sym
-public meta import EthXmss.Model.Asm.X64.Code.Xmss.XmssVerify
+public meta import EthXmss.Asm.X64.Code.Xmss.XmssVerify
 public meta import EthXmss.Proofs.NativeRustcX64.XmssVerify.Digest.State
 
 /-!

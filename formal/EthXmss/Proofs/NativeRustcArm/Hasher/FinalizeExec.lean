@@ -1,8 +1,8 @@
 module
 
 public import EthXmss.Proofs.Elf.Arm.Sym
-public import EthXmss.Model.Asm.Arm.Code.Common.Finalize
-public meta import EthXmss.Model.Asm.Arm.Code.Common.Finalize
+public import EthXmss.Asm.Arm.Code.Common.Finalize
+public meta import EthXmss.Asm.Arm.Code.Common.Finalize
 
 /-!
 # `Hasher::finalize`'s blocks, run by the symbolic executor

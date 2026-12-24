@@ -1,11 +1,11 @@
 module
 
-public import EthXmss.Model.Asm.Arm.Rodata.Names
+public import EthXmss.Asm.Arm.Rodata.Names
 
 public import EthXmss.Proofs.Elf.Arm.Sym
-public import EthXmss.Model.Asm.Arm.Code.Common.KeccakF
+public import EthXmss.Asm.Arm.Code.Common.KeccakF
 public import EthXmss.Proofs.NativeRustcArm.Spec.Keccak
-public meta import EthXmss.Model.Asm.Arm.Code.Common.KeccakF
+public meta import EthXmss.Asm.Arm.Code.Common.KeccakF
 public meta import EthXmss.Proofs.NativeRustcArm.Spec.Keccak
 
 /-!

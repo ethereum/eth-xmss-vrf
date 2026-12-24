@@ -1,6 +1,7 @@
 module
 
-public import EthXmss.Model.Elf.X64
+public import EthXmss.Elf.X64
+public import EthXmss.Proofs.Elf.Binary.DiscoverX64
 public import EthXmss.Proofs.Elf.X64.Basic
 public import EthXmss.Proofs.Elf.Binary.Layout
 

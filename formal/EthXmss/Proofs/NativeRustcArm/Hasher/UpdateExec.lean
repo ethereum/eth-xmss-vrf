@@ -1,8 +1,8 @@
 module
 
 public import EthXmss.Proofs.Elf.Arm.Sym
-public import EthXmss.Model.Asm.Arm.Code.Common.Update
-public meta import EthXmss.Model.Asm.Arm.Code.Common.Update
+public import EthXmss.Asm.Arm.Code.Common.Update
+public meta import EthXmss.Asm.Arm.Code.Common.Update
 
 /-!
 # `Hasher::update`'s blocks, run by the symbolic executor

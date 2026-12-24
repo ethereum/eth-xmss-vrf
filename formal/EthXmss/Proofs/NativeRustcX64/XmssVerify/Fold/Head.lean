@@ -1,6 +1,6 @@
 module
 
-public import EthXmss.Model.Asm.X64.Code.Common.Memset.Names
+public import EthXmss.Asm.X64.Code.Common.Memset.Names
 
 public import EthXmss.Proofs.NativeRustcX64.XmssVerify.Fold.Exec
 public import EthXmss.Proofs.NativeRustcX64.XmssVerify.Fold.Bytes

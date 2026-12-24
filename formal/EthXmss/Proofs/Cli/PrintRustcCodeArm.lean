@@ -1,11 +1,11 @@
 module
 
 import Kraken.AArch64.Print
-import EthXmss.Model.Asm.Arm.Code.Xmss
-import EthXmss.Model.Asm.Arm.Code.XmssAlign
-import EthXmss.Model.Asm.Arm.Wrapper.Code.XmssBool
-import EthXmss.Model.Asm.Arm.Wrapper.Code.XmssChecked
-import EthXmss.Model.Asm.Arm.Code.Common.Program
+import EthXmss.Asm.Arm.Code.Xmss
+import EthXmss.Asm.Arm.Code.XmssAlign
+import EthXmss.Asm.Arm.Wrapper.Code.XmssBool
+import EthXmss.Asm.Arm.Wrapper.Code.XmssChecked
+import EthXmss.Asm.Arm.Code.Common.Program
 
 /-!
 # `print-rustc-code-arm`

@@ -2,7 +2,7 @@ module
 
 public import EthXmss.Proofs.NativeRustcArm.XmssVerify.Blocks
 public import EthXmss.Proofs.Elf.Arm.Sym
-public meta import EthXmss.Model.Asm.Arm.Code.Xmss.XmssVerify
+public meta import EthXmss.Asm.Arm.Code.Xmss.XmssVerify
 
 /-!
 # The digest's block, run by the symbolic executor in nine pieces

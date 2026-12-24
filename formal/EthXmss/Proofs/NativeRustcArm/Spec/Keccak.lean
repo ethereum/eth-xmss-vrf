@@ -1,10 +1,10 @@
 module
 
-public import EthXmss.Model.Asm.Arm.Rodata.Names
+public import EthXmss.Asm.Arm.Rodata.Names
 
 public import EthXmss.Proofs.Elf.Arm.Spec.Mem
 public import EthXmss.Proofs.Elf.Arm.Data
-public import EthXmss.Model.Asm.Arm.Code.Common.Program
+public import EthXmss.Asm.Arm.Code.Common.Program
 public import EthXmss.Proofs.NativeRustc.Keccak.Hasher
 
 /-!
