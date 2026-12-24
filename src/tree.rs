@@ -19,7 +19,7 @@ pub fn node_adrs(level: usize, j: u32) -> Adrs {
     adrs(ADRS_TREE, 0, level as u32, j)
 }
 
-/// Computes the Merkle ancestor of `leaf` at `leaf_index` by hashing up through `path`.
+/// Computes the Merkle root above `leaf` at `leaf_index` by hashing up through `path`.
 pub(crate) fn compute_root(
     pp: &PublicParam,
     leaf_index: LeafIndex,
