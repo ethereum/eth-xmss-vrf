@@ -24,8 +24,8 @@ theorem xmss_verify : VerifyConfined ∧ VerifyCorrect :=
 /-- C-ABI entry point called by all bindings: rejects null pointers / wrong lengths without
 reading input memory, and verifies valid inputs identically to `LeanXmss.verify`. -/
 theorem xmss_verify_checked :
-    WrapperCheckedInvalid ∧ WrapperCheckedInvalidCorrect ∧
-    WrapperCheckedValidConfined ∧ WrapperCheckedValidCorrect :=
+    VerifyCheckedInvalid ∧ VerifyCheckedInvalidCorrect ∧
+    VerifyCheckedValidConfined ∧ VerifyCheckedValidCorrect :=
   sorry
 
 /-- End-to-end linked-ELF theorem: any ELF64 binary accepted by `verifyArmElf` satisfies the

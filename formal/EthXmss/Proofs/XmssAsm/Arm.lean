@@ -88,8 +88,8 @@ theorem xmss_verify : VerifyConfined ∧ VerifyCorrect := by
 
 /-- **Confinement and full-memory correctness of AArch64 `xmss_verify_checked` (invalid and valid inputs).** -/
 theorem xmss_verify_checked :
-    WrapperCheckedInvalid ∧ WrapperCheckedInvalidCorrect ∧
-    WrapperCheckedValidConfined ∧ WrapperCheckedValidCorrect := by
+    VerifyCheckedInvalid ∧ VerifyCheckedInvalidCorrect ∧
+    VerifyCheckedValidConfined ∧ VerifyCheckedValidCorrect := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro _ ⟨_, hpChk⟩ initState errCode _ hErr
     exact Wrapper.Xmss.verify_checked_invalid hpChk initState errCode hErr

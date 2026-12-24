@@ -24,7 +24,7 @@ def deadLabels : List String :=
   [ Xmss.Symbols.trap0Label,
     Xmss.Symbols.trap1Label ]
 
-/-- Binary ELF64 specification for x86-64 `xmss_verify` and the `xmss_verify_checked` wrapper. -/
+/-- Binary ELF64 specification for x86-64 `xmss_verify` and `xmss_verify_checked`. -/
 def xmssX64ElfSpec : X64ElfSpec where
   codeFns :=
     [ (Xmss.XmssVerify.entryLabel, Xmss.XmssVerify.code),
@@ -45,7 +45,7 @@ def xmssX64ElfSpec : X64ElfSpec where
 /-- End-to-end linked-ELF statement for x86-64: for any ELF64 `elfBytes` and layout `lay` accepted
 by `verifyX64Elf` against `xmssX64ElfSpec`, `mkX64Host` (at unshifted ELF virtual addresses,
 `loadBias = 0`) places the round-constants label at `lay.rodataAddrs[0]` and satisfies
-`VerifyConfinedOn`, `WrapperCheckedInvalidOn`, and `WrapperCheckedValidConfinedOn`.
+`VerifyConfinedOn`, `VerifyCheckedInvalidOn`, and `VerifyCheckedValidConfinedOn`.
 
 Its proof uses only the structural part of acceptance (`verifyX64Elf_layout`): that `elfBytes`
 decodes to these programs and passes `.rodata`, GOT, and segment checks is enforced by the
@@ -55,7 +55,7 @@ def LinkedElfVerifyConfined : Prop :=
     (hok : verifyX64Elf xmssX64ElfSpec elfBytes lay = .ok ()),
     letI : Host := mkX64Host xmssX64ElfSpec lay (verifyX64Elf_structuralOk hok)
     (roundConstsAddr = (Int64.ofNat (lay.rodataAddrs.getD 0 0)).toBitVec) ∧
-    VerifyConfinedOn ∧ WrapperCheckedInvalidOn ∧ WrapperCheckedValidConfinedOn
+    VerifyConfinedOn ∧ VerifyCheckedInvalidOn ∧ VerifyCheckedValidConfinedOn
 
 end XmssAsm.Statement.BinaryX64
 

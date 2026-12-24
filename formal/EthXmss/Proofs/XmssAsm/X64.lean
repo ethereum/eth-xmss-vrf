@@ -80,8 +80,8 @@ theorem xmss_verify : VerifyConfined ∧ VerifyCorrect := by
 
 /-- **Confinement and full-memory correctness of x86-64 `xmss_verify_checked` (invalid and valid inputs).** -/
 theorem xmss_verify_checked :
-    WrapperCheckedInvalid ∧ WrapperCheckedInvalidCorrect ∧
-    WrapperCheckedValidConfined ∧ WrapperCheckedValidCorrect := by
+    VerifyCheckedInvalid ∧ VerifyCheckedInvalidCorrect ∧
+    VerifyCheckedValidConfined ∧ VerifyCheckedValidCorrect := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro _ ⟨_, hChk⟩ initState retAddr errCode hsp8 hRetAddr hErr
     exact Wrapper.Xmss.verify_checked_invalid hChk initState retAddr errCode hsp8 hRetAddr hErr

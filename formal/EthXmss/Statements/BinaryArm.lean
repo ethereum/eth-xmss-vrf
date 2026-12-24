@@ -30,7 +30,7 @@ def deadLabels : List String :=
     Xmss.Symbols.rodata4Label,
     Xmss.Symbols.rodata5Label ]
 
-/-- Binary ELF64 specification for AArch64 `xmss_verify` and the `xmss_verify_checked` wrapper. -/
+/-- Binary ELF64 specification for AArch64 `xmss_verify` and `xmss_verify_checked`. -/
 def xmssArmElfSpec : ArmElfSpec where
   codeFns :=
     [ (Xmss.XmssVerify.entryLabel, Xmss.XmssVerify.code),
@@ -52,7 +52,7 @@ def xmssArmElfSpec : ArmElfSpec where
 /-- End-to-end linked-ELF statement for AArch64: for any ELF64 `elfBytes` and layout `lay` accepted
 by `verifyArmElf` against `xmssArmElfSpec`, `mkArmHost` (at unshifted ELF virtual addresses,
 `loadBias = 0`) places the `.rodata` labels at `lay.rodataAddrs[0..1]` and satisfies
-`VerifyConfinedOn`, `WrapperCheckedInvalidOn`, and `WrapperCheckedValidConfinedOn`.
+`VerifyConfinedOn`, `VerifyCheckedInvalidOn`, and `VerifyCheckedValidConfinedOn`.
 
 Its proof uses only the structural part of acceptance (`verifyArmElf_layout`): that `elfBytes`
 decodes to these programs and passes `.rodata` and segment checks is enforced by the executable
@@ -63,7 +63,7 @@ def LinkedElfVerifyConfined : Prop :=
     letI : NativeRustcArm.Host := mkArmHost xmssArmElfSpec lay (verifyArmElf_structuralOk hok)
     (roundConstsAddr = (Int64.ofNat (lay.rodataAddrs.getD 0 0)).toBitVec) ∧
     (framedContextAddr = (Int64.ofNat (lay.rodataAddrs.getD 1 0)).toBitVec) ∧
-    VerifyConfinedOn ∧ WrapperCheckedInvalidOn ∧ WrapperCheckedValidConfinedOn
+    VerifyConfinedOn ∧ VerifyCheckedInvalidOn ∧ VerifyCheckedValidConfinedOn
 
 end XmssAsm.Statement.BinaryArm
 
