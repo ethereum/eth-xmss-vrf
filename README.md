@@ -7,6 +7,12 @@ Rust implementation and multi-language bindings for Ethereum's post-quantum vali
 
 On Linux `x86_64` and `aarch64`, the bindings verify XMSS signatures using formally verified assembly ([`formal/`](formal/README.md)).
 
+## Specifications & Formal Verification
+
+- **leanXMSS specification & security proofs**: [ethereum/lean-xmss-specs](https://github.com/ethereum/lean-xmss-specs) ([`formal/Scheme/Spec.lean`](https://github.com/ethereum/lean-xmss-specs/blob/v0.2/formal/Scheme/Spec.lean)), conforming to `v0.2`.
+- **leanVRF specification**: [`doc/lean_vrf/main.tex`](doc/lean_vrf/main.tex).
+- **End-to-end verifier proofs**: [`formal/`](formal/README.md) proves the Linux `x86_64` and `aarch64` XMSS assembly verifiers in [`formal/verified_asm/`](formal/verified_asm/) equivalent to `ethereum/lean-xmss-specs` (`v0.2`), checked via `lake comparator` (`./formal/scripts/check.sh`).
+
 ## Installation
 
 <!-- x-release-please-start-version -->
@@ -121,16 +127,17 @@ AMD Ryzen 9 7950X3D (16c/32t) and NVIDIA GeForce RTX 5090:
 
 | Operation | Ryzen 9 7950X3D | RTX 5090 (`wgpu`) |
 | --- | ---: | ---: |
-| `keygen b=12` (`2^12` leaves) | 31.7 ms | 10.4 ms |
-| `keygen b=16` (`2^16` leaves) | 193.1 ms | 10.4 ms |
-| `keygen b=20` (`2^20` leaves) | — | 73.2 ms |
-| `keygen b=24` (`2^24` leaves) | — | 1.03 s |
+| `keygen b=10` (`2^10` leaves) | 25.4 ms | — |
+| `keygen b=16` (`2^16` leaves) | 191.6 ms | 10.4 ms |
+| `keygen b=20` (`2^20` leaves) | 2.88 s | 72.9 ms |
+| `keygen b=24` (`2^24` leaves) | 45.75 s | 1.04 s |
+| `keygen b=27` (`2^27` leaves) | 6m 08s | 8.48 s |
+| `cache load b=10` | 15.59 µs | — |
+| `sign (b=10)` | 31.77 ms | — |
+| `verify` (pure Rust) | 16.18 µs | — |
+| `verify` (proved `x86_64` asm) | 33.46 µs | — |
 
-## Specifications & Formal Verification
-
-- **leanXMSS specification & security proofs**: [ethereum/lean-xmss-specs](https://github.com/ethereum/lean-xmss-specs) ([`formal/Scheme/Spec.lean`](https://github.com/ethereum/lean-xmss-specs/blob/v0.2/formal/Scheme/Spec.lean)), conforming to `v0.2`.
-- **leanVRF specification**: [`doc/lean_vrf/main.tex`](doc/lean_vrf/main.tex).
-- **End-to-end verifier proofs**: [`formal/`](formal/README.md) proves the Linux `x86_64` and `aarch64` XMSS assembly verifiers in [`formal/verified_asm/`](formal/verified_asm/) equivalent to `ethereum/lean-xmss-specs` (`v0.2`), checked via `lake comparator` (`./formal/scripts/check.sh`).
+Extrapolating linearly from `b=27`, a full `b=32` (`2^32`-leaf) keygen takes ~3.3 h on CPU or ~4.5 min on RTX 5090.
 
 ## License
 
