@@ -32,9 +32,9 @@ other dependencies):
   1. `SpecEquiv.verify_eq_spec` — `(leanXMSS.Spec.scheme b).verify` from `ethereum/lean-xmss-specs`
      (`v0.2`) agrees with `LeanXmss.verify` for every pruning height `b ≤ 32` under concrete
      `Keccak-f[1600]`.
-  2. `XmssAsm.{X64,Arm}.xmss_verify`, `xmss_verify_bool`, `xmss_verify_checked` — memory-confined
-     and full-memory functional correctness, write framing, and System V / AAPCS64 ABI preservation
-     of the core verifier and both bindings wrappers.
+  2. `XmssAsm.{X64,Arm}.xmss_verify`, `xmss_verify_checked` — memory-confined and full-memory
+     functional correctness, write framing, and System V / AAPCS64 ABI preservation of the core
+     verifier and the C-ABI `xmss_verify_checked` entry point used by all bindings.
   3. `XmssAsm.{X64,Arm}.linked_elf_verify_confined` — any raw ELF64 binary accepted by
      `verify{X64,Arm}Elf` satisfies the confined verification theorems.
 - **`EthXmss/Spec/`** — pure Lean verifier specification (`LeanXmss.verify`).

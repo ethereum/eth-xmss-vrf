@@ -109,13 +109,13 @@ x64_checker="$formal/.lake/build/bin/check-linked-elf-xmss-x64"
 arm_checker="$formal/.lake/build/bin/check-linked-elf-xmss-arm"
 
 if [ -n "$x64_so" ]; then
-  echo "=== 6. Verify linked x86_64 shared library (checked wrapper) ==="
-  "$x64_checker" --wrappers checked "$x64_so"
+  echo "=== 6. Verify linked x86_64 shared library ==="
+  "$x64_checker" "$x64_so"
   checked_elf=1
 fi
 if [ -n "$arm_so" ]; then
-  echo "=== 6. Verify linked aarch64 shared library (checked wrapper) ==="
-  "$arm_checker" --wrappers checked "$arm_so"
+  echo "=== 6. Verify linked aarch64 shared library ==="
+  "$arm_checker" "$arm_so"
   checked_elf=1
 fi
 
@@ -128,24 +128,24 @@ if [ -z "$x64_so" ] && [ -z "$arm_so" ] && [ "$(uname -s)" = "Linux" ]; then
   if [ -n "$checker" ]; then
     so="$root/bindings/target/release/libeth_xmss_vrf_native.so"
     if [ -f "$so" ]; then
-      echo "=== 6a. Verify linked native shared library (checked wrapper) ==="
-      "$checker" --wrappers checked "$so"
+      echo "=== 6a. Verify linked native shared library ==="
+      "$checker" "$so"
       checked_elf=1
     else
       echo "SKIP: $so not built"
     fi
     py_so="$root/bindings/target/release/libeth_xmss_vrf.so"
     if [ -f "$py_so" ]; then
-      echo "=== 6b. Verify linked Python extension (bool wrapper) ==="
-      "$checker" --wrappers bool "$py_so"
+      echo "=== 6b. Verify linked Python extension ==="
+      "$checker" "$py_so"
       checked_elf=1
     else
       echo "SKIP: $py_so not built"
     fi
     for node_bin in "$root"/bindings/node/$node_glob; do
       if [ -f "$node_bin" ]; then
-        echo "=== 6c. Verify linked Node.js addon (bool wrapper) ==="
-        "$checker" --wrappers bool "$node_bin"
+        echo "=== 6c. Verify linked Node.js addon ==="
+        "$checker" "$node_bin"
         checked_elf=1
       fi
     done

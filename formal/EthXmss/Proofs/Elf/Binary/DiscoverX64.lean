@@ -232,7 +232,7 @@ def discoverX64ElfLayout (spec : X64ElfSpec) (elfBytes : ByteArray)
   let mut fnMap : List (String × Nat) := entryHints
   for (name, _) in spec.codeFns do
     if (fnMap.find? (fun p => p.1 == name)).isNone then
-      if let some sym := elf.findSym ("__leanvm_proved_" ++ name) <|> elf.findSym name then
+      if let some sym := elf.findSym ("__eth_xmss_proved_" ++ name) <|> elf.findSym name then
         fnMap := (name, sym.value) :: fnMap
   let mut sizeMap : List (String × List Nat) := []
   let mut gotMap : List (Label × Nat) := []

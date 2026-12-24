@@ -38,14 +38,7 @@ pub enum RawVerifyResult {
 
 #[cfg(proved_xmss_asm)]
 unsafe extern "C" {
-    #[link_name = "__leanvm_proved_xmss_verify_bool"]
-    fn xmss_verify_bool(
-        pk: *const [u8; PUBLIC_KEY_LEN],
-        msg: *const [u8; MESSAGE_LEN],
-        sig: *const [u8; SIGNATURE_LEN],
-    ) -> bool;
-
-    #[link_name = "__leanvm_proved_xmss_verify_checked"]
+    #[link_name = "__eth_xmss_proved_xmss_verify_checked"]
     fn xmss_verify_checked(
         pk: *const u8,
         pk_len: usize,
@@ -58,7 +51,7 @@ unsafe extern "C" {
 
 /// Verifies a leanXMSS signature over raw public key, message, and signature bytes.
 ///
-/// On Linux (`x86_64` and `aarch64`), this calls the formally verified `xmss_verify_bool`
+/// On Linux (`x86_64` and `aarch64`), this calls the formally verified `xmss_verify_checked`
 /// wrapper, which requires at least `7344` bytes of stack below the entry stack pointer on
 /// x86-64 (`7216` bytes on `AArch64`; `16 + xmssStackSize`).
 #[must_use]
@@ -70,11 +63,20 @@ pub fn verify_bytes(
     #[cfg(proved_xmss_asm)]
     {
         // SAFETY: `pk`, `msg`, and `sig` are non-null pointers to 40, 40, and 2264 readable
-        // bytes respectively. `xmss_verify_bool` requires at least 7344 bytes of stack on
+        // bytes respectively. `xmss_verify_checked` requires at least 7344 bytes of stack on
         // x86-64 (7216 bytes on AArch64); standard OS thread stacks provide megabytes with a
         // guard page (callers on tiny custom stacks without a guard page must reserve that
-        // much). `xmss_verify_bool` forwards the buffers to `xmss_verify` and returns a boolean.
-        unsafe { xmss_verify_bool(pk, msg, sig) }
+        // much). `xmss_verify_checked` returns `0` on valid signatures and `1` on invalid ones.
+        unsafe {
+            xmss_verify_checked(
+                pk.as_ptr(),
+                PUBLIC_KEY_LEN,
+                msg.as_ptr(),
+                MESSAGE_LEN,
+                sig.as_ptr(),
+                SIGNATURE_LEN,
+            ) == 0
+        }
     }
     #[cfg(not(proved_xmss_asm))]
     {

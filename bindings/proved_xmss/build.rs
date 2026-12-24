@@ -1,6 +1,7 @@
 //! Build script that verifies, assembles, and localizes the proved leanXMSS assembly on Linux.
-//! One object (`signatures-*.s`) holds the verifier and its shared primitives; the two wrappers
-//! (`xmss-wrapper-*.s`) are an object of their own.
+//! One object (`signatures-*.s`) holds the verifier and its shared primitives; the wrapper object
+//! (`xmss-wrapper-*.s`) exposes only `xmss_verify_checked`, the single entry point called by all
+//! bindings.
 //!
 //! Platform notes for Linux `AArch64` consumers:
 //! - `signatures-aarch64.s` does not emit `bti c` landing pads or `GNU_PROPERTY_AARCH64_FEATURE_1_BTI`
@@ -99,36 +100,33 @@ fn main() {
 
     run(
         Command::new(&llvm_objcopy)
-            .arg("--redefine-sym=xmss_verify=__leanvm_proved_xmss_verify")
+            .arg("--redefine-sym=xmss_verify=__eth_xmss_proved_xmss_verify")
             .arg(&obj_path),
         "rename entry symbol in proved_xmss_asm.o",
     );
 
     run(
         Command::new(&llvm_objcopy)
-            .arg("--keep-global-symbol=__leanvm_proved_xmss_verify")
-            .arg("--set-symbol-visibility=__leanvm_proved_xmss_verify=hidden")
+            .arg("--keep-global-symbol=__eth_xmss_proved_xmss_verify")
+            .arg("--set-symbol-visibility=__eth_xmss_proved_xmss_verify=hidden")
             .arg(&obj_path),
         "localize non-entry symbols in proved_xmss_asm.o",
     );
 
     run(
         Command::new(&llvm_objcopy)
-            .arg("--redefine-sym=xmss_verify=__leanvm_proved_xmss_verify")
-            .arg("--redefine-sym=xmss_verify_bool=__leanvm_proved_xmss_verify_bool")
-            .arg("--redefine-sym=xmss_verify_checked=__leanvm_proved_xmss_verify_checked")
+            .arg("--redefine-sym=xmss_verify=__eth_xmss_proved_xmss_verify")
+            .arg("--redefine-sym=xmss_verify_checked=__eth_xmss_proved_xmss_verify_checked")
             .arg(&xmss_wrapper_obj_path),
         "rename entry and callee symbols in proved_xmss_wrapper.o",
     );
 
     run(
         Command::new(&llvm_objcopy)
-            .arg("--keep-global-symbol=__leanvm_proved_xmss_verify_bool")
-            .arg("--keep-global-symbol=__leanvm_proved_xmss_verify_checked")
-            .arg("--set-symbol-visibility=__leanvm_proved_xmss_verify_bool=hidden")
-            .arg("--set-symbol-visibility=__leanvm_proved_xmss_verify_checked=hidden")
+            .arg("--keep-global-symbol=__eth_xmss_proved_xmss_verify_checked")
+            .arg("--set-symbol-visibility=__eth_xmss_proved_xmss_verify_checked=hidden")
             .arg(&xmss_wrapper_obj_path),
-        "hide wrapper entry symbols in proved_xmss_wrapper.o",
+        "hide wrapper entry symbol in proved_xmss_wrapper.o",
     );
 
     let _ = fs::remove_file(&archive_path);

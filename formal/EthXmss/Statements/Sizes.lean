@@ -3,7 +3,7 @@ module
 public import EthXmss.Spec.Schemes.LeanXmss
 
 /-!
-# Shared input sizes, wrapper error codes, and wrapper selection for leanXMSS statements
+# Shared input sizes and `xmss_verify_checked` error codes for leanXMSS statements
 -/
 
 @[expose] public section
@@ -18,14 +18,6 @@ abbrev msgSize : Nat := 40
 
 /-- Canonical byte length of a leanXMSS signature (leaf index + randomizer + chains + path). -/
 abbrev sigSize : Nat := 2264
-
-/-- Which bindings wrappers to include in a linked ELF specification. -/
-inductive WrapperMode where
-  | none
-  | bool
-  | checked
-  | all
-  deriving Repr, BEq, DecidableEq
 
 /-- Specification of `xmss_verify_checked`'s pointer and length checks before calling
 `xmss_verify`: returns `some code` (`2..7`) when an input pointer/length is rejected, or
