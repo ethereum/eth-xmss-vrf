@@ -227,8 +227,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Ensure clang is available
-        run: command -v clang >/dev/null || (sudo apt-get update && sudo apt-get install -y clang)
+      - name: Ensure clang and bubblewrap are available
+        run: |
+          if ! command -v clang >/dev/null || ! command -v bwrap >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y clang bubblewrap
+          fi
       - name: Install elan
         run: |
           curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
@@ -247,18 +251,4 @@ jobs:
             --x64-so staged-so/x86_64/libeth_xmss_vrf_native.so \
             --arm-so staged-so/aarch64/libeth_xmss_vrf_native.so \
             --require-linked-elf \
-            --skip-spec-equiv \
             --clean-cache
-
-  formal-spec-equiv:
-    name: Formal spec equivalence (Lean 4)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install elan
-        run: |
-          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - name: Run spec equivalence check
-        run: ./formal/scripts/check.sh --only-spec-equiv --clean-cache

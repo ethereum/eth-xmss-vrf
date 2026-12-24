@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
 # Checks that Kraken's ingested leanXMSS programs (x86-64 and AArch64) re-print and assemble to
-# the exact same machine code bytes and relocations as `verified_asm/signatures-{aarch64,x86_64}.s` and
-# `verified_asm/xmss-wrapper-{aarch64,x86_64}.s`.
+# the exact same machine code bytes and relocations as `formal/verified_asm/signatures-{aarch64,x86_64}.s`
+# and `formal/verified_asm/xmss-wrapper-{aarch64,x86_64}.s`.
 #
 # Usage, from anywhere: ./formal/scripts/faithful.sh
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 formal=$(cd "$here/.." && pwd)
-root=$(cd "$formal/.." && pwd)
-native=$formal/Proofs/lean_sig_asm
-out=$root/verified_asm
+out=$formal/verified_asm
 
-(cd "$native" && lake build -q print-rustc-code-arm print-rustc-code-x64 >&2)
+(cd "$formal" && lake build -q print-rustc-code-arm print-rustc-code-x64 >&2)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 status=0
@@ -27,7 +25,7 @@ for spec in \
       arm) target=aarch64-unknown-linux-musl rustc=$out/${prefix}-aarch64.s ;;
       x64) target=x86_64-unknown-linux-musl rustc=$out/${prefix}-x86_64.s ;;
     esac
-    printer=$native/.lake/build/bin/print-rustc-code-$arch
+    printer=$formal/.lake/build/bin/print-rustc-code-$arch
     "$printer" "$mode" "$tmp/$mode-$arch-ingested.s"
     entries=(--entry "$entry")
     if [ "$mode" = common ]; then
