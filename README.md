@@ -75,7 +75,7 @@ cargo check --no-default-features
 ## Benchmarks
 
 ```sh
-cargo bench --bench lean_xmss                     # CPU core crate
+RUSTFLAGS="-C target-cpu=native" cargo bench --bench lean_xmss  # CPU core crate (native SIMD)
 cargo bench --features gpu --bench gpu_keygen     # GPU keygen (Vulkan / Metal / DX12)
 (cd bindings && cargo bench -p proved-xmss)       # Pure Rust vs. proved Linux asm verify
 ```
