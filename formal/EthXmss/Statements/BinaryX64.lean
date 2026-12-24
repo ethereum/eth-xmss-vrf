@@ -39,7 +39,7 @@ def xmssX64ElfSpec : X64ElfSpec where
   gotSyms := [ Xmss.XmssVerify.entryLabel, Common.Memcpy.entryLabel, Common.Memset.entryLabel ]
   hiddenSyms :=
     let base := [ Xmss.XmssVerify.entryLabel, Wrapper.XmssChecked.entryLabel ]
-    base ++ base.map (fun s => "__leanvm_proved_" ++ s)
+    base ++ base.map (fun s => "__eth_xmss_proved_" ++ s)
   allowExt := fun l => deadLabels.contains l
 
 /-- End-to-end linked-ELF statement for x86-64: for any ELF64 `elfBytes` and layout `lay` accepted

@@ -100,31 +100,31 @@ fn main() {
 
     run(
         Command::new(&llvm_objcopy)
-            .arg("--redefine-sym=xmss_verify=__leanvm_proved_xmss_verify")
+            .arg("--redefine-sym=xmss_verify=__eth_xmss_proved_xmss_verify")
             .arg(&obj_path),
         "rename entry symbol in proved_xmss_asm.o",
     );
 
     run(
         Command::new(&llvm_objcopy)
-            .arg("--keep-global-symbol=__leanvm_proved_xmss_verify")
-            .arg("--set-symbol-visibility=__leanvm_proved_xmss_verify=hidden")
+            .arg("--keep-global-symbol=__eth_xmss_proved_xmss_verify")
+            .arg("--set-symbol-visibility=__eth_xmss_proved_xmss_verify=hidden")
             .arg(&obj_path),
         "localize non-entry symbols in proved_xmss_asm.o",
     );
 
     run(
         Command::new(&llvm_objcopy)
-            .arg("--redefine-sym=xmss_verify=__leanvm_proved_xmss_verify")
-            .arg("--redefine-sym=xmss_verify_checked=__leanvm_proved_xmss_verify_checked")
+            .arg("--redefine-sym=xmss_verify=__eth_xmss_proved_xmss_verify")
+            .arg("--redefine-sym=xmss_verify_checked=__eth_xmss_proved_xmss_verify_checked")
             .arg(&xmss_wrapper_obj_path),
         "rename entry and callee symbols in proved_xmss_wrapper.o",
     );
 
     run(
         Command::new(&llvm_objcopy)
-            .arg("--keep-global-symbol=__leanvm_proved_xmss_verify_checked")
-            .arg("--set-symbol-visibility=__leanvm_proved_xmss_verify_checked=hidden")
+            .arg("--keep-global-symbol=__eth_xmss_proved_xmss_verify_checked")
+            .arg("--set-symbol-visibility=__eth_xmss_proved_xmss_verify_checked=hidden")
             .arg(&xmss_wrapper_obj_path),
         "hide wrapper entry symbol in proved_xmss_wrapper.o",
     );

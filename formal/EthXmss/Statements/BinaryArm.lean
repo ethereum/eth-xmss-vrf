@@ -46,7 +46,7 @@ def xmssArmElfSpec : ArmElfSpec where
       (framedContextLabel, framedContextTable) ]
   hiddenSyms :=
     let base := [ Xmss.XmssVerify.entryLabel, Wrapper.XmssChecked.entryLabel ]
-    base ++ base.map (fun s => "__leanvm_proved_" ++ s)
+    base ++ base.map (fun s => "__eth_xmss_proved_" ++ s)
   allowExt := fun l => deadLabels.contains l
 
 /-- End-to-end linked-ELF statement for AArch64: for any ELF64 `elfBytes` and layout `lay` accepted

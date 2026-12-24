@@ -38,7 +38,7 @@ pub enum RawVerifyResult {
 
 #[cfg(proved_xmss_asm)]
 unsafe extern "C" {
-    #[link_name = "__leanvm_proved_xmss_verify_checked"]
+    #[link_name = "__eth_xmss_proved_xmss_verify_checked"]
     fn xmss_verify_checked(
         pk: *const u8,
         pk_len: usize,
