@@ -3,30 +3,33 @@ module
 public import EthXmss.Spec.Schemes.LeanXmss
 
 /-!
-# The byte lengths of leanXMSS's inputs
-
-The byte lengths of a public key, a message and a signature, the sizes of the statements' input
-buffers, and `checkedErrorCode`, the pointer and length checks of `xmss_verify_checked`.
+# Shared input sizes, wrapper error codes, and wrapper selection for leanXMSS statements
 -/
 
 @[expose] public section
 
 namespace XmssAsm.Statement
 
-/-- Canonical byte length of a leanXMSS public key (the public parameter, then the root). -/
+/-- Canonical byte length of a leanXMSS public key (public parameter + root). -/
 abbrev pkSize : Nat := 40
 
 /-- Canonical byte length of a leanXMSS message. -/
 abbrev msgSize : Nat := 40
 
-/-- Canonical byte length of a leanXMSS signature: its leaf index, then the randomizer, the chain
-values and the path. -/
+/-- Canonical byte length of a leanXMSS signature (leaf index + randomizer + chains + path). -/
 abbrev sigSize : Nat := 2264
+
+/-- Which bindings wrappers to include in a linked ELF specification. -/
+inductive WrapperMode where
+  | none
+  | bool
+  | checked
+  | all
+  deriving Repr, BEq, DecidableEq
 
 /-- Specification of `xmss_verify_checked`'s pointer and length checks before calling
 `xmss_verify`: returns `some code` (`2..7`) when an input pointer/length is rejected, or
-`none` when all three lengths match (`40, 40, 2264`) and all three pointers are non-null. The
-order and the codes are those of `sphincs_verify_checked`. -/
+`none` when all three lengths match (`40, 40, 2264`) and all three pointers are non-null. -/
 def checkedErrorCode (pk pkLen msg msgLen sig sigLen : BitVec 64) : Option Nat :=
   if pkLen = 0#64 then some 3
   else if pk = 0#64 then some 2

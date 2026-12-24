@@ -24,7 +24,7 @@ namespace CheckLinkedElfXmssArm
 open NativeRustc.Binary.Elf64
 open NativeRustc.Binary.Arm
 open NativeRustcArm.BinaryBridge
-open XmssAsm.Statement.BinaryArm
+open XmssAsm.Statement XmssAsm.Statement.BinaryArm
 
 def parseHexOrDec (s : String) : Option Nat :=
   if s.startsWith "0x" || s.startsWith "0X" then

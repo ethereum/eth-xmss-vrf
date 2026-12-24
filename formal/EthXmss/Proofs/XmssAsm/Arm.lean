@@ -73,28 +73,34 @@ private theorem frame_dmemUnchanged {initDmem d₂ : Mem 64} {regs : List (BitVe
 /-- **The AArch64 leanXMSS machine-code end theorems hold.** -/
 theorem theorems_hold : Theorems where
   verifyCorrect := by
-    intro _ _ _ _ _ _ _ _ hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize hpHash pkBytes
-      msgBytes sigBytes initState _ hStackOk hRoundConsts hFramedContext hPkBuf hMsgBuf hSigBuf
+    intro _ ⟨⟨_, hpVerify⟩, ⟨_, hpMemcpy⟩, ⟨_, hpMemset⟩, ⟨_, hpKeccakF⟩, ⟨_, hpUpdate⟩, ⟨_, hpFinalize⟩, ⟨_, hpHash⟩⟩
+      pkBytes msgBytes sigBytes initState
+      ⟨_, hStackOk, hRoundConsts, hFramedContext, hPkBuf, hMsgBuf, hSigBuf⟩
     rw [framedContextBytes_eq] at hFramedContext
     exact XmssVerifier.verify_correct hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize
       hpHash pkBytes msgBytes sigBytes initState hStackOk hRoundConsts hFramedContext hPkBuf
       hMsgBuf hSigBuf
   verifyConfined := by
-    intro _ _ _ _ _ _ _ _ hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize hpHash pkBytes
-      msgBytes sigBytes initState _ hStackOk hRoundConsts hFramedContext hPkBuf hMsgBuf hSigBuf
+    intro _ ⟨⟨_, hpVerify⟩, ⟨_, hpMemcpy⟩, ⟨_, hpMemset⟩, ⟨_, hpKeccakF⟩, ⟨_, hpUpdate⟩, ⟨_, hpFinalize⟩, ⟨_, hpHash⟩⟩
+      pkBytes msgBytes sigBytes initState
+      ⟨_, hStackOk, hRoundConsts, hFramedContext, hPkBuf, hMsgBuf, hSigBuf⟩
     rw [framedContextBytes_eq] at hFramedContext
     exact XmssVerifier.verify_confined hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize
       hpHash pkBytes msgBytes sigBytes initState hStackOk hRoundConsts hFramedContext hPkBuf
       hMsgBuf hSigBuf
   wrapperBoolConfined := by
-    intro _ _ _ _ _ _ _ _ _ hpBool hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize hpHash pkBytes msgBytes sigBytes
-      initState _ hStackOk hRoundConsts hFramedContext hPkBuf hMsgBuf hSigBuf
+    intro _ ⟨_, hpBool⟩
+      ⟨⟨_, hpVerify⟩, ⟨_, hpMemcpy⟩, ⟨_, hpMemset⟩, ⟨_, hpKeccakF⟩, ⟨_, hpUpdate⟩, ⟨_, hpFinalize⟩, ⟨_, hpHash⟩⟩
+      pkBytes msgBytes sigBytes initState
+      ⟨_, hStackOk, hRoundConsts, hFramedContext, hPkBuf, hMsgBuf, hSigBuf⟩
     rw [framedContextBytes_eq] at hFramedContext
     exact Wrapper.Xmss.verify_bool_confined hpBool hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize hpHash pkBytes msgBytes sigBytes
       initState hStackOk hRoundConsts hFramedContext hPkBuf hMsgBuf hSigBuf
   wrapperBoolCorrect := by
-    intro _ _ _ _ _ _ _ _ _ hpBool hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize hpHash pkBytes msgBytes sigBytes
-      initState _ hStackOk hRoundConsts hFramedContext hPkBuf hMsgBuf hSigBuf
+    intro _ ⟨_, hpBool⟩
+      ⟨⟨_, hpVerify⟩, ⟨_, hpMemcpy⟩, ⟨_, hpMemset⟩, ⟨_, hpKeccakF⟩, ⟨_, hpUpdate⟩, ⟨_, hpFinalize⟩, ⟨_, hpHash⟩⟩
+      pkBytes msgBytes sigBytes initState
+      ⟨_, hStackOk, hRoundConsts, hFramedContext, hPkBuf, hMsgBuf, hSigBuf⟩
     rw [framedContextBytes_eq] at hFramedContext
     have ⟨_, hev⟩ := Wrapper.Xmss.verify_bool_confined hpBool hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize hpHash pkBytes msgBytes sigBytes
       initState hStackOk hRoundConsts hFramedContext hPkBuf hMsgBuf hSigBuf
@@ -102,10 +108,10 @@ theorem theorems_hold : Theorems where
     intro st₂ ⟨d₁', hframe, hpc, hx0, hsame, ⟨hsavedRegs, hsp, _⟩⟩
     exact ⟨hpc, hx0, frame_sameOutside hframe hsame, ⟨hsavedRegs, hsp, frame_memKept hframe⟩⟩
   wrapperCheckedInvalid := by
-    intro _ _ hpChk initState _ errCode hErr
+    intro _ ⟨_, hpChk⟩ initState errCode _ hErr
     exact Wrapper.Xmss.verify_checked_invalid hpChk initState errCode hErr
   wrapperCheckedInvalidCorrect := by
-    intro _ _ hpChk initState _ errCode hErr
+    intro _ ⟨_, hpChk⟩ initState errCode _ hErr
     have ⟨_, hev⟩ := Wrapper.Xmss.verify_checked_invalid hpChk initState errCode hErr
     refine Eventually.mono (Eventually.frame_restrict hev) ?_
     intro st₂ ⟨d₁', hframe, hpc, hx0, hdmem, ⟨hsavedRegs, hsp, _⟩⟩
@@ -113,14 +119,18 @@ theorem theorems_hold : Theorems where
     subst hd1
     exact ⟨hpc, hx0, frame_dmemUnchanged hframe, ⟨hsavedRegs, hsp, frame_memKept hframe⟩⟩
   wrapperCheckedValidConfined := by
-    intro _ _ _ _ _ _ _ _ _ hpChk hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize hpHash pkBytes msgBytes sigBytes
-      initState _ hValid hStackOk hRoundConsts hFramedContext hPkBuf hMsgBuf hSigBuf
+    intro _ ⟨_, hpChk⟩
+      ⟨⟨_, hpVerify⟩, ⟨_, hpMemcpy⟩, ⟨_, hpMemset⟩, ⟨_, hpKeccakF⟩, ⟨_, hpUpdate⟩, ⟨_, hpFinalize⟩, ⟨_, hpHash⟩⟩
+      pkBytes msgBytes sigBytes initState hValid
+      ⟨_, hStackOk, hRoundConsts, hFramedContext, hPkBuf, hMsgBuf, hSigBuf⟩
     rw [framedContextBytes_eq] at hFramedContext
     exact Wrapper.Xmss.verify_checked_valid_confined hpChk hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize hpHash pkBytes msgBytes sigBytes
       initState hValid hStackOk hRoundConsts hFramedContext hPkBuf hMsgBuf hSigBuf
   wrapperCheckedValidCorrect := by
-    intro _ _ _ _ _ _ _ _ _ hpChk hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize hpHash pkBytes msgBytes sigBytes
-      initState _ hValid hStackOk hRoundConsts hFramedContext hPkBuf hMsgBuf hSigBuf
+    intro _ ⟨_, hpChk⟩
+      ⟨⟨_, hpVerify⟩, ⟨_, hpMemcpy⟩, ⟨_, hpMemset⟩, ⟨_, hpKeccakF⟩, ⟨_, hpUpdate⟩, ⟨_, hpFinalize⟩, ⟨_, hpHash⟩⟩
+      pkBytes msgBytes sigBytes initState hValid
+      ⟨_, hStackOk, hRoundConsts, hFramedContext, hPkBuf, hMsgBuf, hSigBuf⟩
     rw [framedContextBytes_eq] at hFramedContext
     have ⟨_, hev⟩ := Wrapper.Xmss.verify_checked_valid_confined hpChk hpVerify hpMemcpy hpMemset hpKeccakF hpUpdate hpFinalize hpHash pkBytes msgBytes sigBytes
       initState hValid hStackOk hRoundConsts hFramedContext hPkBuf hMsgBuf hSigBuf
@@ -136,33 +146,32 @@ theorem linkedElfVerifyConfined (mode : WrapperMode) : LinkedElfVerifyConfined m
   have ⟨hPlaced, hRodata⟩ := verifyArmElf_layout _ elfBytes lay hok
   let _ : NativeRustcArm.Host := mkArmHost _ lay (verifyArmElf_structuralOk hok)
   have hlen : 7 ≤ (xmssArmElfSpecFor mode).codeFns.length := by cases mode <;> decide
-  obtain ⟨_, hVerify⟩   := hPlaced 0 (by omega)
-  obtain ⟨_, hMemcpy⟩   := hPlaced 1 (by omega)
-  obtain ⟨_, hMemset⟩   := hPlaced 2 (by omega)
-  obtain ⟨_, hKeccakF⟩  := hPlaced 3 (by omega)
-  obtain ⟨_, hUpdate⟩   := hPlaced 4 (by omega)
-  obtain ⟨_, hFinalize⟩ := hPlaced 5 (by omega)
-  obtain ⟨_, hHash⟩     := hPlaced 6 (by omega)
+  have hCore : CorePlaced :=
+    { verify   := hPlaced 0 (by omega)
+      memcpy   := hPlaced 1 (by omega)
+      memset   := hPlaced 2 (by omega)
+      keccakF  := hPlaced 3 (by omega)
+      update   := hPlaced 4 (by omega)
+      finalize := hPlaced 5 (by omega)
+      hash     := hPlaced 6 (by omega) }
   have hRc := congrArg Int64.toBitVec (hRodata 0 (show 0 < 2 by decide))
   have hFc := congrArg Int64.toBitVec (hRodata 1 (show 1 < 2 by decide))
-  refine ⟨hRc, hFc,
-    theorems_hold.verifyConfined hVerify hMemcpy hMemset hKeccakF hUpdate hFinalize hHash, ?_⟩
+  refine ⟨hRc, hFc, theorems_hold.verifyConfined hCore, ?_⟩
   -- The wrappers follow the seven core functions in `codeFns`, in the order `bool`, `checked`.
   cases mode with
   | none => trivial
   | bool =>
-    obtain ⟨_, hBool⟩ := hPlaced 7 (by decide)
-    exact theorems_hold.wrapperBoolConfined hBool hVerify hMemcpy hMemset hKeccakF hUpdate hFinalize hHash
+    exact theorems_hold.wrapperBoolConfined (hPlaced 7 (by decide)) hCore
   | checked =>
-    obtain ⟨_, hChecked⟩ := hPlaced 7 (by decide)
-    exact ⟨fun s e hr => theorems_hold.wrapperCheckedInvalid hChecked s hr e,
-      theorems_hold.wrapperCheckedValidConfined hChecked hVerify hMemcpy hMemset hKeccakF hUpdate hFinalize hHash⟩
+    have hChecked := hPlaced 7 (by decide)
+    exact ⟨theorems_hold.wrapperCheckedInvalid hChecked,
+      theorems_hold.wrapperCheckedValidConfined hChecked hCore⟩
   | all =>
-    obtain ⟨_, hBool⟩ := hPlaced 7 (by decide)
-    obtain ⟨_, hChecked⟩ := hPlaced 8 (by decide)
-    exact ⟨theorems_hold.wrapperBoolConfined hBool hVerify hMemcpy hMemset hKeccakF hUpdate hFinalize hHash,
-      fun s e hr => theorems_hold.wrapperCheckedInvalid hChecked s hr e,
-      theorems_hold.wrapperCheckedValidConfined hChecked hVerify hMemcpy hMemset hKeccakF hUpdate hFinalize hHash⟩
+    have hBool := hPlaced 7 (by decide)
+    have hChecked := hPlaced 8 (by decide)
+    exact ⟨theorems_hold.wrapperBoolConfined hBool hCore,
+      theorems_hold.wrapperCheckedInvalid hChecked,
+      theorems_hold.wrapperCheckedValidConfined hChecked hCore⟩
 
 variable [NativeRustcArm.Host] in
 /-- The address after the program's last directive is outside the placed code of every function
