@@ -27,12 +27,10 @@ Every exported theorem is pinned by `#guard_msgs` to Lean's three standard axiom
 
 - [`SpecEquiv/Statement.lean`](SpecEquiv/Statement.lean) &
   [`Proofs/spec_equiv/SpecEquivProof.lean`](Proofs/spec_equiv/SpecEquivProof.lean) (normative spec ↔ local pure spec):
-  - `SpecEquiv.verify_eq_spec_of_impl : VerifyEqSpec` — for **any** oracle implementation whose
-    forward permutation is concrete `Keccak-f[1600]` (independent of coins or inverse queries),
-    `leanXMSS.Spec.verify` from `ethereum/lean-xmss-specs` (`v0.2`) equals `LeanXmss.verify`.
-  - `SpecEquiv.verify_eq_spec` — concrete specialization for `keccakFImpl`.
-  - `SpecEquiv.scheme_verify_eq_spec : SchemeVerifyEqSpec` — same equivalence for
-    `(leanXMSS.Spec.scheme b).verify` across every pruning height `b ≤ 32`.
+  - `SpecEquiv.verify_eq_spec : VerifyEqSpec` — for every pruning height `b ≤ 32` and **any**
+    oracle implementation whose forward permutation is concrete `Keccak-f[1600]` (independent of
+    coins or inverse queries), `(leanXMSS.Spec.scheme b).verify` from `ethereum/lean-xmss-specs`
+    (`v0.2`) equals `LeanXmss.verify`.
 - [`Proofs/lean_sig_asm/XmssAsm/X64.lean`](Proofs/lean_sig_asm/XmssAsm/X64.lean) (local pure spec ↔ x86-64 binary):
   - `XmssAsm.X64.theorems_hold` — functional correctness, memory confinement, and System V ABI
     preservation of `xmss_verify`, `xmss_verify_bool`, and `xmss_verify_checked` on x86-64.

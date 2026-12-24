@@ -6,8 +6,8 @@ import all Batteries.Data.List.Basic
 /-!
 # Proof: equivalence between `ethereum/lean-xmss-specs` and `Spec.Schemes.LeanXmss`
 
-Proves `SpecEquiv.VerifyEqSpec` and `SpecEquiv.SchemeVerifyEqSpec` (stated in `SpecEquiv.Statement`)
-and pins their axiom footprints to Lean's three standard axioms.
+Proves `SpecEquiv.VerifyEqSpec` (stated in `SpecEquiv.Statement`) and pins its axiom footprint
+to Lean's three standard axioms.
 -/
 
 public section
@@ -15,6 +15,10 @@ public section
 namespace SpecEquiv
 
 open OracleComp OracleSpec
+
+private def runWith (impl : QueryImpl leanXMSS.Model.RandomPermutationOracles Id)
+    {α : Type} (c : leanXMSS.Spec.Perm α) : α :=
+  Id.run (simulateQ impl c)
 
 /-! ## Evaluation rules for `runWith` -/
 
@@ -357,8 +361,10 @@ private theorem runWith_climb
   rfl
 
 /-- Witness proving `SpecEquiv.VerifyEqSpec`. -/
-theorem verify_eq_spec_of_impl : VerifyEqSpec := by
-  intro impl hfwd pk m sig
+theorem verify_eq_spec : VerifyEqSpec := by
+  intro impl hfwd _ pk m sig
+  change runWith impl (leanXMSS.Spec.verify pk.bytes.toList m.bytes.toList sig.bytes.toList) =
+    LeanXmss.verify pk m sig
   unfold leanXMSS.Spec.verify LeanXmss.verify
   dsimp only
   have hpk : pk.bytes.toList.length = 2 * leanXMSS.Spec.N := by simp [leanXMSS.Spec.N]
@@ -441,27 +447,8 @@ theorem verify_eq_spec_of_impl : VerifyEqSpec := by
     rw [hpath_chunks, runWith_climb impl hfwd]
     rfl
 
-/-- Concrete specialization of `verify_eq_spec_of_impl` for `keccakFImpl`. -/
-theorem verify_eq_spec (pk : LeanXmss.PublicKey) (m : HashSig.Message)
-    (sig : LeanXmss.Signature) :
-    runKeccakF (leanXMSS.Spec.verify pk.bytes.toList m.bytes.toList sig.bytes.toList) =
-    LeanXmss.verify pk m sig :=
-  verify_eq_spec_of_impl keccakFImpl (fun _ => rfl) pk m sig
-
-/-- Witness proving `SpecEquiv.SchemeVerifyEqSpec`. -/
-theorem scheme_verify_eq_spec : SchemeVerifyEqSpec :=
-  fun impl hfwd _ pk m sig => verify_eq_spec_of_impl impl hfwd pk m sig
-
-/-- info: 'SpecEquiv.verify_eq_spec_of_impl' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms verify_eq_spec_of_impl
-
 /-- info: 'SpecEquiv.verify_eq_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms verify_eq_spec
-
-/-- info: 'SpecEquiv.scheme_verify_eq_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms scheme_verify_eq_spec
 
 end SpecEquiv
