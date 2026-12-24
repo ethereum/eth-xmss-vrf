@@ -333,7 +333,7 @@ dependencies = [
 
 [[package]]
 name = "lean-xmss-native"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "lean_xmss",
  "proved-xmss",
@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "lean-xmss-node"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "lean_xmss",
  "napi",
@@ -352,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "lean_xmss"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "getrandom 0.3.4",
  "keccak",
@@ -533,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "py-lean-xmss"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "lean_xmss",
  "proved-xmss",

@@ -13,19 +13,19 @@ The core crate is `#![forbid(unsafe_code)]` with `no_std` verification, parallel
 ### Rust
 
 ```toml
-lean_xmss = { git = "https://github.com/ethereum/lean-xmss-signatures.git", tag = "v0.1.0" }
+lean_xmss = { git = "https://github.com/ethereum/lean-xmss-signatures.git", tag = "v0.2.0" }
 ```
 
 ### Python
 
 ```sh
-pip install "git+https://github.com/ethereum/lean-xmss-signatures.git@v0.1.0#subdirectory=bindings/python"
+pip install "git+https://github.com/ethereum/lean-xmss-signatures.git@v0.2.0#subdirectory=bindings/python"
 ```
 
 ### Node
 
 ```sh
-npm i @ethereum/lean-xmss@0.1.0
+npm i @ethereum/lean-xmss@0.2.0
 ```
 
 ### Java
@@ -33,7 +33,7 @@ npm i @ethereum/lean-xmss@0.1.0
 Requires Java 25 ([docs](bindings/java/README.md)):
 
 ```kotlin
-implementation("org.ethereum:lean-xmss:0.1.0")
+implementation("org.ethereum:lean-xmss:0.2.0")
 ```
 
 ### Go
@@ -41,15 +41,15 @@ implementation("org.ethereum:lean-xmss:0.1.0")
 Requires Go 1.24+ with cgo and `CGO_LDFLAGS=-Wl,--no-relax` on Linux ([docs](bindings/go/README.md)):
 
 ```sh
-go get github.com/ethereum/lean-xmss-signatures/bindings/go@v0.1.0
+go get github.com/ethereum/lean-xmss-signatures/bindings/go@v0.2.0
 ```
 
 ### Nim
 
-Requires Nim 2.4.4+ ([docs](bindings/nim/README.md)):
+Requires Nim 0.2.0+ ([docs](bindings/nim/README.md)):
 
 ```nim
-requires "https://github.com/ethereum/lean-xmss-signatures?subdir=bindings/nim#v0.1.0"
+requires "https://github.com/ethereum/lean-xmss-signatures?subdir=bindings/nim#v0.2.0"
 ```
 
 ### Zig
@@ -57,7 +57,7 @@ requires "https://github.com/ethereum/lean-xmss-signatures?subdir=bindings/nim#v
 Requires Zig 0.16+ ([docs](bindings/zig/README.md)):
 
 ```sh
-zig fetch --save=lean_xmss "https://github.com/ethereum/lean-xmss-signatures/archive/refs/tags/v0.1.0.tar.gz"
+zig fetch --save=lean_xmss "https://github.com/ethereum/lean-xmss-signatures/archive/refs/tags/v0.2.0.tar.gz"
 ```
 
 <!-- x-release-please-end -->
