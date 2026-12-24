@@ -223,19 +223,23 @@ jobs:
   formal:
     name: Formal verification (Lean 4)
     needs: bindings-rust
-    runs-on: ubuntu-latest
+    # Use the ethereum org's large runner for trusted same-repo branches/PRs; fall back to
+    # ubuntu-latest for fork PRs so untrusted code never executes on self-hosted runners.
+    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted-ghr", "size-gigachungus-x64"]') || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Ensure clang and bubblewrap are available
         run: |
           if ! command -v clang >/dev/null || ! command -v bwrap >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y clang bubblewrap
+            sudo -n apt-get update
+            sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends clang bubblewrap
           fi
       - name: Install elan
         run: |
-          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          curl -sSfL --retry 3 --retry-delay 2 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@v4
         with:
