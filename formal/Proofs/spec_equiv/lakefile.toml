@@ -1,0 +1,17 @@
+name = "spec-equiv-proof"
+version = "0.1.0"
+defaultTargets = ["SpecEquivProof"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+relaxedAutoImplicit = false
+pp.unicode.fun = true
+
+[[require]]
+name = "spec-equiv"
+path = "../../SpecEquiv"
+
+[[lean_lib]]
+name = "SpecEquivProof"
+roots = ["SpecEquivProof"]
