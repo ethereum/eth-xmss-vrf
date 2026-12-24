@@ -13,10 +13,9 @@ Proved in `formal/Proofs/spec_equiv/SpecEquivProof.lean`.
 
 namespace SpecEquiv
 
-/-- For every pruning height `b ≤ 32` and **any** oracle implementation `impl` whose forward
-permutation is concrete `Keccak-f[1600]` (independent of coins or inverse queries),
-`(leanXMSS.Spec.scheme b).verify` from `ethereum/lean-xmss-specs` (`v0.2`) produces the exact same
-`Bool` as `LeanXmss.verify` from `formal/Spec/Schemes/LeanXmss.lean`. -/
+/-- Under Keccak-f[1600], `(leanXMSS.Spec.scheme b).verify` from `ethereum/lean-xmss-specs`
+agrees with `LeanXmss.verify` for every pruning height `b ≤ 32`, public key, message, and
+signature, regardless of how coins or inverse permutation queries are instantiated. -/
 def VerifyEqSpec : Prop :=
   ∀ (impl : QueryImpl leanXMSS.Model.RandomPermutationOracles Id),
     (∀ x, impl (.inr (.forward x)) = leanXMSS.Keccak.keccakF1600 x) →
