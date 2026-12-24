@@ -3,7 +3,7 @@
 use core::fmt;
 
 use crate::hash::{Digest, N, PublicParam};
-use crate::tree::tree_fold;
+use crate::tree::verify_merkle_proof;
 use crate::wots::wots_leaf;
 use crate::{
     Encoding, Error, LOG_LIFETIME, LeafIndex, Message, PUBLIC_KEY_LEN, Randomizer, SIGNATURE_LEN, V,
@@ -59,7 +59,7 @@ impl PublicKey {
             &signature.randomizer,
             &signature.chain_values,
         )
-        .is_some_and(|leaf| tree_fold(pp, e, leaf, &signature.path) == *root);
+        .is_some_and(|leaf| verify_merkle_proof(pp, e, leaf, &signature.path, root));
         if valid {
             Ok(())
         } else {
@@ -215,16 +215,16 @@ pub(crate) mod tests {
         (seed, message, pk, signature)
     }
 
-    fn root_of_any_sum(
+    fn verify_any_sum(
         pp: &PublicParam,
         root: &Digest,
         message: &Message,
         signature: &Signature,
-    ) -> ([u8; V], Digest) {
+    ) -> ([u8; V], bool) {
         let e = signature.leaf_index;
         let x = digits(&message_digest(&signature.randomizer, pp, root, e, message));
         let leaf = wots_pk(pp, e, &chain_ends(pp, e, &x, &signature.chain_values));
-        (x, tree_fold(pp, e, leaf, &signature.path))
+        (x, verify_merkle_proof(pp, e, leaf, &signature.path, root))
     }
 
     #[test]
@@ -250,13 +250,9 @@ pub(crate) mod tests {
                 "{name}"
             );
             if name.starts_with("digit_sum") {
-                let (x, root) =
-                    root_of_any_sum(&pk.public_param, &pk.merkle_root, &message, &case_signature);
-                assert_eq!(
-                    (case_pk, *case_message, root),
-                    (pk, message, pk.merkle_root),
-                    "{name}"
-                );
+                let (x, valid_path) =
+                    verify_any_sum(&pk.public_param, &pk.merkle_root, &message, &case_signature);
+                assert_eq!((case_pk, *case_message, valid_path), (pk, message, true), "{name}");
                 off_sums.push(x.iter().map(|&digit| usize::from(digit)).sum());
             } else {
                 assert_eq!(

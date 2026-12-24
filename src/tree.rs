@@ -19,8 +19,8 @@ pub fn node_adrs(level: usize, j: u32) -> Adrs {
     adrs(ADRS_TREE, 0, level as u32, j)
 }
 
-/// Folds `leaf` at `leaf_index` up through `path` to compute the implied root.
-pub(crate) fn tree_fold(
+/// Computes the Merkle ancestor of `leaf` at `leaf_index` by hashing up through `path`.
+pub(crate) fn compute_root(
     pp: &PublicParam,
     leaf_index: LeafIndex,
     mut current: Digest,
@@ -37,6 +37,17 @@ pub(crate) fn tree_fold(
         current = node(pp, step + 1, index, &children);
     }
     current
+}
+
+/// Checks whether `leaf` at `leaf_index` hashes up through `path` to `expected_root`.
+pub(crate) fn verify_merkle_proof(
+    pp: &PublicParam,
+    leaf_index: LeafIndex,
+    leaf: Digest,
+    path: &[Digest],
+    expected_root: &Digest,
+) -> bool {
+    compute_root(pp, leaf_index, leaf, path) == *expected_root
 }
 
 /// Node index at `level` above `leaf`.

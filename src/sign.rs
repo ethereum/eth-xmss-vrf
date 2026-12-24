@@ -329,7 +329,7 @@ impl TryFrom<&[u8]> for SecretKey {
 mod tests {
     use super::*;
     use crate::hash::{Digest, N};
-    use crate::tree::{CACHED_LEVEL, above, subtree, tree_fold};
+    use crate::tree::{CACHED_LEVEL, above, compute_root, subtree, verify_merkle_proof};
     use crate::verify::tests::{KNOWN_LEAF_INDEX, known_answer, known_seed_and_message};
     use crate::wots::{
         chain_ends, codeword, message_digest, tests::randomizer_of_sum, wots_leaf, wots_open,
@@ -358,7 +358,7 @@ mod tests {
             path: sk.tree.path(pp, &seed, 6),
         };
         let leaf = wots_pk(pp, 6, &chain_ends(pp, 6, &x, &moved.chain_values));
-        assert_eq!(tree_fold(pp, 6, leaf, &moved.path), *root);
+        assert!(verify_merkle_proof(pp, 6, leaf, &moved.path, root));
         pk.verify(&message, &signed).unwrap();
         assert_eq!(
             pk.verify(&message, &moved),
@@ -393,7 +393,7 @@ mod tests {
         )
         .unwrap();
         level[above(e, CACHED_LEVEL) as usize] =
-            tree_fold(pp, e, leaf, &signature.path[..CACHED_LEVEL]);
+            compute_root(pp, e, leaf, &signature.path[..CACHED_LEVEL]);
         let cached = Some((&pk, level.as_flattened()));
         let sk = SecretKey::new(&key_seed, LOG_LIFETIME as u32, cached).unwrap();
         let signed = sk.sign(&message, e).unwrap();
