@@ -281,6 +281,91 @@ fn native_abi_verifies_known_answer_and_rejects_bad_arguments() {
 }
 
 #[test]
+fn native_abi_vrf_known_answers_and_rejects() {
+    let unhex = |s: &str| -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    };
+    let vrf_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/lean_vrf/");
+    let valid_text = std::fs::read_to_string(format!("{vrf_dir}known_answer.hex")).unwrap();
+    let valid_lines: Vec<&str> = valid_text.lines().collect();
+    assert_eq!(valid_lines.len(), 4);
+    for line in valid_lines {
+        let p: Vec<&str> = line.split_whitespace().collect();
+        let (name, seed, first, last, slot, expected_pk, expected_proof) = (
+            p[0],
+            unhex(p[1]),
+            p[2].parse::<u32>().unwrap(),
+            p[3].parse::<u32>().unwrap(),
+            p[4].parse::<u32>().unwrap(),
+            unhex(p[5]),
+            unhex(p[6]),
+        );
+        unsafe {
+            let mut key = ptr::null_mut();
+            assert_eq!(
+                exv_vrf_secret_key_from_seed_pruned(seed.as_ptr(), seed.len(), first, last, &mut key),
+                OK,
+                "{name}"
+            );
+            let mut buf = ExvBuffer::default();
+            assert_eq!(exv_vrf_secret_key_public_key(key, &mut buf), OK, "{name}");
+            assert_eq!(take(buf), expected_pk, "{name}");
+
+            let mut buf = ExvBuffer::default();
+            assert_eq!(exv_vrf_secret_key_prove(key, slot, &mut buf), OK, "{name}");
+            let proof = take(buf);
+            assert_eq!(proof, expected_proof, "{name}");
+            assert_eq!(
+                exv_vrf_verify(expected_pk.as_ptr(), expected_pk.len(), slot.into(), proof.as_ptr(), proof.len()),
+                OK,
+                "{name}"
+            );
+
+            let mut buf = ExvBuffer::default();
+            assert_eq!(exv_vrf_secret_key_cache_to_bytes(key, &mut buf), OK, "{name}");
+            let cache = take(buf);
+            let mut loaded = ptr::null_mut();
+            assert_eq!(
+                exv_vrf_secret_key_from_cache_bytes(
+                    seed.as_ptr(),
+                    seed.len(),
+                    expected_pk.as_ptr(),
+                    expected_pk.len(),
+                    cache.as_ptr(),
+                    cache.len(),
+                    &mut loaded,
+                ),
+                OK,
+                "{name}"
+            );
+            let mut buf = ExvBuffer::default();
+            assert_eq!(exv_vrf_secret_key_prove(loaded, slot, &mut buf), OK, "{name}");
+            assert_eq!(take(buf), expected_proof, "{name}");
+            exv_vrf_secret_key_destroy(loaded);
+            exv_vrf_secret_key_destroy(key);
+        }
+    }
+
+    let reject_text = std::fs::read_to_string(format!("{vrf_dir}known_answer_rejects.hex")).unwrap();
+    let reject_lines: Vec<&str> = reject_text.lines().collect();
+    assert_eq!(reject_lines.len(), 11);
+    for line in reject_lines {
+        let p: Vec<&str> = line.split_whitespace().collect();
+        let (name, pk, slot, proof) = (p[0], unhex(p[1]), p[2].parse::<u64>().unwrap(), unhex(p[3]));
+        unsafe {
+            assert_eq!(
+                exv_vrf_verify(pk.as_ptr(), pk.len(), slot, proof.as_ptr(), proof.len()),
+                INVALID,
+                "reject vector verified: {name}"
+            );
+        }
+    }
+}
+
+#[test]
 fn copied_c_headers_stay_in_sync() {
     let bindings_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let canonical = std::fs::read(bindings_dir.join("native/include/eth_xmss_vrf_native.h")).unwrap();

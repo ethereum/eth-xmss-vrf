@@ -119,3 +119,66 @@ test "XMSS known answer verifies and all reject vectors fail" {
     }
     try std.testing.expectEqual(@as(usize, 11), count);
 }
+
+test "VRF known answers verify, reload cache, and all reject vectors fail" {
+    const allocator = std.testing.allocator;
+    const valid_text = try std.Io.Dir.cwd().readFileAlloc(
+        std.testing.io,
+        "../../tests/lean_vrf/known_answer.hex",
+        allocator,
+        .limited(256 * 1024),
+    );
+    defer allocator.free(valid_text);
+    var valid_lines = std.mem.tokenizeScalar(u8, valid_text, '\n');
+    var valid_count: usize = 0;
+    while (valid_lines.next()) |line| {
+        var tokens = std.mem.tokenizeAny(u8, line, " \t\r");
+        _ = tokens.next().?; // name
+        var seed: exv.Seed = undefined;
+        _ = try std.fmt.hexToBytes(&seed, tokens.next().?);
+        const first = try std.fmt.parseInt(u32, tokens.next().?, 10);
+        const last = try std.fmt.parseInt(u32, tokens.next().?, 10);
+        const slot = try std.fmt.parseInt(u32, tokens.next().?, 10);
+        var expected_pk: exv.VrfPublicKey = undefined;
+        var expected_proof: exv.VrfProof = undefined;
+        _ = try std.fmt.hexToBytes(&expected_pk, tokens.next().?);
+        _ = try std.fmt.hexToBytes(&expected_proof, tokens.next().?);
+
+        var key = try exv.VrfSecretKey.fromSeedPruned(seed, first, last);
+        defer key.deinit();
+        try std.testing.expectEqualSlices(u8, &expected_pk, &(try key.publicKey()));
+        const proof = try key.prove(slot);
+        try std.testing.expectEqualSlices(u8, &expected_proof, &proof);
+        try exv.vrfVerify(expected_pk, slot, &proof);
+
+        const cache = try key.cacheToBytes(allocator);
+        defer allocator.free(cache);
+        var loaded = try exv.VrfSecretKey.fromCacheBytes(seed, expected_pk, cache);
+        defer loaded.deinit();
+        try std.testing.expectEqualSlices(u8, &expected_proof, &(try loaded.prove(slot)));
+        valid_count += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 4), valid_count);
+
+    const rej_text = try std.Io.Dir.cwd().readFileAlloc(
+        std.testing.io,
+        "../../tests/lean_vrf/known_answer_rejects.hex",
+        allocator,
+        .limited(256 * 1024),
+    );
+    defer allocator.free(rej_text);
+    var rej_lines = std.mem.tokenizeScalar(u8, rej_text, '\n');
+    var rej_count: usize = 0;
+    while (rej_lines.next()) |line| {
+        var tokens = std.mem.tokenizeAny(u8, line, " \t\r");
+        _ = tokens.next().?; // name
+        var pk: exv.VrfPublicKey = undefined;
+        _ = try std.fmt.hexToBytes(&pk, tokens.next().?);
+        const slot = try std.fmt.parseInt(u64, tokens.next().?, 10);
+        var proof: exv.VrfProof = undefined;
+        _ = try std.fmt.hexToBytes(&proof, tokens.next().?);
+        try std.testing.expectError(error.InvalidVrfProof, exv.vrfVerify(pk, slot, &proof));
+        rej_count += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 11), rej_count);
+}

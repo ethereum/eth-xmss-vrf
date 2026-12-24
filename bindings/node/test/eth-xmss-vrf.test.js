@@ -143,6 +143,41 @@ test('XMSS known answer verifies and all reject vectors fail', () => {
   }
 })
 
+test('VRF known answers verify, reload cache, and all reject vectors fail', async () => {
+  const vrfDir = path.join(REPO_ROOT, 'tests', 'lean_vrf')
+  const validLines = fs.readFileSync(path.join(vrfDir, 'known_answer.hex'), 'utf8').trim().split('\n')
+  assert.equal(validLines.length, 4)
+  for (const line of validLines) {
+    const [name, seedHex, firstS, lastS, slotS, pkHex, proofHex] = line.split(/\s+/)
+    const s = Buffer.from(seedHex, 'hex')
+    const first = Number(firstS)
+    const last = Number(lastS)
+    const slot = Number(slotS)
+    const expectedPk = Buffer.from(pkHex, 'hex')
+    const expectedProof = Buffer.from(proofHex, 'hex')
+
+    const key = await exv.VrfSecretKey.fromSeedPruned(s, first, last)
+    assert.deepEqual(key.publicKey, expectedPk, name)
+    assert.deepEqual([key.firstSlot, key.lastSlot], [first, last], name)
+    const proof = await key.prove(slot)
+    assert.deepEqual(proof, expectedProof, name)
+    assert.equal(exv.vrfVerify(expectedPk, BigInt(slotS), proof), true, name)
+
+    const loaded = await exv.VrfSecretKey.fromCacheBytes(s, expectedPk, key.cacheToBytes())
+    assert.deepEqual(await loaded.prove(slot), expectedProof, name)
+  }
+
+  const rejectLines = fs.readFileSync(path.join(vrfDir, 'known_answer_rejects.hex'), 'utf8').trim().split('\n')
+  assert.equal(rejectLines.length, 11)
+  for (const line of rejectLines) {
+    const [name, pkHex, slotS, proofHex] = line.split(/\s+/)
+    const pk = Buffer.from(pkHex, 'hex')
+    const slot = BigInt(slotS)
+    const proof = Buffer.from(proofHex, 'hex')
+    assert.equal(exv.vrfVerify(pk, slot, proof), false, `expected VRF reject for ${name}`)
+  }
+})
+
 test('exports protocol version and size constants', () => {
   assert.ok(Number.isInteger(exv.PROTOCOL_VERSION) && exv.PROTOCOL_VERSION >= 1)
   assert.equal(exv.SEED_LEN, 32)

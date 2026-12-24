@@ -126,4 +126,44 @@ final class EthXmssVrfTest {
             assertFalse(EthXmssVrf.xmssVerify(rpk, rmsg, rsig), "reject vector verified: " + name);
         }
     }
+
+    @Test
+    void vrfKnownAnswersAndRejectVectors() throws IOException {
+        Path fixtures = Path.of("..", "..", "tests", "lean_vrf");
+        List<String> validLines = Files.readAllLines(fixtures.resolve("known_answer.hex"));
+        assertEquals(4, validLines.size());
+        for (String line : validLines) {
+            String[] p = line.trim().split("\\s+");
+            String name = p[0];
+            byte[] seed = HexFormat.of().parseHex(p[1]);
+            long first = Long.parseUnsignedLong(p[2]);
+            long last = Long.parseUnsignedLong(p[3]);
+            long slot = Long.parseUnsignedLong(p[4]);
+            byte[] expectedPk = HexFormat.of().parseHex(p[5]);
+            byte[] expectedProof = HexFormat.of().parseHex(p[6]);
+
+            try (VrfSecretKey key = VrfSecretKey.fromSeedPruned(seed, first, last)) {
+                assertArrayEquals(expectedPk, key.publicKey(), name);
+                assertEquals(new VrfSecretKey.SlotRange(first, last), key.slots(), name);
+                byte[] proof = key.prove(slot);
+                assertArrayEquals(expectedProof, proof, name);
+                assertTrue(EthXmssVrf.vrfVerify(expectedPk, slot, proof), name);
+
+                try (VrfSecretKey loaded = VrfSecretKey.fromCacheBytes(seed, expectedPk, key.cacheToBytes())) {
+                    assertArrayEquals(expectedProof, loaded.prove(slot), name);
+                }
+            }
+        }
+
+        List<String> rejectLines = Files.readAllLines(fixtures.resolve("known_answer_rejects.hex"));
+        assertEquals(11, rejectLines.size());
+        for (String line : rejectLines) {
+            String[] p = line.trim().split("\\s+");
+            String name = p[0];
+            byte[] pk = HexFormat.of().parseHex(p[1]);
+            long slot = Long.parseUnsignedLong(p[2]);
+            byte[] proof = HexFormat.of().parseHex(p[3]);
+            assertFalse(EthXmssVrf.vrfVerify(pk, slot, proof), "VRF reject vector verified: " + name);
+        }
+    }
 }
