@@ -157,7 +157,7 @@ def VerifyConfinedOn [NativeRustcArm.Host] : Prop :=
 /-- Invalid pointer/length rejection by AArch64 `xmss_verify_checked`, confined to empty data memory. -/
 def VerifyCheckedInvalidOn [NativeRustcArm.Host] : Prop :=
   ∀ (initState : MachineData) (errCode : Nat),
-    RetOutside initState [NativeRustcArm.Wrapper.XmssChecked.code] →
+    RetOutside initState [NativeRustcArm.Xmss.XmssVerifyChecked.code] →
     checkedErrorCode initState.regs.X0.toBitVec initState.regs.X1.toBitVec
       initState.regs.X2.toBitVec initState.regs.X3.toBitVec
       initState.regs.X4.toBitVec initState.regs.X5.toBitVec = some errCode →
@@ -169,12 +169,12 @@ def VerifyCheckedInvalidOn [NativeRustcArm.Host] : Prop :=
         finalState.data.regs.X0 = UInt64.ofNat errCode ∧
         finalState.data.dmem = confinedState.dmem ∧
         Saved confinedState finalState.data)
-      ⟨confinedState, label NativeRustcArm.Wrapper.XmssChecked.entryLabel⟩
+      ⟨confinedState, label NativeRustcArm.Xmss.XmssVerifyChecked.entryLabel⟩
 
 /-- Full-memory invalid pointer/length rejection by AArch64 `xmss_verify_checked` on `Host`. -/
 def VerifyCheckedInvalidCorrectOn [NativeRustcArm.Host] : Prop :=
   ∀ (initState : MachineData) (errCode : Nat),
-    RetOutside initState [NativeRustcArm.Wrapper.XmssChecked.code] →
+    RetOutside initState [NativeRustcArm.Xmss.XmssVerifyChecked.code] →
     checkedErrorCode initState.regs.X0.toBitVec initState.regs.X1.toBitVec
       initState.regs.X2.toBitVec initState.regs.X3.toBitVec
       initState.regs.X4.toBitVec initState.regs.X5.toBitVec = some errCode →
@@ -184,7 +184,7 @@ def VerifyCheckedInvalidCorrectOn [NativeRustcArm.Host] : Prop :=
         finalState.data.regs.X0 = UInt64.ofNat errCode ∧
         SameOutside initState.dmem finalState.data.dmem (fun _ => False) ∧
         Saved initState finalState.data)
-      ⟨initState, label NativeRustcArm.Wrapper.XmssChecked.entryLabel⟩
+      ⟨initState, label NativeRustcArm.Xmss.XmssVerifyChecked.entryLabel⟩
 
 /-- Memory-confined valid execution of AArch64 `xmss_verify_checked` on `Host`. -/
 def VerifyCheckedValidConfinedOn [NativeRustcArm.Host] : Prop :=
@@ -193,10 +193,10 @@ def VerifyCheckedValidConfinedOn [NativeRustcArm.Host] : Prop :=
     checkedErrorCode initState.regs.X0.toBitVec initState.regs.X1.toBitVec
       initState.regs.X2.toBitVec initState.regs.X3.toBitVec
       initState.regs.X4.toBitVec initState.regs.X5.toBitVec = none →
-    VerifyPre checkedStackSize (NativeRustcArm.Wrapper.XmssChecked.code :: verifyCodes)
+    VerifyPre checkedStackSize (NativeRustcArm.Xmss.XmssVerifyChecked.code :: verifyCodes)
       (·.regs.X0.toBitVec) (·.regs.X2.toBitVec) (·.regs.X4.toBitVec)
       pkBytes msgBytes sigBytes initState →
-    RunConfined NativeRustcArm.Wrapper.XmssChecked.entryLabel initState
+    RunConfined NativeRustcArm.Xmss.XmssVerifyChecked.entryLabel initState
       (verifyRegions checkedStackSize (·.regs.X0.toBitVec) (·.regs.X2.toBitVec) (·.regs.X4.toBitVec) initState)
       (fun s => VerifyPost s checkedStackSize
         (if LeanXmss.verify ⟨pkBytes⟩ ⟨msgBytes⟩ ⟨sigBytes⟩ then 0 else 1))
@@ -208,13 +208,13 @@ def VerifyCheckedValidCorrectOn [NativeRustcArm.Host] : Prop :=
     checkedErrorCode initState.regs.X0.toBitVec initState.regs.X1.toBitVec
       initState.regs.X2.toBitVec initState.regs.X3.toBitVec
       initState.regs.X4.toBitVec initState.regs.X5.toBitVec = none →
-    VerifyPre checkedStackSize (NativeRustcArm.Wrapper.XmssChecked.code :: verifyCodes)
+    VerifyPre checkedStackSize (NativeRustcArm.Xmss.XmssVerifyChecked.code :: verifyCodes)
       (·.regs.X0.toBitVec) (·.regs.X2.toBitVec) (·.regs.X4.toBitVec)
       pkBytes msgBytes sigBytes initState →
     Eventually (step1 NativeRustcArm.Host.exe)
       (VerifyPost initState checkedStackSize
         (if LeanXmss.verify ⟨pkBytes⟩ ⟨msgBytes⟩ ⟨sigBytes⟩ then 0 else 1))
-      ⟨initState, label NativeRustcArm.Wrapper.XmssChecked.entryLabel⟩
+      ⟨initState, label NativeRustcArm.Xmss.XmssVerifyChecked.entryLabel⟩
 
 /-! ## Host-polymorphic assembly theorems -/
 
@@ -225,19 +225,19 @@ def VerifyConfined : Prop :=
   ∀ [NativeRustcArm.Host], CorePlaced → VerifyConfinedOn
 
 def VerifyCheckedInvalid : Prop :=
-  ∀ [NativeRustcArm.Host], (∃ k, Placed NativeRustcArm.Wrapper.XmssChecked.code k) →
+  ∀ [NativeRustcArm.Host], (∃ k, Placed NativeRustcArm.Xmss.XmssVerifyChecked.code k) →
     VerifyCheckedInvalidOn
 
 def VerifyCheckedInvalidCorrect : Prop :=
-  ∀ [NativeRustcArm.Host], (∃ k, Placed NativeRustcArm.Wrapper.XmssChecked.code k) →
+  ∀ [NativeRustcArm.Host], (∃ k, Placed NativeRustcArm.Xmss.XmssVerifyChecked.code k) →
     VerifyCheckedInvalidCorrectOn
 
 def VerifyCheckedValidConfined : Prop :=
-  ∀ [NativeRustcArm.Host], (∃ k, Placed NativeRustcArm.Wrapper.XmssChecked.code k) → CorePlaced →
+  ∀ [NativeRustcArm.Host], (∃ k, Placed NativeRustcArm.Xmss.XmssVerifyChecked.code k) → CorePlaced →
     VerifyCheckedValidConfinedOn
 
 def VerifyCheckedValidCorrect : Prop :=
-  ∀ [NativeRustcArm.Host], (∃ k, Placed NativeRustcArm.Wrapper.XmssChecked.code k) → CorePlaced →
+  ∀ [NativeRustcArm.Host], (∃ k, Placed NativeRustcArm.Xmss.XmssVerifyChecked.code k) → CorePlaced →
     VerifyCheckedValidCorrectOn
 
 end XmssAsm.Statement.Arm

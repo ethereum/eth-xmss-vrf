@@ -154,7 +154,7 @@ globs = [
   "EthXmss.Proofs.NativeRustcArm.Mem.+",
   "EthXmss.Proofs.NativeRustcArm.Rodata",
   "EthXmss.Proofs.NativeRustcArm.Spec.+",
-  "EthXmss.Proofs.NativeRustcArm.Wrapper.Xmss.+",
+  "EthXmss.Proofs.NativeRustcArm.XmssVerifyChecked.+",
   "EthXmss.Proofs.NativeRustcArm.Xmss",
   "EthXmss.Proofs.NativeRustcArm.XmssVerify.+",
   "EthXmss.Proofs.NativeRustcX64.Callees",
@@ -164,7 +164,7 @@ globs = [
   "EthXmss.Proofs.NativeRustcX64.Mem.+",
   "EthXmss.Proofs.NativeRustcX64.Rodata",
   "EthXmss.Proofs.NativeRustcX64.Spec.+",
-  "EthXmss.Proofs.NativeRustcX64.Wrapper.Xmss.+",
+  "EthXmss.Proofs.NativeRustcX64.XmssVerifyChecked.+",
   "EthXmss.Proofs.NativeRustcX64.Xmss",
   "EthXmss.Proofs.NativeRustcX64.XmssVerify.+",
 ]

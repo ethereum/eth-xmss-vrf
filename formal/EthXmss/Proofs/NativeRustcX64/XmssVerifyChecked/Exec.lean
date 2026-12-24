@@ -5,10 +5,12 @@ public import EthXmss.Asm.X64.Code.Xmss.XmssVerifyChecked
 public meta import EthXmss.Asm.X64.Code.Xmss.XmssVerifyChecked
 
 /-!
-# Symbolic execution of x86-64 `xmss_verify_checked` wrapper blocks
+# Symbolic execution of x86-64 `xmss_verify_checked` `xmss_verify_checked` blocks
 -/
 
-namespace NativeRustcX64.Wrapper.Xmss
+namespace NativeRustcX64.XmssVerifyCheckedProof
+
+open NativeRustcX64.Xmss
 
 open NativeRustcX64.Sym
 
@@ -34,20 +36,20 @@ end
 -- One declaration at a time, to bound the memory of this module's kernel checks, as the generated modules do (`RustcIngest.Core.sequential`).
 set_option Elab.async false
 
-sym_block chk_b0 := exec XmssChecked.b0 sNone
-sym_block chk_b1 := exec XmssChecked.b1 sNone
-sym_block chk_b2 := exec XmssChecked.b2 sNone
-sym_block chk_b3 := exec XmssChecked.b3 sNone
-sym_block chk_b4 := exec XmssChecked.b4 sNone
-sym_block chk_b5 := exec XmssChecked.b5 sNone
-sym_block chk_b6 := exec XmssChecked.b6 sNone
-sym_block chk_b7 := exec XmssChecked.b7 sNone
-sym_block chk_b8 := exec XmssChecked.b8 sNone
-sym_block chk_b9 := exec XmssChecked.b9 sCall
-sym_block chk_b10 := exec XmssChecked.b10 sAfterCall
-sym_block chk_b11 := exec XmssChecked.b11 sNone
-sym_block chk_b12 := exec XmssChecked.b12 sRet
-sym_block chk_b13 := exec XmssChecked.b13 sRet
-sym_block chk_b14 := exec XmssChecked.b14 sRet
+sym_block chk_b0 := exec XmssVerifyChecked.b0 sNone
+sym_block chk_b1 := exec XmssVerifyChecked.b1 sNone
+sym_block chk_b2 := exec XmssVerifyChecked.b2 sNone
+sym_block chk_b3 := exec XmssVerifyChecked.b3 sNone
+sym_block chk_b4 := exec XmssVerifyChecked.b4 sNone
+sym_block chk_b5 := exec XmssVerifyChecked.b5 sNone
+sym_block chk_b6 := exec XmssVerifyChecked.b6 sNone
+sym_block chk_b7 := exec XmssVerifyChecked.b7 sNone
+sym_block chk_b8 := exec XmssVerifyChecked.b8 sNone
+sym_block chk_b9 := exec XmssVerifyChecked.b9 sCall
+sym_block chk_b10 := exec XmssVerifyChecked.b10 sAfterCall
+sym_block chk_b11 := exec XmssVerifyChecked.b11 sNone
+sym_block chk_b12 := exec XmssVerifyChecked.b12 sRet
+sym_block chk_b13 := exec XmssVerifyChecked.b13 sRet
+sym_block chk_b14 := exec XmssVerifyChecked.b14 sRet
 
-end NativeRustcX64.Wrapper.Xmss
+end NativeRustcX64.XmssVerifyCheckedProof
