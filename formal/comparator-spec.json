@@ -1,6 +1,6 @@
 {
-  "challenge_module": "Challenge.SpecEquiv",
-  "solution_module": "SpecEquivProof",
+  "challenge_module": "EthXmss.Challenge.SpecEquiv",
+  "solution_module": "EthXmss.Proofs.SpecEquiv",
   "theorem_names": [
     "SpecEquiv.verify_eq_spec"
   ],

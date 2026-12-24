@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Verifies all leanXMSS formal proofs and executable gates:
 #   1. Verify `formal/verified_asm/SHA256SUMS` (pinned assembly files match their hashes)
-#   2. Fetch Mathlib cache and build `XmssAsm`, `SpecEquivProof`, `Challenge`, and CLIs
+#   2. Fetch Mathlib cache and build `EthXmssProofs`, `EthXmssChallenge`, and CLIs
 #   3. Run `lake comparator` (sandboxed statement, axiom, and kernel check of
-#      `Challenge/{SpecEquiv,X64,Arm}.lean` for all 5 headline theorems)
+#      `EthXmss/Challenge/{SpecEquiv,X64,Arm}.lean` for all 5 headline theorems)
 #   4. Run `check-xmss-bytes-kat` against `tests/lean_xmss/{known_answer,known_answer_rejects}.hex`
 #   5. Run `scripts/faithful.sh` (Kraken's printed programs assemble identically to `formal/verified_asm/*.s`)
 #   6. Verify linked ELF binaries (`check-linked-elf-xmss-{x64,arm}`)
@@ -69,7 +69,7 @@ echo "=== 2. Fetch Mathlib cache and build formal proofs + CLIs ==="
   if [ "$clean_cache" -eq 1 ]; then
     rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/mathlib"
   fi
-  lake build XmssAsm SpecEquivProof Challenge check-xmss-bytes-kat check-linked-elf-xmss-x64 check-linked-elf-xmss-arm
+  lake build EthXmssProofs EthXmssChallenge check-xmss-bytes-kat check-linked-elf-xmss-x64 check-linked-elf-xmss-arm
 )
 
 if [ "$skip_comparator" -eq 0 ]; then

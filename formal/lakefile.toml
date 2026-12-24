@@ -1,12 +1,7 @@
 name = "eth-xmss-formal"
 version = "0.1.0"
 defaultTargets = [
-  "XmssAsm",
-  "SpecEquivProof",
-  "Native",
-  "NativeRustc",
-  "NativeRustcArm",
-  "NativeRustcX64",
+  "EthXmssProofs",
 ]
 
 [leanOptions]
@@ -70,39 +65,39 @@ path = "verified_asm/xmss-wrapper-x86_64.s"
 # ---- Spec, model & statement libraries (zero proof imports) ----
 
 [[lean_lib]]
-name = "Spec"
-globs = ["Spec.Keccak", "Spec.Schemes.HashSignatures", "Spec.Schemes.LeanXmss"]
-
-[[lean_lib]]
-name = "Statement"
-roots = []
-globs = ["Statement.+"]
-
-[[lean_lib]]
-name = "AsmModelElf"
-roots = []
-globs = ["AsmModel.Elf.+"]
-
-[[lean_lib]]
-name = "AsmModelRustcIngest"
-roots = []
-globs = ["AsmModel.RustcIngest.+"]
-
-[[lean_lib]]
-name = "AsmModelNative"
-roots = []
-globs = ["AsmModel.NativeRustcArm.Rodata.Names", "AsmModel.NativeRustcX64.Rodata.Names"]
-
-[[lean_lib]]
-name = "NativeRustcArmCode"
+name = "EthXmssSpec"
 roots = []
 globs = [
-  "AsmModel.NativeRustcArm.Code.Common.+",
-  "AsmModel.NativeRustcArm.Code.Xmss",
-  "AsmModel.NativeRustcArm.Code.Xmss.+",
-  "AsmModel.NativeRustcArm.Code.XmssAlign",
-  "AsmModel.NativeRustcArm.Wrapper.Code.XmssBool",
-  "AsmModel.NativeRustcArm.Wrapper.Code.XmssChecked",
+  "EthXmss.Spec.Keccak",
+  "EthXmss.Spec.Schemes.HashSignatures",
+  "EthXmss.Spec.Schemes.LeanXmss",
+]
+
+[[lean_lib]]
+name = "EthXmssStatements"
+roots = []
+globs = ["EthXmss.Statements.+"]
+
+[[lean_lib]]
+name = "EthXmssModelBase"
+roots = []
+globs = [
+  "EthXmss.Model.Elf.+",
+  "EthXmss.Model.RustcIngest.+",
+  "EthXmss.Model.NativeRustcArm.Rodata.Names",
+  "EthXmss.Model.NativeRustcX64.Rodata.Names",
+]
+
+[[lean_lib]]
+name = "EthXmssModelArmCode"
+roots = []
+globs = [
+  "EthXmss.Model.NativeRustcArm.Code.Common.+",
+  "EthXmss.Model.NativeRustcArm.Code.Xmss",
+  "EthXmss.Model.NativeRustcArm.Code.Xmss.+",
+  "EthXmss.Model.NativeRustcArm.Code.XmssAlign",
+  "EthXmss.Model.NativeRustcArm.Wrapper.Code.XmssBool",
+  "EthXmss.Model.NativeRustcArm.Wrapper.Code.XmssChecked",
 ]
 needs = [
   "@/rustcArmInputs",
@@ -112,15 +107,15 @@ needs = [
 ]
 
 [[lean_lib]]
-name = "NativeRustcX64Code"
+name = "EthXmssModelX64Code"
 roots = []
 globs = [
-  "AsmModel.NativeRustcX64.Code.Common.+",
-  "AsmModel.NativeRustcX64.Code.Xmss",
-  "AsmModel.NativeRustcX64.Code.Xmss.+",
-  "AsmModel.NativeRustcX64.Code.XmssAlign",
-  "AsmModel.NativeRustcX64.Wrapper.Code.XmssBool",
-  "AsmModel.NativeRustcX64.Wrapper.Code.XmssChecked",
+  "EthXmss.Model.NativeRustcX64.Code.Common.+",
+  "EthXmss.Model.NativeRustcX64.Code.Xmss",
+  "EthXmss.Model.NativeRustcX64.Code.Xmss.+",
+  "EthXmss.Model.NativeRustcX64.Code.XmssAlign",
+  "EthXmss.Model.NativeRustcX64.Wrapper.Code.XmssBool",
+  "EthXmss.Model.NativeRustcX64.Wrapper.Code.XmssChecked",
 ]
 needs = [
   "@/rustcX64Inputs",
@@ -132,73 +127,46 @@ needs = [
 # ---- Proof libraries ----
 
 [[lean_lib]]
-name = "Elf"
-srcDir = "Proofs/elf"
-globs = ["Elf.+"]
-
-[[lean_lib]]
-name = "Fast"
-srcDir = "Proofs/fast"
-globs = ["Fast.Keccak", "Fast.Copy"]
-
-[[lean_lib]]
-name = "FastElaborators"
-srcDir = "Proofs/fast"
-roots = ["Fast.Copy"]
+name = "EthXmssFastElaborators"
+roots = ["EthXmss.Proofs.Fast.Copy"]
 precompileModules = true
 
 [[lean_lib]]
-name = "SpecEquivProof"
-srcDir = "Proofs/spec_equiv"
-roots = ["SpecEquivProof"]
-
-[[lean_lib]]
-name = "XmssAsm"
-srcDir = "Proofs/lean_sig_asm"
-roots = ["XmssAsm.X64", "XmssAsm.Arm"]
-
-[[lean_lib]]
-name = "Native"
-srcDir = "Proofs/lean_sig_asm"
-globs = ["Native.+"]
-
-[[lean_lib]]
-name = "NativeRustc"
-srcDir = "Proofs/lean_sig_asm"
-globs = ["NativeRustc.+"]
-
-[[lean_lib]]
-name = "NativeRustcArm"
-srcDir = "Proofs/lean_sig_asm"
-roots = []
-globs = [
-  "NativeRustcArm.Callees",
-  "NativeRustcArm.Hasher.+",
-  "NativeRustcArm.InlineTh.+",
-  "NativeRustcArm.KeccakF.+",
-  "NativeRustcArm.Mem.+",
-  "NativeRustcArm.Rodata",
-  "NativeRustcArm.Spec.+",
-  "NativeRustcArm.Wrapper.Xmss.+",
-  "NativeRustcArm.Xmss",
-  "NativeRustcArm.XmssVerify.+",
+name = "EthXmssProofs"
+roots = [
+  "EthXmss.Proofs.SpecEquiv",
+  "EthXmss.Proofs.XmssAsm.X64",
+  "EthXmss.Proofs.XmssAsm.Arm",
 ]
-
-[[lean_lib]]
-name = "NativeRustcX64"
-srcDir = "Proofs/lean_sig_asm"
-roots = []
 globs = [
-  "NativeRustcX64.Callees",
-  "NativeRustcX64.Hasher.+",
-  "NativeRustcX64.InlineTh.+",
-  "NativeRustcX64.KeccakF.+",
-  "NativeRustcX64.Mem.+",
-  "NativeRustcX64.Rodata",
-  "NativeRustcX64.Spec.+",
-  "NativeRustcX64.Wrapper.Xmss.+",
-  "NativeRustcX64.Xmss",
-  "NativeRustcX64.XmssVerify.+",
+  "EthXmss.Proofs.SpecEquiv",
+  "EthXmss.Proofs.Elf.+",
+  "EthXmss.Proofs.Fast.Keccak",
+  "EthXmss.Proofs.Fast.Copy",
+  "EthXmss.Proofs.XmssAsm.X64",
+  "EthXmss.Proofs.XmssAsm.Arm",
+  "EthXmss.Proofs.Native.+",
+  "EthXmss.Proofs.NativeRustc.+",
+  "EthXmss.Proofs.NativeRustcArm.Callees",
+  "EthXmss.Proofs.NativeRustcArm.Hasher.+",
+  "EthXmss.Proofs.NativeRustcArm.InlineTh.+",
+  "EthXmss.Proofs.NativeRustcArm.KeccakF.+",
+  "EthXmss.Proofs.NativeRustcArm.Mem.+",
+  "EthXmss.Proofs.NativeRustcArm.Rodata",
+  "EthXmss.Proofs.NativeRustcArm.Spec.+",
+  "EthXmss.Proofs.NativeRustcArm.Wrapper.Xmss.+",
+  "EthXmss.Proofs.NativeRustcArm.Xmss",
+  "EthXmss.Proofs.NativeRustcArm.XmssVerify.+",
+  "EthXmss.Proofs.NativeRustcX64.Callees",
+  "EthXmss.Proofs.NativeRustcX64.Hasher.+",
+  "EthXmss.Proofs.NativeRustcX64.InlineTh.+",
+  "EthXmss.Proofs.NativeRustcX64.KeccakF.+",
+  "EthXmss.Proofs.NativeRustcX64.Mem.+",
+  "EthXmss.Proofs.NativeRustcX64.Rodata",
+  "EthXmss.Proofs.NativeRustcX64.Spec.+",
+  "EthXmss.Proofs.NativeRustcX64.Wrapper.Xmss.+",
+  "EthXmss.Proofs.NativeRustcX64.Xmss",
+  "EthXmss.Proofs.NativeRustcX64.XmssVerify.+",
 ]
 
 # ---- Comparator challenges ----
@@ -206,33 +174,37 @@ globs = [
 # Comparator challenge modules (excluded from `defaultTargets` because they state the headline
 # theorems with `sorry` proofs). Run `lake comparator --config comparator-{spec,x64,arm}.json`.
 [[lean_lib]]
-name = "Challenge"
-roots = ["Challenge.SpecEquiv", "Challenge.X64", "Challenge.Arm"]
-leanOptions = { warningAsError = false, autoImplicit = false, relaxedAutoImplicit = false, weak.linter.concreteInstances = false }
+name = "EthXmssChallenge"
+roots = [
+  "EthXmss.Challenge.SpecEquiv",
+  "EthXmss.Challenge.X64",
+  "EthXmss.Challenge.Arm",
+]
+leanOptions = { warningAsError = false, autoImplicit = false, relaxedAutoImplicit = false, pp.unicode.fun = true, weak.linter.concreteInstances = false }
 
 # ---- Executable verification CLIs ----
 
 [[lean_exe]]
 name = "print-rustc-code-arm"
 root = "PrintRustcCodeArm"
-srcDir = "Proofs/lean_sig_asm/cli"
+srcDir = "EthXmss/Proofs/Cli"
 
 [[lean_exe]]
 name = "print-rustc-code-x64"
 root = "PrintRustcCodeX64"
-srcDir = "Proofs/lean_sig_asm/cli"
+srcDir = "EthXmss/Proofs/Cli"
 
 [[lean_exe]]
 name = "check-linked-elf-xmss-x64"
 root = "CheckLinkedElfXmssX64"
-srcDir = "Proofs/lean_sig_asm/cli"
+srcDir = "EthXmss/Proofs/Cli"
 
 [[lean_exe]]
 name = "check-linked-elf-xmss-arm"
 root = "CheckLinkedElfXmssArm"
-srcDir = "Proofs/lean_sig_asm/cli"
+srcDir = "EthXmss/Proofs/Cli"
 
 [[lean_exe]]
 name = "check-xmss-bytes-kat"
 root = "CheckXmssBytesKat"
-srcDir = "Proofs/lean_sig_asm/cli"
+srcDir = "EthXmss/Proofs/Cli"
