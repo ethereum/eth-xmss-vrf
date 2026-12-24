@@ -274,7 +274,7 @@ fn unhex(s: &str) -> Vec<u8> {
 /// Shared VRF known-answer vectors checked identically across Rust and all language bindings.
 #[test]
 fn vrf_known_answer_vectors() {
-    let text = include_str!("lean_vrf/known_answer.hex");
+    let text = include_str!("known_answer.hex");
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 4);
     for line in lines {
@@ -309,7 +309,7 @@ fn vrf_known_answer_vectors() {
 /// Shared VRF reject vectors checked identically across Rust and all language bindings.
 #[test]
 fn vrf_known_answer_rejects() {
-    let text = include_str!("lean_vrf/known_answer_rejects.hex");
+    let text = include_str!("known_answer_rejects.hex");
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 11);
     for line in lines {

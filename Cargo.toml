@@ -50,7 +50,7 @@ required-features = ["std"]
 
 [[test]]
 name = "lean_vrf"
-path = "tests/lean_vrf.rs"
+path = "tests/lean_vrf/main.rs"
 required-features = ["std"]
 
 [[bench]]
