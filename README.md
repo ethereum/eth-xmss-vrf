@@ -144,8 +144,6 @@ AMD Ryzen 9 7950X3D (16c/32t) and NVIDIA GeForce RTX 5090:
 | `verify` (pure Rust) | 16.18 µs | — |
 | `verify` (proved `x86_64` asm) | 33.46 µs | — |
 
-Extrapolating linearly from `b=27`, a full `b=32` (`2^32`-leaf) keygen takes ~3.3 h on Ryzen 9 7950X3D (measured: **4m 27s** on RTX 5090).
-
 ## License
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
