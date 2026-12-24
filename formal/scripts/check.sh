@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Verifies all leanXMSS formal proofs and executable gates:
 #   1. Verify `formal/verified_asm/SHA256SUMS` (pinned assembly files match their hashes)
-#   2. Fetch Mathlib cache and build `EthXmssProofs`, `EthXmssChallenge`, and CLIs
+#   2. Fetch Mathlib cache and build `EthXmssProofs`, `EthVrfProofs`, challenges, and CLIs
 #   3. Run `lake comparator` (sandboxed statement, axiom, and kernel check of
-#      `EthXmss/Challenge/{SpecEquiv,X64,Arm}.lean` for all 5 headline theorems)
-#   4. Run `check-xmss-bytes-kat` against `tests/lean_xmss/{known_answer,known_answer_rejects}.hex`
+#      `EthXmss/Challenge/{SpecEquiv,X64,Arm}.lean` and `EthVRF/Challenge/Correctness.lean`)
+#   4. Run `check-xmss-bytes-kat` and `check-vrf-kat` against `tests/{lean_xmss,lean_vrf}/`
 #   5. Run `scripts/faithful.sh` (Kraken's printed programs assemble identically to `formal/verified_asm/*.s`)
 #   6. Verify linked ELF binaries (`check-linked-elf-xmss-{x64,arm}`)
 #
@@ -69,26 +69,35 @@ echo "=== 2. Fetch Mathlib cache and build formal proofs + CLIs ==="
   if [ "$clean_cache" -eq 1 ]; then
     rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/mathlib"
   fi
-  lake build EthXmssProofs EthXmssChallenge check-xmss-bytes-kat check-linked-elf-xmss-x64 check-linked-elf-xmss-arm
+  lake build EthXmssProofs EthXmssChallenge EthVrfProofs EthVrfChallenge check-xmss-bytes-kat check-vrf-kat check-linked-elf-xmss-x64 check-linked-elf-xmss-arm
 )
 
 if [ "$skip_comparator" -eq 0 ]; then
-  echo "=== 3. Run lake comparator (SpecEquiv, X64, Arm) ==="
+  echo "=== 3. Run lake comparator (SpecEquiv, X64, Arm, VRF) ==="
   (
     cd "$formal"
     lake comparator --config comparator-spec.json
     lake comparator --config comparator-x64.json
     lake comparator --config comparator-arm.json
+    lake comparator --config comparator-vrf.json
   )
 fi
 
-echo "=== 4. Run check-xmss-bytes-kat ==="
+echo "=== 4a. Run check-xmss-bytes-kat ==="
 kat_log=$(mktemp)
 trap 'rm -f "$kat_log"' EXIT
 (cd "$formal" && ./.lake/build/bin/check-xmss-bytes-kat "$root/tests/lean_xmss") | tee "$kat_log"
 expected_kat="summary: 23 fixed-size vectors checked (1 valid, 22 invalid), 0 mismatches"
 if [ "$(tail -n 1 "$kat_log")" != "$expected_kat" ]; then
   echo "ERROR: check-xmss-bytes-kat summary mismatch (expected: $expected_kat)" >&2
+  exit 1
+fi
+
+echo "=== 4b. Run check-vrf-kat ==="
+(cd "$formal" && ./.lake/build/bin/check-vrf-kat "$root/tests/lean_vrf") | tee "$kat_log"
+expected_vrf_kat="summary: 15 leanVRF vectors checked (4 valid, 11 invalid), 0 mismatches"
+if [ "$(tail -n 1 "$kat_log")" != "$expected_vrf_kat" ]; then
+  echo "ERROR: check-vrf-kat summary mismatch (expected: $expected_vrf_kat)" >&2
   exit 1
 fi
 

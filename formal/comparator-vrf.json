@@ -1,0 +1,12 @@
+{
+  "challenge_module": "EthVRF.Challenge.Correctness",
+  "solution_module": "EthVRF.Proofs.Correctness",
+  "theorem_names": [
+    "LeanVrf.verify_prove_correct"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}
