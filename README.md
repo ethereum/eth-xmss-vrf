@@ -89,6 +89,8 @@ cargo bench --locked --features gpu --bench gpu_keygen  # GPU keygen (Vulkan / M
 (cd bindings && cargo bench -p proved-xmss)       # Pure Rust vs. proved Linux asm verify
 ```
 
+### NUC14RVH-B
+
 Measured on a **NUC14RVH-B** with an Intel Core Ultra 7 155H (16c/22t) and integrated Intel Arc Graphics (Vulkan), running Ubuntu 24.04.5 LTS (Linux `x86_64`, kernel `7.0.0-43-generic`):
 
 - Source: [`828b375`](https://github.com/ethereum/lean-xmss-signatures/commit/828b375fa5b7d2b7939c0ab479d8f13eee75057a); Rust `1.98.0-nightly (f28ac764c 2026-06-23)`; Mesa `25.2.8`.
@@ -113,6 +115,20 @@ Measured on a **NUC14RVH-B** with an Intel Core Ultra 7 155H (16c/22t) and integ
 | `verify + decode` (pure Rust, native) | 26.79 µs | — |
 | `verify` (pure Rust, portable; bindings benchmark) | 27.43 µs | — |
 | `verify_bytes` (proved `x86_64` asm; bindings benchmark) | 39.98 µs | — |
+
+### Desktop keygen reference: RTX 5090
+
+Historical measurements on an AMD Ryzen 9 7950X3D (16c/32t) and NVIDIA GeForce RTX 5090 (Linux `x86_64`), retained from the [previous README](https://github.com/ethereum/lean-xmss-signatures/blob/828b375fa5b7d2b7939c0ab479d8f13eee75057a/README.md#benchmarks). These were not rerun for the NUC update.
+
+Speedup is the desktop CPU time divided by the RTX 5090 time, not a comparison against the NUC CPU. `—` means no measured value was reported; estimates are omitted.
+
+| Operation | Ryzen 9 7950X3D (native) | RTX 5090 (`wgpu`) | GPU speedup vs. desktop CPU |
+| --- | ---: | ---: | ---: |
+| `keygen b=10` (`2^10` leaves) | 24.7 ms | — | — |
+| `keygen b=12` (`2^12` leaves) | 31.7 ms | 10.4 ms | 3.0× |
+| `keygen b=16` (`2^16` leaves) | 193.1 ms | 10.4 ms | 18.6× |
+| `keygen b=20` (`2^20` leaves) | — | 73.2 ms | — |
+| `keygen b=24` (`2^24` leaves) | — | 1.03 s | — |
 
 ## Specification & Formal Verification
 
