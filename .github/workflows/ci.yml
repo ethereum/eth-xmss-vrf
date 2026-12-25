@@ -123,6 +123,13 @@ jobs:
         run: |
           uv run --extra dev pytest -v tests/
           uv run --extra dev python -m mypy.stubtest --allowlist stubtest_allowlist.txt eth_xmss_vrf
+          uv run --extra dev python -c "import shutil, eth_xmss_vrf.eth_xmss_vrf as m; shutil.copy2(m.__file__, 'eth_xmss_vrf.so')"
+      - name: Upload Linux Python extension for ELF verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-so-linux-x86_64
+          path: bindings/python/eth_xmss_vrf.so
+          retention-days: 1
 
   node:
     name: Node.js bindings
@@ -144,6 +151,12 @@ jobs:
           npm ci
           npm run build
           npm test
+      - name: Upload Linux Node.js addon for ELF verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: node-addon-linux-x86_64
+          path: bindings/node/eth_xmss_vrf_node.linux-x64-gnu.node
+          retention-days: 1
 
   java:
     name: Java bindings
@@ -222,7 +235,7 @@ jobs:
 
   formal:
     name: Formal verification (Lean 4)
-    needs: bindings-rust
+    needs: [bindings-rust, python, node]
     # Use the ethereum org's large runner for trusted same-repo branches/PRs; fall back to
     # ubuntu-latest for fork PRs so untrusted code never executes on self-hosted runners.
     runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted-ghr", "size-gigachungus-x64"]') || 'ubuntu-latest' }}
@@ -255,12 +268,22 @@ jobs:
           path: staged-so/x86_64
       - uses: actions/download-artifact@v4
         with:
+          name: python-so-linux-x86_64
+          path: staged-so/x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          name: node-addon-linux-x86_64
+          path: staged-so/x86_64
+      - uses: actions/download-artifact@v4
+        with:
           name: native-so-linux-aarch64
           path: staged-so/aarch64
       - name: Run formal verification checks
         run: |
           ./formal/scripts/check.sh \
             --x64-so staged-so/x86_64/libeth_xmss_vrf_native.so \
+            --x64-so staged-so/x86_64/eth_xmss_vrf.so \
+            --x64-so staged-so/x86_64/eth_xmss_vrf_node.linux-x64-gnu.node \
             --arm-so staged-so/aarch64/libeth_xmss_vrf_native.so \
             --require-linked-elf \
             --clean-cache

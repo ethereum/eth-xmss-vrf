@@ -9,7 +9,7 @@
 #   6. Verify linked ELF binaries (`check-linked-elf-xmss-{x64,arm}`)
 #
 # Usage:
-#   ./formal/scripts/check.sh [--x64-so PATH] [--arm-so PATH] [--require-linked-elf]
+#   ./formal/scripts/check.sh [--x64-so PATH]... [--arm-so PATH]... [--require-linked-elf]
 #                             [--clean-cache] [--skip-comparator]
 set -euo pipefail
 
@@ -17,8 +17,8 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 formal=$(cd "$here/.." && pwd)
 root=$(cd "$formal/.." && pwd)
 
-x64_so=""
-arm_so=""
+x64_sos=()
+arm_sos=()
 require_linked_elf=0
 clean_cache=0
 skip_comparator=0
@@ -26,11 +26,11 @@ skip_comparator=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --x64-so)
-      x64_so="${2:?--x64-so requires a path}"
+      x64_sos+=("${2:?--x64-so requires a path}")
       shift 2
       ;;
     --arm-so)
-      arm_so="${2:?--arm-so requires a path}"
+      arm_sos+=("${2:?--arm-so requires a path}")
       shift 2
       ;;
     --require-linked-elf)
@@ -108,18 +108,22 @@ checked_elf=0
 x64_checker="$formal/.lake/build/bin/check-linked-elf-xmss-x64"
 arm_checker="$formal/.lake/build/bin/check-linked-elf-xmss-arm"
 
-if [ -n "$x64_so" ]; then
-  echo "=== 6. Verify linked x86_64 shared library ==="
-  "$x64_checker" "$x64_so"
-  checked_elf=1
+if [ "${#x64_sos[@]}" -gt 0 ]; then
+  for so in "${x64_sos[@]}"; do
+    echo "=== 6. Verify linked x86_64 binary: $so ==="
+    "$x64_checker" "$so"
+    checked_elf=1
+  done
 fi
-if [ -n "$arm_so" ]; then
-  echo "=== 6. Verify linked aarch64 shared library ==="
-  "$arm_checker" "$arm_so"
-  checked_elf=1
+if [ "${#arm_sos[@]}" -gt 0 ]; then
+  for so in "${arm_sos[@]}"; do
+    echo "=== 6. Verify linked aarch64 binary: $so ==="
+    "$arm_checker" "$so"
+    checked_elf=1
+  done
 fi
 
-if [ -z "$x64_so" ] && [ -z "$arm_so" ] && [ "$(uname -s)" = "Linux" ]; then
+if [ "${#x64_sos[@]}" -eq 0 ] && [ "${#arm_sos[@]}" -eq 0 ] && [ "$(uname -s)" = "Linux" ]; then
   case "$(uname -m)" in
     x86_64)  checker="$x64_checker"; node_glob="*linux-x64*.node" ;;
     aarch64) checker="$arm_checker"; node_glob="*linux-arm64*.node" ;;

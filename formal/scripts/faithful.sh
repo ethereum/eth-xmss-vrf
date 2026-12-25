@@ -21,8 +21,8 @@ for spec in \
   IFS=: read -r mode entry prefix extra <<<"$spec"
   for arch in arm x64; do
     case $arch in
-      arm) target=aarch64-unknown-linux-musl rustc=$out/${prefix}-aarch64.s ;;
-      x64) target=x86_64-unknown-linux-musl rustc=$out/${prefix}-x86_64.s ;;
+      arm) target=aarch64-unknown-linux-musl; rustc=$out/${prefix}-aarch64.s; as_flags=() ;;
+      x64) target=x86_64-unknown-linux-musl;  rustc=$out/${prefix}-x86_64.s;  as_flags=(-Wa,-mrelax-relocations=no) ;;
     esac
     printer=$formal/.lake/build/bin/print-rustc-code-$arch
     "$printer" "$mode" "$tmp/$mode-$arch-ingested.s"
@@ -36,8 +36,8 @@ for spec in \
       entries=()
       for name in "${names[@]}"; do entries+=(--entry "$name"); done
     fi
-    clang --target=$target -c "$tmp/$mode-$arch-ingested.s" -o "$tmp/$mode-$arch-ingested.o"
-    clang --target=$target -c "$rustc" -o "$tmp/$mode-$arch-rustc.o"
+    clang --target="$target" "${as_flags[@]}" -c "$tmp/$mode-$arch-ingested.s" -o "$tmp/$mode-$arch-ingested.o"
+    clang --target="$target" "${as_flags[@]}" -c "$rustc" -o "$tmp/$mode-$arch-rustc.o"
     # shellcheck disable=SC2086
     python3 "$here/compare.py" "${entries[@]}" $extra "$tmp/$mode-$arch-rustc.o" "$tmp/$mode-$arch-ingested.o" || status=1
   done

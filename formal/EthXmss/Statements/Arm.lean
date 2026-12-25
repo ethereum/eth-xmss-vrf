@@ -69,16 +69,6 @@ def ReadOnlyBuf (dmem : DataMem) (addr : BitVec 64) (bytes : List UInt8)
   BytesAt dmem addr bytes ∧ NoWrap addr bytes.length ∧
     Apart addr bytes.length (stackBottom initState stackSize) stackSize
 
-/-- Return address (`X30`) lies outside every placed directive of `Fs`, ensuring `Eventually`
-cannot stop at an instruction inside the called functions before they return. -/
-def RetOutside [NativeRustcArm.Host] (m : MachineData) (Fs : List (List Directive)) : Prop :=
-  ∀ F ∈ Fs, ∀ k, Placed F k → ∀ j < F.length, retOf m ≠ NativeRustcArm.Host.addrOf (k + j)
-
-/-- The seven core functions executed by `xmss_verify`. -/
-abbrev verifyCodes : List (List Directive) :=
-  [Xmss.XmssVerify.code, Common.Memcpy.code, Common.Memset.code, Common.KeccakF.code,
-    Common.Update.code, Common.Finalize.code, Common.Hash.code]
-
 /-- All seven core functions (`xmss_verify` and its six callees) are placed in `Host.prog`. -/
 structure CorePlaced [NativeRustcArm.Host] : Prop where
   verify   : ∃ k, Placed Xmss.XmssVerify.code k
@@ -90,11 +80,10 @@ structure CorePlaced [NativeRustcArm.Host] : Prop where
   hash     : ∃ k, Placed Common.Hash.code k
 
 /-- Common precondition for AArch64 `xmss_verify` and valid `xmss_verify_checked`. -/
-def VerifyPre [NativeRustcArm.Host] (stackSize : Nat) (codes : List (List Directive))
+def VerifyPre [Labels] (stackSize : Nat)
     (pkAddr msgAddr sigAddr : MachineData → BitVec 64)
     (pkBytes : Vector UInt8 pkSize) (msgBytes : Vector UInt8 msgSize)
     (sigBytes : Vector UInt8 sigSize) (initState : MachineData) : Prop :=
-  RetOutside initState codes ∧
   StackOk initState stackSize ∧
   ReadOnlyBuf initState.dmem roundConstsAddr roundConstsBytes initState stackSize ∧
   ReadOnlyBuf initState.dmem framedContextAddr framedContextBytes initState stackSize ∧
@@ -134,7 +123,7 @@ def RunConfined [NativeRustcArm.Host] (entry : Label) (initState : MachineData)
 def VerifyCorrectOn [NativeRustcArm.Host] : Prop :=
   ∀ (pkBytes : Vector UInt8 pkSize) (msgBytes : Vector UInt8 msgSize)
     (sigBytes : Vector UInt8 sigSize) (initState : MachineData),
-    VerifyPre xmssStackSize verifyCodes
+    VerifyPre xmssStackSize
       (·.regs.X0.toBitVec) (·.regs.X1.toBitVec) (·.regs.X2.toBitVec)
       pkBytes msgBytes sigBytes initState →
     Eventually (step1 NativeRustcArm.Host.exe)
@@ -146,7 +135,7 @@ def VerifyCorrectOn [NativeRustcArm.Host] : Prop :=
 def VerifyConfinedOn [NativeRustcArm.Host] : Prop :=
   ∀ (pkBytes : Vector UInt8 pkSize) (msgBytes : Vector UInt8 msgSize)
     (sigBytes : Vector UInt8 sigSize) (initState : MachineData),
-    VerifyPre xmssStackSize verifyCodes
+    VerifyPre xmssStackSize
       (·.regs.X0.toBitVec) (·.regs.X1.toBitVec) (·.regs.X2.toBitVec)
       pkBytes msgBytes sigBytes initState →
     RunConfined NativeRustcArm.Xmss.XmssVerify.entryLabel initState
@@ -157,7 +146,6 @@ def VerifyConfinedOn [NativeRustcArm.Host] : Prop :=
 /-- Invalid pointer/length rejection by AArch64 `xmss_verify_checked`, confined to empty data memory. -/
 def VerifyCheckedInvalidOn [NativeRustcArm.Host] : Prop :=
   ∀ (initState : MachineData) (errCode : Nat),
-    RetOutside initState [NativeRustcArm.Xmss.XmssVerifyChecked.code] →
     checkedErrorCode initState.regs.X0.toBitVec initState.regs.X1.toBitVec
       initState.regs.X2.toBitVec initState.regs.X3.toBitVec
       initState.regs.X4.toBitVec initState.regs.X5.toBitVec = some errCode →
@@ -174,7 +162,6 @@ def VerifyCheckedInvalidOn [NativeRustcArm.Host] : Prop :=
 /-- Full-memory invalid pointer/length rejection by AArch64 `xmss_verify_checked` on `Host`. -/
 def VerifyCheckedInvalidCorrectOn [NativeRustcArm.Host] : Prop :=
   ∀ (initState : MachineData) (errCode : Nat),
-    RetOutside initState [NativeRustcArm.Xmss.XmssVerifyChecked.code] →
     checkedErrorCode initState.regs.X0.toBitVec initState.regs.X1.toBitVec
       initState.regs.X2.toBitVec initState.regs.X3.toBitVec
       initState.regs.X4.toBitVec initState.regs.X5.toBitVec = some errCode →
@@ -193,7 +180,7 @@ def VerifyCheckedValidConfinedOn [NativeRustcArm.Host] : Prop :=
     checkedErrorCode initState.regs.X0.toBitVec initState.regs.X1.toBitVec
       initState.regs.X2.toBitVec initState.regs.X3.toBitVec
       initState.regs.X4.toBitVec initState.regs.X5.toBitVec = none →
-    VerifyPre checkedStackSize (NativeRustcArm.Xmss.XmssVerifyChecked.code :: verifyCodes)
+    VerifyPre checkedStackSize
       (·.regs.X0.toBitVec) (·.regs.X2.toBitVec) (·.regs.X4.toBitVec)
       pkBytes msgBytes sigBytes initState →
     RunConfined NativeRustcArm.Xmss.XmssVerifyChecked.entryLabel initState
@@ -208,7 +195,7 @@ def VerifyCheckedValidCorrectOn [NativeRustcArm.Host] : Prop :=
     checkedErrorCode initState.regs.X0.toBitVec initState.regs.X1.toBitVec
       initState.regs.X2.toBitVec initState.regs.X3.toBitVec
       initState.regs.X4.toBitVec initState.regs.X5.toBitVec = none →
-    VerifyPre checkedStackSize (NativeRustcArm.Xmss.XmssVerifyChecked.code :: verifyCodes)
+    VerifyPre checkedStackSize
       (·.regs.X0.toBitVec) (·.regs.X2.toBitVec) (·.regs.X4.toBitVec)
       pkBytes msgBytes sigBytes initState →
     Eventually (step1 NativeRustcArm.Host.exe)

@@ -652,8 +652,12 @@ def parse (bs : ByteArray) : Except String File := do
   let symtab ← collectSymtab bs shdrs
   let (dynsym, relas) ← parseDynamic bs ehdr phdrs shdrs
   for r in relas do
-    if (relaWidth ehdr.eMachine dynsym r).isNone then
+    match relaWidth ehdr.eMachine dynsym r with
+    | none =>
       throw s!"unsupported dynamic relocation type {r.rType} at {hexNat r.offset}"
+    | some w =>
+      if r.offset + w ≥ 2 ^ 64 then
+        throw s!"dynamic relocation at {hexNat r.offset} (+ {w} B) wraps 64-bit address space"
   pure { bytes := bs, ehdr, phdrs, shdrs, symtab, dynsym, relas }
 
 /-- Minimum Linux page size (`4096` bytes) for `PT_LOAD` and `PT_GNU_RELRO` page checks. -/
@@ -747,9 +751,10 @@ def File.hasNonExecStack (f : File) : Bool :=
   | _ => false
 
 /-- Check that `[vaddr, vaddr + size)` is fully protected by a unique `PT_GNU_RELRO` segment.
-Matches `glibc`/`musl` dynamic loader behavior: requires exactly one `PT_GNU_RELRO` header and
-full `page` containment inside `[alignDown(p_vaddr), alignDown(p_vaddr + p_memsz))`, rejecting
-duplicate RELRO headers and partial tail pages that remain writable after `mprotect`. -/
+Matches `glibc`/`musl` dynamic loader behavior: requires exactly one `PT_GNU_RELRO` header with
+non-wrapping 64-bit bounds covered by a `PT_LOAD` segment and full `page` containment inside
+`[alignDown(p_vaddr), alignDown(p_vaddr + p_memsz))`, rejecting duplicate RELRO headers, wrapping
+or unmapped RELRO headers, and partial tail pages that remain writable after `mprotect`. -/
 def File.inRelro (f : File) (vaddr size : Nat) (page : Nat := PAGE_SIZE) : Bool :=
   match f.phdrs.filter (fun p => p.pType == PT_GNU_RELRO) with
   | [p] =>
@@ -757,17 +762,25 @@ def File.inRelro (f : File) (vaddr size : Nat) (page : Nat := PAGE_SIZE) : Bool 
     let relroEnd := pageAlignDown (p.pVaddr + p.pMemsz) page
     let slotStart := pageAlignDown vaddr page
     let slotEnd := pageAlignUp (vaddr + size) page
+    let coveredByLoad := f.loadSegments.any fun q =>
+      decide (pageAlignDown q.pVaddr page ≤ relroStart) &&
+      decide (relroEnd ≤ pageAlignUp (q.pVaddr + q.pMemsz) page)
+    decide (p.pMemsz > 0) &&
+    decide (p.pVaddr + p.pMemsz < 2 ^ 64) &&
     decide (p.pVaddr ≤ vaddr) &&
     decide (vaddr + size ≤ p.pVaddr + p.pMemsz) &&
     decide (relroStart ≤ slotStart) &&
-    decide (slotEnd ≤ relroEnd)
+    decide (slotEnd ≤ relroEnd) &&
+    coveredByLoad
   | _ => false
 
 /-- Whether relocation `r`, which writes `relaWidth` bytes at `r.offset`, may write a byte of
-`[vaddr, vaddr + size)`. A type without a width touches every range. -/
+`[vaddr, vaddr + size)`. A type without a width or a 64-bit-wrapping range touches every range. -/
 def File.relaTouches (f : File) (vaddr size : Nat) (r : Rela) : Bool :=
   match relaWidth f.ehdr.eMachine f.dynsym r with
-  | some w => !decide (r.offset + w ≤ vaddr ∨ vaddr + size ≤ r.offset)
+  | some w =>
+    decide (r.offset + w ≥ 2 ^ 64 ∨ vaddr + size ≥ 2 ^ 64) ||
+      !decide (r.offset + w ≤ vaddr ∨ vaddr + size ≤ r.offset)
   | none => true
 
 /-- Check that no dynamic relocation touches `[vaddr, vaddr + size)` (`relaTouches`). -/
@@ -866,10 +879,14 @@ slot must lie in a segment without `PF_W`, and on `ET_EXEC`, where nothing appli
 relocation may touch it. -/
 def File.resolveGotSlot (f : File) (slotVaddr : Nat) (relativeType : UInt32 := R_X86_64_RELATIVE)
     (page : Nat := PAGE_SIZE) : Except String Nat := do
+  if slotVaddr + 8 ≥ 2 ^ 64 then
+    throw s!"GOT slot {hexNat slotVaddr} wraps 64-bit address space"
   let some flags := f.vaddrFlags slotVaddr 8
     | throw s!"GOT slot {hexNat slotVaddr} not in any PT_LOAD segment"
   if f.phdrs.any fun p =>
-      p.pType == PT_DYNAMIC && !decide (p.pVaddr + p.pMemsz ≤ slotVaddr ∨ slotVaddr + 8 ≤ p.pVaddr) then
+      p.pType == PT_DYNAMIC &&
+      (decide (p.pVaddr + p.pMemsz ≥ 2 ^ 64) ||
+        !decide (p.pVaddr + p.pMemsz ≤ slotVaddr ∨ slotVaddr + 8 ≤ p.pVaddr)) then
     throw s!"GOT slot {hexNat slotVaddr} overlaps PT_DYNAMIC, which the loader writes with no \
       relocation"
   if (flags &&& PF_W) != 0 then
@@ -878,7 +895,8 @@ def File.resolveGotSlot (f : File) (slotVaddr : Nat) (relativeType : UInt32 := R
         PT_LOAD segment"
     if !f.inRelro slotVaddr 8 page then
       throw s!"writable GOT slot {hexNat slotVaddr} is not covered by PT_GNU_RELRO"
-    if f.lazyBindWords.any fun w => !decide (w + 8 ≤ slotVaddr ∨ slotVaddr + 8 ≤ w) then
+    if f.lazyBindWords.any fun w =>
+        decide (w + 8 ≥ 2 ^ 64) || !decide (w + 8 ≤ slotVaddr ∨ slotVaddr + 8 ≤ w) then
       throw s!"writable GOT slot {hexNat slotVaddr} overlaps GOT[1], GOT[2] or the DT_TLSDESC_GOT \
         word, which lazy binding writes with no relocation"
   let touching := f.relas.filter (f.relaTouches slotVaddr 8)
