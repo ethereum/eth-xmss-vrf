@@ -104,6 +104,10 @@ def ArmElfLayout.structuralOk (spec : ArmElfSpec) (lay : ArmElfLayout) : Bool :=
   flatSecsOk l secs 0 &&
   allDistinct ((progLabels prog).map labelKey)
 
+/-- Minimum AArch64 instruction alignment: all A64 instructions are 4-byte aligned, and branching
+to an unaligned PC raises an alignment fault. -/
+abbrev functionAlign : Nat := 4
+
 /-- Check ELF bytes, segment permissions, decoded AArch64 instructions, and `.rodata` bytes. -/
 def verifyArmElfBytes (spec : ArmElfSpec) (elfBytes : ByteArray) (lay : ArmElfLayout)
     (allowAdrpRelax : Bool := false) : Except String Unit := do
@@ -121,6 +125,8 @@ def verifyArmElfBytes (spec : ArmElfSpec) (elfBytes : ByteArray) (lay : ArmElfLa
   let lookup (l : Label) : Option Nat := (labels.find? (fun p => p.1 == l)).map (·.2)
   for ((name, prog), vaddr) in spec.codeFns.zip lay.codeAddrs do
     let sz := countArmInstrs prog * 4
+    if vaddr % functionAlign != 0 then
+      throw s!"code section `{name}` at {hexNat vaddr} is not {functionAlign}-byte aligned"
     if !elf.isExecNonWritable vaddr sz then
       throw s!"code section `{name}` at {hexNat vaddr} ({sz} B) is not PF_X && !PF_W"
     if !elf.noRelasInRange vaddr sz then
