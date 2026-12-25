@@ -24,12 +24,12 @@ import {
   xmssVerify,
 } from '@ethereum/eth-xmss-vrf'
 
-const xmssKey = await XmssSecretKey.fromSeedPruned(new Uint8Array(SEED_LEN).fill(1), 4)
+const xmssKey = await XmssSecretKey.fromSeed(new Uint8Array(SEED_LEN).fill(1), 4)
 const message = new Uint8Array(XMSS_MESSAGE_LEN).fill(0x42)
 const signature = await xmssKey.sign(message, 0)
 const validSig = xmssVerify(xmssKey.publicKey, message, signature)
 
-const vrfKey = await VrfSecretKey.fromSeedPruned(new Uint8Array(SEED_LEN).fill(9), 100, 199)
+const vrfKey = await VrfSecretKey.fromSeed(new Uint8Array(SEED_LEN).fill(9), 100, 199)
 const proof = await vrfKey.prove(150)
 const validVrf = vrfVerify(vrfKey.publicKey, 150, proof)
 ```

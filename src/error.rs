@@ -19,10 +19,10 @@ pub enum Error {
         actual: usize,
     },
 
-    /// A leanXMSS key was asked to prune with `b > 32`.
-    InvalidPruning {
-        /// The `b` passed to [`xmss::SecretKey::from_seed_pruned`](crate::xmss::SecretKey::from_seed_pruned).
-        b: u32,
+    /// A leanXMSS key was requested with `log_lifetime > 32`.
+    InvalidLogLifetime {
+        /// The `log_lifetime` passed to [`xmss::SecretKey::from_seed`](crate::xmss::SecretKey::from_seed).
+        log_lifetime: u32,
     },
 
     /// A VRF key was asked to cover an empty slot range (`first > last`).
@@ -74,7 +74,9 @@ impl fmt::Display for Error {
                 expected,
                 actual,
             } => write!(f, "{encoding} must be {expected} bytes, got {actual}"),
-            Self::InvalidPruning { b } => write!(f, "leanXMSS pruning b = {b} is above 32"),
+            Self::InvalidLogLifetime { log_lifetime } => {
+                write!(f, "leanXMSS log_lifetime = {log_lifetime} is above 32")
+            }
             Self::InvalidVrfRange { first, last } => {
                 write!(f, "VRF slot range from {first} to {last} is empty")
             }
@@ -107,14 +109,10 @@ impl core::error::Error for Error {}
 pub enum Encoding {
     /// A 40-byte leanXMSS public key.
     XmssPublicKey,
-    /// A 32-byte leanXMSS secret key (seed).
-    XmssSecretKey,
     /// A 2264-byte leanXMSS signature.
     XmssSignature,
     /// A 40-byte VRF public key (root).
     VrfPublicKey,
-    /// A 32-byte VRF secret key (seed).
-    VrfSecretKey,
     /// A 1320-byte VRF proof.
     VrfProof,
 }
@@ -123,10 +121,8 @@ impl fmt::Display for Encoding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::XmssPublicKey => "leanXMSS public key",
-            Self::XmssSecretKey => "leanXMSS secret key",
             Self::XmssSignature => "leanXMSS signature",
             Self::VrfPublicKey => "VRF public key",
-            Self::VrfSecretKey => "VRF secret key",
             Self::VrfProof => "VRF proof",
         })
     }

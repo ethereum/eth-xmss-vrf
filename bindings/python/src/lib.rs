@@ -29,7 +29,7 @@ impl Drop for ZeroizingSeed {
 fn api_error(error: Error) -> PyErr {
     match error {
         Error::InvalidLength { .. }
-        | Error::InvalidPruning { .. }
+        | Error::InvalidLogLifetime { .. }
         | Error::InvalidVrfRange { .. }
         | Error::InvalidCache
         | Error::InvalidLeafIndex { .. }
@@ -70,34 +70,21 @@ struct PyXmssSecretKey {
 
 #[pymethods]
 impl PyXmssSecretKey {
-    /// Derives a full key from its 32-byte seed.
+    /// Derives a key with leaf indices `[0, 2^log_lifetime - 1]` (pass `32` for the full tree).
+    ///
+    /// Never reuse one seed with two lifetimes. Fails if `log_lifetime > 32`.
     #[classmethod]
-    fn from_seed(_cls: &Bound<'_, PyType>, py: Python<'_>, seed: &[u8]) -> PyResult<Self> {
-        let seed = ZeroizingSeed(fixed(seed, "seed")?);
-        Ok(Self {
-            inner: native(py, move || xmss::SecretKey::from_seed(seed.0))?,
-        })
-    }
-
-    /// Derives a pruned key with leaf indices `[0, 2^b - 1]`. Fails if `b > 32`.
-    #[classmethod]
-    fn from_seed_pruned(
+    fn from_seed(
         _cls: &Bound<'_, PyType>,
         py: Python<'_>,
         seed: &[u8],
-        b: u32,
+        log_lifetime: u32,
     ) -> PyResult<Self> {
         let seed = ZeroizingSeed(fixed(seed, "seed")?);
         Ok(Self {
-            inner: native(py, move || xmss::SecretKey::from_seed_pruned(seed.0, b))?
+            inner: native(py, move || xmss::SecretKey::from_seed(&seed.0, log_lifetime))?
                 .map_err(api_error)?,
         })
-    }
-
-    /// Decodes a full key from its 32-byte seed (alias of `from_seed`).
-    #[classmethod]
-    fn from_bytes(cls: &Bound<'_, PyType>, py: Python<'_>, data: &[u8]) -> PyResult<Self> {
-        Self::from_seed(cls, py, data)
     }
 
     /// Loads a key from its 32-byte seed, authentic 40-byte public key, and tree cache.
@@ -113,7 +100,7 @@ impl PyXmssSecretKey {
         let seed = ZeroizingSeed(fixed(seed, "seed")?);
         Ok(Self {
             inner: native(py, move || {
-                xmss::SecretKey::from_cache_bytes(seed.0, &public_key, cache)
+                xmss::SecretKey::from_cache_bytes(&seed.0, &public_key, cache)
             })?
             .map_err(api_error)?,
         })
@@ -194,18 +181,12 @@ struct PyVrfSecretKey {
 
 #[pymethods]
 impl PyVrfSecretKey {
-    /// Derives a full VRF key from its 32-byte seed.
+    /// Derives a VRF key over inclusive slots `[first, last]` (pass `0, 2**32 - 1` for the full
+    /// tree).
+    ///
+    /// Never reuse one seed with two slot ranges. Fails if `first > last`.
     #[classmethod]
-    fn from_seed(_cls: &Bound<'_, PyType>, py: Python<'_>, seed: &[u8]) -> PyResult<Self> {
-        let seed = ZeroizingSeed(fixed(seed, "seed")?);
-        Ok(Self {
-            inner: native(py, move || vrf::SecretKey::from_seed(seed.0))?,
-        })
-    }
-
-    /// Derives a pruned VRF key over inclusive slots `[first, last]`. Fails if `first > last`.
-    #[classmethod]
-    fn from_seed_pruned(
+    fn from_seed(
         _cls: &Bound<'_, PyType>,
         py: Python<'_>,
         seed: &[u8],
@@ -214,17 +195,9 @@ impl PyVrfSecretKey {
     ) -> PyResult<Self> {
         let seed = ZeroizingSeed(fixed(seed, "seed")?);
         Ok(Self {
-            inner: native(py, move || {
-                vrf::SecretKey::from_seed_pruned(seed.0, first..=last)
-            })?
-            .map_err(api_error)?,
+            inner: native(py, move || vrf::SecretKey::from_seed(&seed.0, first..=last))?
+                .map_err(api_error)?,
         })
-    }
-
-    /// Decodes a full VRF key from its 32-byte seed (alias of `from_seed`).
-    #[classmethod]
-    fn from_bytes(cls: &Bound<'_, PyType>, py: Python<'_>, data: &[u8]) -> PyResult<Self> {
-        Self::from_seed(cls, py, data)
     }
 
     /// Loads a VRF key from its 32-byte seed, authentic 40-byte public key (root), and cache.
@@ -240,7 +213,7 @@ impl PyVrfSecretKey {
         let seed = ZeroizingSeed(fixed(seed, "seed")?);
         Ok(Self {
             inner: native(py, move || {
-                vrf::SecretKey::from_cache_bytes(seed.0, &public_key, cache)
+                vrf::SecretKey::from_cache_bytes(&seed.0, &public_key, cache)
             })?
             .map_err(api_error)?,
         })

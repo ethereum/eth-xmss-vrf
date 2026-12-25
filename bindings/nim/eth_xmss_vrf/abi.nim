@@ -50,11 +50,9 @@ proc exvLastError*(output: ptr ExvBuffer): int32 {.importc: "exv_last_error", he
 proc exvBufferFree*(data: ptr byte, len: csize_t) {.importc: "exv_buffer_free", header: exvHeader.}
 
 # XMSS
-proc exvXmssSecretKeyFromBytes*(data: ptr byte, len: csize_t, output: ptr ptr ExvXmssSecretKey): int32 {.
-  importc: "exv_xmss_secret_key_from_bytes", header: exvHeader.}
-proc exvXmssSecretKeyFromSeedPruned*(
-  seed: ptr byte, seedLen: csize_t, b: uint32, output: ptr ptr ExvXmssSecretKey): int32 {.
-  importc: "exv_xmss_secret_key_from_seed_pruned", header: exvHeader.}
+proc exvXmssSecretKeyFromSeed*(
+  seed: ptr byte, seedLen: csize_t, logLifetime: uint32, output: ptr ptr ExvXmssSecretKey): int32 {.
+  importc: "exv_xmss_secret_key_from_seed", header: exvHeader.}
 proc exvXmssSecretKeyToBytes*(key: ptr ExvXmssSecretKey, output: ptr ExvBuffer): int32 {.
   importc: "exv_xmss_secret_key_to_bytes", header: exvHeader.}
 proc exvXmssSecretKeyCacheToBytes*(key: ptr ExvXmssSecretKey, output: ptr ExvBuffer): int32 {.
@@ -79,11 +77,9 @@ proc exvXmssVerify*(
   importc: "exv_xmss_verify", header: exvHeader.}
 
 # VRF
-proc exvVrfSecretKeyFromBytes*(data: ptr byte, len: csize_t, output: ptr ptr ExvVrfSecretKey): int32 {.
-  importc: "exv_vrf_secret_key_from_bytes", header: exvHeader.}
-proc exvVrfSecretKeyFromSeedPruned*(
+proc exvVrfSecretKeyFromSeed*(
   seed: ptr byte, seedLen: csize_t, first, last: uint32, output: ptr ptr ExvVrfSecretKey): int32 {.
-  importc: "exv_vrf_secret_key_from_seed_pruned", header: exvHeader.}
+  importc: "exv_vrf_secret_key_from_seed", header: exvHeader.}
 proc exvVrfSecretKeyToBytes*(key: ptr ExvVrfSecretKey, output: ptr ExvBuffer): int32 {.
   importc: "exv_vrf_secret_key_to_bytes", header: exvHeader.}
 proc exvVrfSecretKeyCacheToBytes*(key: ptr ExvVrfSecretKey, output: ptr ExvBuffer): int32 {.

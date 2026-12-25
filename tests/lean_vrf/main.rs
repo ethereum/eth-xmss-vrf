@@ -52,7 +52,7 @@ const ROOTS: [&str; 9] = [
 #[test]
 fn vrf_many_cached_nodes() {
     let slots = 12_345..=162_344;
-    let key = SecretKey::from_seed_pruned(seed(), slots.clone()).unwrap();
+    let key = SecretKey::from_seed(&seed(), slots.clone()).unwrap();
     let pk = key.public_key();
     assert_eq!(
         hex(&pk.to_bytes()),
@@ -68,7 +68,7 @@ fn vrf_many_cached_nodes() {
 /// The root every binding's tests pin.
 #[test]
 fn vrf_shared_binding_vector() {
-    let key = SecretKey::from_seed_pruned([9; 32], 100..=199).unwrap();
+    let key = SecretKey::from_seed(&[9; 32], 100..=199).unwrap();
     assert_eq!(
         hex(&key.public_key().to_bytes()),
         "7ceb04e3aeec914e9a1b97242e35cd77040a0585a85e44e87aaf217fe81494d340caab218024afca"
@@ -80,11 +80,11 @@ fn vrf_bounds_and_64bit_slot_binding() {
     #[allow(clippy::reversed_empty_ranges)]
     let empty = 5..=4;
     assert_eq!(
-        SecretKey::from_seed_pruned(seed(), empty).unwrap_err(),
+        SecretKey::from_seed(&seed(), empty).unwrap_err(),
         Error::InvalidVrfRange { first: 5, last: 4 }
     );
 
-    let key = SecretKey::from_seed_pruned(seed(), 0..=15).unwrap();
+    let key = SecretKey::from_seed(&seed(), 0..=15).unwrap();
     let pk = key.public_key();
     let proof = key.prove(9).unwrap();
     assert_eq!(pk.verify(9, &proof).unwrap(), proof.output());
@@ -103,7 +103,7 @@ fn vrf_bounds_and_64bit_slot_binding() {
 #[test]
 fn vrf_cache_bytes_round_trip_and_reject_tampering() {
     for (slots, expected) in RANGES.into_iter().zip(ROOTS) {
-        let built = SecretKey::from_seed_pruned(seed(), slots.clone()).unwrap();
+        let built = SecretKey::from_seed(&seed(), slots.clone()).unwrap();
         let (cache, pk) = (built.cache_to_bytes(), built.public_key());
         let secret = built.prove(*slots.start()).unwrap().output();
         assert!(
@@ -111,7 +111,7 @@ fn vrf_cache_bytes_round_trip_and_reject_tampering() {
             "{slots:?}: the cache holds a secret"
         );
 
-        let key = SecretKey::from_cache_bytes(seed(), &pk, &cache).unwrap();
+        let key = SecretKey::from_cache_bytes(&seed(), &pk, &cache).unwrap();
         assert_eq!(hex(&key.public_key().to_bytes()), expected, "{slots:?}");
         assert_eq!(key.cache_to_bytes(), cache);
         assert_eq!(
@@ -121,19 +121,19 @@ fn vrf_cache_bytes_round_trip_and_reject_tampering() {
 
         let zero_pk = PublicKey::from([0u8; PUBLIC_KEY_LEN]);
         assert_eq!(
-            SecretKey::from_cache_bytes(seed(), &zero_pk, &cache).unwrap_err(),
+            SecretKey::from_cache_bytes(&seed(), &zero_pk, &cache).unwrap_err(),
             Error::InvalidCache
         );
         assert_eq!(
-            SecretKey::from_cache_bytes([0; 32], &pk, &cache).unwrap_err(),
+            SecretKey::from_cache_bytes(&[0; 32], &pk, &cache).unwrap_err(),
             Error::InvalidCache
         );
         assert_eq!(
-            SecretKey::from_cache_bytes(seed(), &pk, &cache[..cache.len() - 1]).unwrap_err(),
+            SecretKey::from_cache_bytes(&seed(), &pk, &cache[..cache.len() - 1]).unwrap_err(),
             Error::InvalidCache
         );
         assert_eq!(
-            SecretKey::from_cache_bytes(seed(), &pk, &[&cache[..], &[0; 40]].concat()).unwrap_err(),
+            SecretKey::from_cache_bytes(&seed(), &pk, &[&cache[..], &[0; 40]].concat()).unwrap_err(),
             Error::InvalidCache
         );
 
@@ -147,7 +147,7 @@ fn vrf_cache_bytes_round_trip_and_reject_tampering() {
         ] {
             let wrong_range = [&first.to_le_bytes(), &last.to_le_bytes(), &cache[8..]].concat();
             assert_eq!(
-                SecretKey::from_cache_bytes(seed(), &pk, &wrong_range).unwrap_err(),
+                SecretKey::from_cache_bytes(&seed(), &pk, &wrong_range).unwrap_err(),
                 Error::InvalidCache,
                 "{slots:?} loaded as {first}..={last}"
             );
@@ -157,7 +157,7 @@ fn vrf_cache_bytes_round_trip_and_reject_tampering() {
 
 #[test]
 fn vrf_debug_never_leaks_seed() {
-    let key = SecretKey::from_seed_pruned([0xab; 32], 0..=3).unwrap();
+    let key = SecretKey::from_seed(&[0xab; 32], 0..=3).unwrap();
     let debug = format!("{key:?}");
     assert!(!debug.contains("171"));
     assert!(!debug.contains("ab"));
@@ -188,7 +188,7 @@ fn vrf_known_answer_vectors() {
         let expected_pk = PublicKey::from_bytes(&unhex(parts[5])).unwrap();
         let expected_proof = Proof::from_bytes(&unhex(parts[6])).unwrap();
 
-        let key = SecretKey::from_seed_pruned(seed_bytes, first..=last).unwrap();
+        let key = SecretKey::from_seed(&seed_bytes, first..=last).unwrap();
         assert_eq!(key.public_key(), expected_pk, "{name}");
         assert_eq!(key.slots(), first..=last, "{name}");
 
@@ -201,7 +201,7 @@ fn vrf_known_answer_vectors() {
         );
 
         let cache = key.cache_to_bytes();
-        let loaded = SecretKey::from_cache_bytes(seed_bytes, &expected_pk, &cache).unwrap();
+        let loaded = SecretKey::from_cache_bytes(&seed_bytes, &expected_pk, &cache).unwrap();
         assert_eq!(loaded.prove(slot).unwrap(), expected_proof, "{name}");
     }
 }
@@ -244,7 +244,7 @@ fn write_vrf_known_answers() {
     let mut base_pk = [0u8; PUBLIC_KEY_LEN];
     let mut base_proof = [0u8; PROOF_LEN];
     for (idx, (name, s, first, last, slot)) in cases.iter().enumerate() {
-        let key = SecretKey::from_seed_pruned(*s, *first..=*last).unwrap();
+        let key = SecretKey::from_seed(s, *first..=*last).unwrap();
         let pk = key.public_key().to_bytes();
         let proof = key.prove(*slot).unwrap().to_bytes();
         if idx == 0 {
@@ -304,10 +304,8 @@ proptest! {
     #[test]
     fn vrf_decoders_reject_every_other_length(len in 0..2 * PROOF_LEN) {
         let bytes = vec![0u8; len];
-        let secret_key = (len != SEED_LEN).then(|| SecretKey::from_bytes(&bytes).err()).flatten();
         let cases = [
             (Encoding::VrfPublicKey, PUBLIC_KEY_LEN, PublicKey::from_bytes(&bytes).err()),
-            (Encoding::VrfSecretKey, SEED_LEN, secret_key),
             (Encoding::VrfProof, PROOF_LEN, Proof::from_bytes(&bytes).err()),
         ];
         for (encoding, expected, error) in cases {

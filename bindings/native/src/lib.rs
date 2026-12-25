@@ -159,31 +159,16 @@ pub unsafe extern "C" fn exv_buffer_free(data: *mut u8, len: usize) {
 // ---------------------------------------------------------------------------
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn exv_xmss_secret_key_from_bytes(
-    data: *const u8,
-    len: usize,
-    out: *mut *mut XmssSecretKeyHandle,
-) -> c_int {
-    ffi(|| {
-        let out = unsafe { handle_slot(out, "XMSS secret-key") }?;
-        let key = xmss::SecretKey::from_bytes(unsafe { bytes(data, len, "secret key") }?)
-            .map_err(|e| e.to_string())?;
-        unsafe { put_handle(out, XmssSecretKeyHandle(key)) };
-        Ok(())
-    })
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn exv_xmss_secret_key_from_seed_pruned(
+pub unsafe extern "C" fn exv_xmss_secret_key_from_seed(
     seed: *const u8,
     seed_len: usize,
-    b: u32,
+    log_lifetime: u32,
     out: *mut *mut XmssSecretKeyHandle,
 ) -> c_int {
     ffi(|| {
         let out = unsafe { handle_slot(out, "XMSS secret-key") }?;
         let seed = ZeroizingSeed(unsafe { array(seed, seed_len, "seed") }?);
-        let key = xmss::SecretKey::from_seed_pruned(seed.0, b).map_err(|e| e.to_string())?;
+        let key = xmss::SecretKey::from_seed(&seed.0, log_lifetime).map_err(|e| e.to_string())?;
         unsafe { put_handle(out, XmssSecretKeyHandle(key)) };
         Ok(())
     })
@@ -217,7 +202,7 @@ pub unsafe extern "C" fn exv_xmss_secret_key_from_cache_bytes(
             xmss::PublicKey::from_bytes(unsafe { bytes(public_key, public_key_len, "public key") }?)
                 .map_err(|e| e.to_string())?;
         let cache = unsafe { bytes(cache, cache_len, "cache") }?;
-        let key = xmss::SecretKey::from_cache_bytes(seed.0, &public_key, cache)
+        let key = xmss::SecretKey::from_cache_bytes(&seed.0, &public_key, cache)
             .map_err(|e| e.to_string())?;
         unsafe { put_handle(out, XmssSecretKeyHandle(key)) };
         Ok(())
@@ -377,22 +362,7 @@ pub unsafe extern "C" fn exv_xmss_verify(
 // ---------------------------------------------------------------------------
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn exv_vrf_secret_key_from_bytes(
-    data: *const u8,
-    len: usize,
-    out: *mut *mut VrfSecretKeyHandle,
-) -> c_int {
-    ffi(|| {
-        let out = unsafe { handle_slot(out, "VRF secret-key") }?;
-        let key = vrf::SecretKey::from_bytes(unsafe { bytes(data, len, "VRF secret key") }?)
-            .map_err(|e| e.to_string())?;
-        unsafe { put_handle(out, VrfSecretKeyHandle(key)) };
-        Ok(())
-    })
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn exv_vrf_secret_key_from_seed_pruned(
+pub unsafe extern "C" fn exv_vrf_secret_key_from_seed(
     seed: *const u8,
     seed_len: usize,
     first: u32,
@@ -402,8 +372,7 @@ pub unsafe extern "C" fn exv_vrf_secret_key_from_seed_pruned(
     ffi(|| {
         let out = unsafe { handle_slot(out, "VRF secret-key") }?;
         let seed = ZeroizingSeed(unsafe { array(seed, seed_len, "seed") }?);
-        let key =
-            vrf::SecretKey::from_seed_pruned(seed.0, first..=last).map_err(|e| e.to_string())?;
+        let key = vrf::SecretKey::from_seed(&seed.0, first..=last).map_err(|e| e.to_string())?;
         unsafe { put_handle(out, VrfSecretKeyHandle(key)) };
         Ok(())
     })
@@ -437,7 +406,7 @@ pub unsafe extern "C" fn exv_vrf_secret_key_from_cache_bytes(
             vrf::PublicKey::from_bytes(unsafe { bytes(public_key, public_key_len, "VRF public key") }?)
                 .map_err(|e| e.to_string())?;
         let cache = unsafe { bytes(cache, cache_len, "cache") }?;
-        let key = vrf::SecretKey::from_cache_bytes(seed.0, &public_key, cache)
+        let key = vrf::SecretKey::from_cache_bytes(&seed.0, &public_key, cache)
             .map_err(|e| e.to_string())?;
         unsafe { put_handle(out, VrfSecretKeyHandle(key)) };
         Ok(())

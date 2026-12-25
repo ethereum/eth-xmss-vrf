@@ -38,7 +38,7 @@ typedef struct exv_vrf_secret_key exv_vrf_secret_key;
 /*
  * Status codes returned by fallible functions:
  *   0 = success
- *   1 = checked error (invalid argument, bad pruning/range/cache/slot; see exv_last_error)
+ *   1 = checked error (invalid argument, bad log_lifetime/range/cache/slot; see exv_last_error)
  *   2 = Rust caught a panic (see exv_last_error)
  *   3 = invalid signature or VRF proof (exv_xmss_verify / exv_vrf_verify only)
  */
@@ -52,17 +52,15 @@ uint32_t exv_protocol_version(void);
  * leanXMSS
  * ------------------------------------------------------------------------- */
 
-/* The full key from its 32-byte seed. Restore a pruned key with from_seed_pruned or from_cache_bytes. */
-int32_t exv_xmss_secret_key_from_bytes(const uint8_t *data, size_t len, exv_xmss_secret_key **out);
-/* A key with leaf indices [0, 2^b - 1] only, for testnets. Never use one seed with two values of b. Fails if b > 32. */
-int32_t exv_xmss_secret_key_from_seed_pruned(const uint8_t *seed, size_t seed_len, uint32_t b, exv_xmss_secret_key **out);
-/* The key's 32-byte seed alone, whatever its b. */
+/* A key with leaf indices [0, 2^log_lifetime - 1] (log_lifetime = 32 for the full key). Never use one seed with two lifetimes. Fails if log_lifetime > 32. */
+int32_t exv_xmss_secret_key_from_seed(const uint8_t *seed, size_t seed_len, uint32_t log_lifetime, exv_xmss_secret_key **out);
+/* The key's 32-byte seed alone, whatever its log_lifetime. */
 int32_t exv_xmss_secret_key_to_bytes(const exv_xmss_secret_key *key, exv_buffer *out);
 /* Tree cache (no secrets) and reload from seed + authentic 40-byte public key + cache. */
 int32_t exv_xmss_secret_key_cache_to_bytes(const exv_xmss_secret_key *key, exv_buffer *out);
 int32_t exv_xmss_secret_key_from_cache_bytes(const uint8_t *seed, size_t seed_len, const uint8_t *public_key, size_t public_key_len, const uint8_t *cache, size_t cache_len, exv_xmss_secret_key **out);
 int32_t exv_xmss_secret_key_public_key(const exv_xmss_secret_key *key, exv_buffer *out);
-/* Inclusive leaf index range [first, last]: 0 to 2^b - 1. */
+/* Inclusive leaf index range [first, last]: 0 to 2^log_lifetime - 1. */
 int32_t exv_xmss_secret_key_leaf_indices(const exv_xmss_secret_key *key, uint32_t *first, uint32_t *last);
 /* 2264-byte signature starting with leaf_index. Fails if leaf_index is outside the range. */
 int32_t exv_xmss_secret_key_sign(const exv_xmss_secret_key *key, const uint8_t *message, size_t message_len, uint32_t leaf_index, exv_buffer *out);
@@ -86,10 +84,8 @@ int32_t exv_xmss_verify(const uint8_t *public_key, size_t public_key_len, const 
  * leanVRF
  * ------------------------------------------------------------------------- */
 
-/* The full VRF key from its 32-byte seed. */
-int32_t exv_vrf_secret_key_from_bytes(const uint8_t *data, size_t len, exv_vrf_secret_key **out);
-/* A pruned VRF key over inclusive slots [first, last]. Fails if first > last. */
-int32_t exv_vrf_secret_key_from_seed_pruned(const uint8_t *seed, size_t seed_len, uint32_t first, uint32_t last, exv_vrf_secret_key **out);
+/* A VRF key over inclusive slots [first, last] (0..=UINT32_MAX for the full key). Never use one seed with two slot ranges. Fails if first > last. */
+int32_t exv_vrf_secret_key_from_seed(const uint8_t *seed, size_t seed_len, uint32_t first, uint32_t last, exv_vrf_secret_key **out);
 /* The key's 32-byte seed. */
 int32_t exv_vrf_secret_key_to_bytes(const exv_vrf_secret_key *key, exv_buffer *out);
 /* Tree cache (no secrets) and reload from seed + authentic 40-byte public key (root) + cache. */

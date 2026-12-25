@@ -30,11 +30,11 @@ func TestXmssSignsAndVerifiesAcrossRange(t *testing.T) {
 		other[i] = 0x43
 	}
 
-	if _, err := XmssSecretKeyFromSeedPruned(seed, 33); err == nil {
+	if _, err := XmssSecretKeyFromSeed(seed, 33); err == nil {
 		t.Fatal("expected error for b = 33")
 	}
 
-	key, err := XmssSecretKeyFromSeedPruned(seed, 3)
+	key, err := XmssSecretKeyFromSeed(seed, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,11 +123,11 @@ func TestVrfProvesAndVerifies(t *testing.T) {
 	}
 	pinnedHex := "7ceb04e3aeec914e9a1b97242e35cd77040a0585a85e44e87aaf217fe81494d340caab218024afca"
 
-	if _, err := VrfSecretKeyFromSeedPruned(seed, 5, 4); err == nil {
+	if _, err := VrfSecretKeyFromSeed(seed, 5, 4); err == nil {
 		t.Fatal("expected error for empty range")
 	}
 
-	key, err := VrfSecretKeyFromSeedPruned(seed, 100, 199)
+	key, err := VrfSecretKeyFromSeed(seed, 100, 199)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestVrfKnownAnswersAndRejects(t *testing.T) {
 		copy(expectedPk[:], unhex(t, p[5]))
 		copy(expectedProof[:], unhex(t, p[6]))
 
-		key, err := VrfSecretKeyFromSeedPruned(seed, uint32(first), uint32(last))
+		key, err := VrfSecretKeyFromSeed(seed, uint32(first), uint32(last))
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

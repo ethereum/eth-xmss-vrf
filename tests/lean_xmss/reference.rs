@@ -75,7 +75,7 @@ fn reference_verdicts() {
 #[test]
 fn reference_keys_and_signatures() {
     let cases = cases();
-    let sk = SecretKey::from_seed_pruned([9; SEED_LEN], 10).unwrap();
+    let sk = SecretKey::from_seed(&[9; SEED_LEN], 10).unwrap();
     for name in ["python_key0_0", "python_key0_1"] {
         let (pk, message, reference) = parts(cases.iter().find(|c| c.name == name).unwrap());
         assert_eq!(sk.public_key(), pk, "{name}");

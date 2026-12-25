@@ -10,10 +10,10 @@ fn test_message() -> Message {
 }
 
 fn pruned(seed: &Seed, b: u32) -> SecretKey {
-    SecretKey::from_seed_pruned(*seed, b).unwrap()
+    SecretKey::from_seed(seed, b).unwrap()
 }
 
-/// `from_seed_pruned` matches the specification's test vectors: public keys for `b = 0, 1, 2`, and
+/// `from_seed` matches the specification's test vectors: public keys for `b = 0, 1, 2`, and
 /// a signature at leaf 3 for `b = 2`. `b = 33` fails.
 #[test]
 fn pruned_is_the_specifications_key() {
@@ -24,7 +24,7 @@ fn pruned_is_the_specifications_key() {
         .collect();
     let seed: Seed = std::array::from_fn(|i| 0x80 + i as u8);
     for b in 0..3 {
-        let sk = SecretKey::from_seed_pruned(seed, b).unwrap();
+        let sk = SecretKey::from_seed(&seed, b).unwrap();
         assert_eq!(
             sk.public_key().to_bytes()[..],
             lines[b as usize][..],
@@ -32,15 +32,15 @@ fn pruned_is_the_specifications_key() {
         );
         assert_eq!(sk.leaf_indices(), 0..=(1 << b) - 1);
     }
-    let sk = SecretKey::from_seed_pruned(seed, 2).unwrap();
+    let sk = SecretKey::from_seed(&seed, 2).unwrap();
     let message: Message = lines[3][..].try_into().unwrap();
     let signature = sk.sign(&message, 3).unwrap();
     assert_eq!(signature.to_bytes()[..], lines[4][..]);
     sk.public_key().verify(&message, &signature).unwrap();
     assert_eq!(
-        SecretKey::from_seed_pruned(seed, LOG_LIFETIME as u32 + 1).unwrap_err(),
-        Error::InvalidPruning {
-            b: LOG_LIFETIME as u32 + 1
+        SecretKey::from_seed(&seed, LOG_LIFETIME as u32 + 1).unwrap_err(),
+        Error::InvalidLogLifetime {
+            log_lifetime: LOG_LIFETIME as u32 + 1
         }
     );
     // `b = 11`, two nodes at the cached level. Checked against an independent implementation of the specification.
@@ -147,7 +147,7 @@ fn cache_round_trip() {
     assert_eq!(sk.leaf_indices(), leaf_indices);
     let pk = sk.public_key();
     let bytes = sk.cache_to_bytes();
-    let loaded = SecretKey::from_cache_bytes(seed, &pk, &bytes).unwrap();
+    let loaded = SecretKey::from_cache_bytes(&seed, &pk, &bytes).unwrap();
     assert_eq!(loaded.public_key(), pk);
     assert_eq!(loaded.leaf_indices(), leaf_indices);
     assert_eq!(loaded.cache_to_bytes(), bytes);
@@ -166,14 +166,14 @@ fn cache_round_trip() {
         &[],
     ] {
         assert_eq!(
-            SecretKey::from_cache_bytes(seed, &pk, cut).unwrap_err(),
+            SecretKey::from_cache_bytes(&seed, &pk, cut).unwrap_err(),
             Error::InvalidCache
         );
     }
     // One node too many.
     let longer = [&bytes[..], &[0; N]].concat();
     assert_eq!(
-        SecretKey::from_cache_bytes(seed, &pk, &longer).unwrap_err(),
+        SecretKey::from_cache_bytes(&seed, &pk, &longer).unwrap_err(),
         Error::InvalidCache
     );
 
@@ -183,7 +183,7 @@ fn cache_round_trip() {
         let mut tampered = bytes.clone();
         tampered[at] ^= 1;
         assert_eq!(
-            SecretKey::from_cache_bytes(seed, &pk, &tampered).unwrap_err(),
+            SecretKey::from_cache_bytes(&seed, &pk, &tampered).unwrap_err(),
             Error::InvalidCache,
             "byte {at}"
         );
@@ -197,23 +197,23 @@ fn cache_round_trip() {
     ]
     .concat();
     assert_eq!(
-        SecretKey::from_cache_bytes(seed, &pk, &not_pruned).unwrap_err(),
+        SecretKey::from_cache_bytes(&seed, &pk, &not_pruned).unwrap_err(),
         Error::InvalidCache
     );
     let swapped = [&bytes[4..8], &bytes[..4], &bytes[8..]].concat();
     assert_eq!(
-        SecretKey::from_cache_bytes(seed, &pk, &swapped).unwrap_err(),
+        SecretKey::from_cache_bytes(&seed, &pk, &swapped).unwrap_err(),
         Error::InvalidCache
     );
     let whole = [&0u32.to_le_bytes()[..], &u32::MAX.to_le_bytes(), &bytes[8..]].concat();
     assert_eq!(
-        SecretKey::from_cache_bytes(seed, &pk, &whole).unwrap_err(),
+        SecretKey::from_cache_bytes(&seed, &pk, &whole).unwrap_err(),
         Error::InvalidCache
     );
     // Another key's cache.
     let other_pk = pruned(&[9; 32], 12).public_key();
     assert_eq!(
-        SecretKey::from_cache_bytes(seed, &other_pk, &bytes).unwrap_err(),
+        SecretKey::from_cache_bytes(&seed, &other_pk, &bytes).unwrap_err(),
         Error::InvalidCache
     );
 }

@@ -18,10 +18,8 @@ suite "eth_xmss_vrf":
       message = filled[XmssMessageLen](0x42'u8)
       other = filled[XmssMessageLen](0x43'u8)
 
-    check:
-      XmssSecretKey.fromSeedPruned(seed, 33'u32).isErr()
-      XmssSecretKey.fromBytes(seed[0 .. ^2]).isErr()
-    let key = XmssSecretKey.fromSeedPruned(seed, 3'u32).expect("key")
+    check XmssSecretKey.fromSeed(seed, 33'u32).isErr()
+    let key = XmssSecretKey.fromSeed(seed, 3'u32).expect("key")
     check:
       key.leafIndices().expect("range") == (0'u32, 7'u32)
       key.toBytes().expect("seed") == seed
@@ -51,8 +49,8 @@ suite "eth_xmss_vrf":
       seed = filled[SeedLen](9'u8)
       expectedRoot = unhex("7ceb04e3aeec914e9a1b97242e35cd77040a0585a85e44e87aaf217fe81494d340caab218024afca")
 
-    check VrfSecretKey.fromSeedPruned(seed, 5'u32, 4'u32).isErr()
-    let key = VrfSecretKey.fromSeedPruned(seed, 100'u32, 199'u32).expect("vrf key")
+    check VrfSecretKey.fromSeed(seed, 5'u32, 4'u32).isErr()
+    let key = VrfSecretKey.fromSeed(seed, 100'u32, 199'u32).expect("vrf key")
     check:
       key.slots().expect("slots") == (100'u32, 199'u32)
       key.toBytes().expect("seed") == seed
@@ -131,7 +129,7 @@ suite "eth_xmss_vrf":
       copyMem(addr expectedPk[0], unsafeAddr pkBytes[0], expectedPk.len)
       copyMem(addr expectedProof[0], unsafeAddr proofBytes[0], expectedProof.len)
 
-      let key = VrfSecretKey.fromSeedPruned(seed, first, last).expect("vrf kat key")
+      let key = VrfSecretKey.fromSeed(seed, first, last).expect("vrf kat key")
       check:
         key.publicKey().expect("pk") == expectedPk
         key.slots().expect("slots") == (first, last)

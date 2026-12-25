@@ -74,7 +74,7 @@ where
 fn api_error(error: CoreError) -> Error {
     let status = match error {
         CoreError::InvalidLength { .. }
-        | CoreError::InvalidPruning { .. }
+        | CoreError::InvalidLogLifetime { .. }
         | CoreError::InvalidVrfRange { .. }
         | CoreError::InvalidCache
         | CoreError::InvalidLeafIndex { .. }
@@ -188,39 +188,24 @@ fn wrap_xmss(key: xmss::SecretKey) -> XmssSecretKey {
 
 #[napi]
 impl XmssSecretKey {
-    /// Derives a full key from its 32-byte seed.
+    /// Derives a key with leaf indices `[0, 2^logLifetime - 1]` (pass `32` for the full tree).
+    /// Never reuse one seed with two lifetimes. Fails if `logLifetime > 32`.
     #[napi(ts_return_type = "Promise<XmssSecretKey>")]
-    pub fn from_seed<'a>(env: &'a Env, seed: Uint8Array) -> Result<Object<'a>> {
-        let seed = match array(&seed, "seed").map(ZeroizingSeed) {
-            Ok(s) => s,
-            Err(err) => return reject_promise(env, err),
-        };
-        spawn_key(env, move || Ok(xmss::SecretKey::from_seed(seed.0)), wrap_xmss)
-    }
-
-    /// Derives a pruned key with leaf indices `[0, 2^b - 1]`. Fails if `b > 32`.
-    #[napi(ts_return_type = "Promise<XmssSecretKey>")]
-    pub fn from_seed_pruned<'a>(env: &'a Env, seed: Uint8Array, b: f64) -> Result<Object<'a>> {
+    pub fn from_seed<'a>(env: &'a Env, seed: Uint8Array, log_lifetime: f64) -> Result<Object<'a>> {
         let parsed = (|| -> Result<(ZeroizingSeed, u32)> {
-            let b = uint32(b, "b")?;
+            let log_lifetime = uint32(log_lifetime, "logLifetime")?;
             let seed = ZeroizingSeed(array(&seed, "seed")?);
-            Ok((seed, b))
+            Ok((seed, log_lifetime))
         })();
-        let (seed, b) = match parsed {
+        let (seed, log_lifetime) = match parsed {
             Ok(v) => v,
             Err(err) => return reject_promise(env, err),
         };
         spawn_key(
             env,
-            move || xmss::SecretKey::from_seed_pruned(seed.0, b).map_err(api_error),
+            move || xmss::SecretKey::from_seed(&seed.0, log_lifetime).map_err(api_error),
             wrap_xmss,
         )
-    }
-
-    /// Decodes a full key from its 32-byte seed (alias of `fromSeed`).
-    #[napi(ts_return_type = "Promise<XmssSecretKey>")]
-    pub fn from_bytes<'a>(env: &'a Env, data: Uint8Array) -> Result<Object<'a>> {
-        Self::from_seed(env, data)
     }
 
     /// Loads a key from its 32-byte seed, authentic 40-byte public key, and tree cache.
@@ -243,7 +228,7 @@ impl XmssSecretKey {
         let cache = cache.to_vec();
         spawn_key(
             env,
-            move || xmss::SecretKey::from_cache_bytes(seed.0, &public_key, &cache).map_err(api_error),
+            move || xmss::SecretKey::from_cache_bytes(&seed.0, &public_key, &cache).map_err(api_error),
             wrap_xmss,
         )
     }
@@ -273,7 +258,7 @@ impl XmssSecretKey {
         *self.inner.leaf_indices().start()
     }
 
-    /// The last leaf index the key signs at: `2^b - 1`.
+    /// The last leaf index the key signs at: `2^logLifetime - 1`.
     #[napi(getter)]
     pub fn last_leaf_index(&self) -> u32 {
         *self.inner.leaf_indices().end()
@@ -357,19 +342,10 @@ fn wrap_vrf(key: vrf::SecretKey) -> VrfSecretKey {
 
 #[napi]
 impl VrfSecretKey {
-    /// Derives a full VRF key from its 32-byte seed.
+    /// Derives a VRF key over inclusive slots `[first, last]` (pass `0, 2**32 - 1` for the full
+    /// tree). Never reuse one seed with two slot ranges.
     #[napi(ts_return_type = "Promise<VrfSecretKey>")]
-    pub fn from_seed<'a>(env: &'a Env, seed: Uint8Array) -> Result<Object<'a>> {
-        let seed = match array(&seed, "seed").map(ZeroizingSeed) {
-            Ok(s) => s,
-            Err(err) => return reject_promise(env, err),
-        };
-        spawn_key(env, move || Ok(vrf::SecretKey::from_seed(seed.0)), wrap_vrf)
-    }
-
-    /// Derives a pruned VRF key over inclusive slots `[first, last]`.
-    #[napi(ts_return_type = "Promise<VrfSecretKey>")]
-    pub fn from_seed_pruned<'a>(
+    pub fn from_seed<'a>(
         env: &'a Env,
         seed: Uint8Array,
         first: f64,
@@ -387,15 +363,9 @@ impl VrfSecretKey {
         };
         spawn_key(
             env,
-            move || vrf::SecretKey::from_seed_pruned(seed.0, first..=last).map_err(api_error),
+            move || vrf::SecretKey::from_seed(&seed.0, first..=last).map_err(api_error),
             wrap_vrf,
         )
-    }
-
-    /// Decodes a full VRF key from its 32-byte seed (alias of `fromSeed`).
-    #[napi(ts_return_type = "Promise<VrfSecretKey>")]
-    pub fn from_bytes<'a>(env: &'a Env, data: Uint8Array) -> Result<Object<'a>> {
-        Self::from_seed(env, data)
     }
 
     /// Loads a VRF key from its 32-byte seed, authentic 40-byte public key (root), and cache.
@@ -418,7 +388,7 @@ impl VrfSecretKey {
         let cache = cache.to_vec();
         spawn_key(
             env,
-            move || vrf::SecretKey::from_cache_bytes(seed.0, &public_key, &cache).map_err(api_error),
+            move || vrf::SecretKey::from_cache_bytes(&seed.0, &public_key, &cache).map_err(api_error),
             wrap_vrf,
         )
     }

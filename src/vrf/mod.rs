@@ -1,10 +1,10 @@
 //! leanVRF: a Merkle tree of depth 32 over SHAKE256 with one leaf per slot, specified in
 //! `doc/lean_vrf/main.tex`.
 //!
-//! [`SecretKey::from_seed`] builds the full tree (`2^32` slots): its public key (root) is fixed by
-//! the seed alone. [`SecretKey::from_seed_pruned`] builds it over an arbitrary inclusive range of
-//! slots for testnets: each subtree with no slot in the range is replaced by a deterministic
-//! surrogate, so the root depends on the range as well.
+//! [`SecretKey::from_seed`] builds the tree over an inclusive range of slots (`0..=Slot::MAX` for
+//! the full `2^32`-slot tree, or a sub-range for testnets): each subtree with no slot in the range
+//! is replaced by a deterministic surrogate, so the root depends on the range as well. Never reuse
+//! one seed with two different slot ranges.
 //!
 //! Every value is 40 bytes ([`VALUE_LEN`]), and `SHAKE256_40` is the first 40 bytes of FIPS 202
 //! SHAKE256 (`i`, `b`, and `j` as 8 little-endian bytes, `h` as 1 byte):
@@ -241,12 +241,11 @@ mod proving {
     use core::ops::{Range, RangeInclusive};
 
     use super::{
-        LEAF_INPUT_LEN, NODE_INPUT_LEN, Proof, PublicKey, SECRET_INPUT_LEN, SEED_LEN, Seed, Slot,
-        TREE_DEPTH, VALUE_LEN, VRF_LEAF_DOMAIN, VRF_SECRET_DOMAIN, VRF_SURROGATE_DOMAIN, Value,
-        shake40,
+        LEAF_INPUT_LEN, NODE_INPUT_LEN, Proof, PublicKey, SECRET_INPUT_LEN, Seed, Slot, TREE_DEPTH,
+        VALUE_LEN, VRF_LEAF_DOMAIN, VRF_SECRET_DOMAIN, VRF_SURROGATE_DOMAIN, Value, shake40,
     };
+    use crate::Error;
     use crate::keccak_hash::{shake256_many, wipe};
-    use crate::{Encoding, Error};
 
     /// Height of the subtree one secret batch covers: `2^SECRET_BATCH_LOG` = 1,024 secrets.
     const SECRET_BATCH_LOG: usize = 10;
@@ -285,31 +284,22 @@ mod proving {
     }
 
     impl SecretKey {
-        /// Derives the key over the full tree (`0..=u32::MAX`) from its 32-byte seed.
+        /// Derives a key over `slots` (inclusive) from its 32-byte seed.
         ///
-        /// Building the full tree hashes all `2^32` slots: save its cache via
-        /// [`Self::cache_to_bytes`] and reload it with [`Self::from_cache_bytes`].
-        #[must_use]
-        pub fn from_seed(mut seed: Seed) -> Self {
-            let key =
-                Self::from_seed_pruned(seed, 0..=Slot::MAX).expect("the whole tree is a valid range");
-            wipe(&mut seed);
-            key
-        }
-
-        /// Derives a pruned key over `slots` (inclusive) from its 32-byte seed.
+        /// Pass `0..=Slot::MAX` for the full `2^32`-slot tree; smaller ranges build a pruned key
+        /// whose root depends on the range. Never reuse one seed with two different slot ranges.
+        /// Building hashes every slot of the range once (in parallel across CPU cores when large):
+        /// save its cache via [`Self::cache_to_bytes`] and reload it with
+        /// [`Self::from_cache_bytes`].
         ///
-        /// Building hashes every slot of the range once (in parallel across CPU cores when large).
+        /// The caller retains ownership of `seed` and is responsible for zeroizing it when no
+        /// longer needed.
         ///
         /// # Errors
         ///
         /// Fails with [`Error::InvalidVrfRange`] if `slots` is empty.
-        pub fn from_seed_pruned(
-            mut seed: Seed,
-            slots: RangeInclusive<Slot>,
-        ) -> Result<Self, Error> {
+        pub fn from_seed(seed: &Seed, slots: RangeInclusive<Slot>) -> Result<Self, Error> {
             let Some(range) = span(&slots) else {
-                wipe(&mut seed);
                 return Err(Error::InvalidVrfRange {
                     first: *slots.start(),
                     last: *slots.end(),
@@ -330,14 +320,13 @@ mod proving {
                 for (c, dst) in cache.chunks_mut(chunk).enumerate() {
                     let j = first + (c * chunk) as u64;
                     let below = j << level..(j + dst.len() as u64) << level;
-                    let (mut secs, mut levels) = subtrees(&seed, &range, below, level);
+                    let (mut secs, mut levels) = subtrees(seed, &range, below, level);
                     wipe(&mut secs);
                     dst.copy_from_slice(levels.pop().expect("a subtree has a top level").as_slice());
                 }
             } else {
                 let chunks_per_thread = num_chunks.div_ceil(threads);
                 let nodes_per_thread = chunks_per_thread * chunk;
-                let seed_ref = &seed;
                 let range_ref = &range;
                 std::thread::scope(|scope| {
                     for (t, slice) in cache.chunks_mut(nodes_per_thread).enumerate() {
@@ -347,7 +336,7 @@ mod proving {
                                 let j = base_j + (c * chunk) as u64;
                                 let below = j << level..(j + dst.len() as u64) << level;
                                 let (mut secs, mut levels) =
-                                    subtrees(seed_ref, range_ref, below, level);
+                                    subtrees(seed, range_ref, below, level);
                                 wipe(&mut secs);
                                 dst.copy_from_slice(
                                     levels.pop().expect("a subtree has a top level").as_slice(),
@@ -358,37 +347,21 @@ mod proving {
                 });
             }
 
-            let key = Self::cached(seed, range, level, cache);
-            wipe(&mut seed);
-            Ok(key)
-        }
-
-        /// Decodes a full key (`0..=u32::MAX`) from its 32-byte seed. Restore a pruned key with
-        /// [`Self::from_seed_pruned`] or [`Self::from_cache_bytes`].
-        ///
-        /// # Errors
-        ///
-        /// Fails with [`Error::InvalidLength`] when `bytes.len() != 32`.
-        pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-            let mut seed: Seed = bytes.try_into().map_err(|_| Error::InvalidLength {
-                encoding: Encoding::VrfSecretKey,
-                expected: SEED_LEN,
-                actual: bytes.len(),
-            })?;
-            let key = Self::from_seed(seed);
-            wipe(&mut seed);
-            Ok(key)
+            Ok(Self::cached(*seed, range, level, cache))
         }
 
         /// Rebuilds a key from its 32-byte seed, authentic 40-byte public key (root), and cache
         /// bytes from [`Self::cache_to_bytes`], without hashing the slot range.
+        ///
+        /// The caller retains ownership of `seed` and is responsible for zeroizing it when no
+        /// longer needed.
         ///
         /// # Errors
         ///
         /// Fails with [`Error::InvalidCache`] if the cache is malformed or does not lead to
         /// `public_key`.
         pub fn from_cache_bytes(
-            mut seed: Seed,
+            seed: &Seed,
             public_key: &PublicKey,
             bytes: &[u8],
         ) -> Result<Self, Error> {
@@ -405,7 +378,7 @@ mod proving {
                 if nodes.len() != (last - first + 1) as usize {
                     return None;
                 }
-                let key = Self::cached(seed, slots, level, nodes.to_vec());
+                let key = Self::cached(*seed, slots, level, nodes.to_vec());
                 // The root pins the cached nodes, not where the range ends inside the first and
                 // last cached subtrees: verify both boundary slots open under `public_key`.
                 let opens = |slot: u32| {
@@ -415,7 +388,6 @@ mod proving {
                 (key.public_key() == *public_key && opens(first_slot) && opens(last_slot))
                     .then_some(key)
             })();
-            wipe(&mut seed);
             parsed.ok_or(Error::InvalidCache)
         }
 
@@ -506,20 +478,6 @@ mod proving {
                 return surrogate(&self.seed, level, index);
             }
             self.upper[level - self.level][(index - (self.slots.start >> level)) as usize]
-        }
-    }
-
-    impl From<Seed> for SecretKey {
-        fn from(seed: Seed) -> Self {
-            Self::from_seed(seed)
-        }
-    }
-
-    impl TryFrom<&[u8]> for SecretKey {
-        type Error = Error;
-
-        fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
-            Self::from_bytes(bytes)
         }
     }
 
@@ -746,7 +704,7 @@ mod tests {
             ]
         );
         for (slots, expected) in RANGES.into_iter().zip(ROOTS) {
-            let key = SecretKey::from_seed_pruned(seed(), slots.clone()).unwrap();
+            let key = SecretKey::from_seed(&seed(), slots.clone()).unwrap();
             let pk = key.public_key();
             let spec = Spec::new(seed(), slots.clone());
             assert_eq!(pk.to_bytes(), spec.node(TREE_DEPTH, 0), "{slots:?}");
@@ -773,7 +731,7 @@ mod tests {
     #[test]
     fn vrf_many_cached_nodes_matches_spec() {
         let slots = 12_345..=162_344;
-        let key = SecretKey::from_seed_pruned(seed(), slots.clone()).unwrap();
+        let key = SecretKey::from_seed(&seed(), slots.clone()).unwrap();
         assert_eq!(
             key.public_key().to_bytes(),
             Spec::new(seed(), slots).node(TREE_DEPTH, 0)

@@ -11,7 +11,7 @@ VRF_ROOT = bytes.fromhex(
 
 
 def test_xmss_signs_and_verifies_across_range():
-    key = exv.XmssSecretKey.from_seed_pruned(b"\x01" * exv.SEED_LEN, 3)
+    key = exv.XmssSecretKey.from_seed(b"\x01" * exv.SEED_LEN, 3)
     assert key.leaf_indices == (0, 7)
     assert len(key.public_key) == exv.XMSS_PUBLIC_KEY_LEN
     assert len(key.to_bytes()) == exv.SEED_LEN
@@ -42,18 +42,18 @@ def test_xmss_signs_and_verifies_across_range():
             key.sign(MESSAGE, outside)
 
     with pytest.raises(ValueError):
-        exv.XmssSecretKey.from_seed_pruned(b"\x01" * 32, 33)
+        exv.XmssSecretKey.from_seed(b"\x01" * 32, 33)
 
     with pytest.raises(OverflowError):
-        exv.XmssSecretKey.from_seed_pruned(b"\x01" * 32, 2**32)
+        exv.XmssSecretKey.from_seed(b"\x01" * 32, 2**32)
     with pytest.raises(OverflowError):
         key.sign(MESSAGE, -1)
 
 
 def test_xmss_secret_key_round_trips_through_bytes_and_cache():
     seed = b"\x07" * 32
-    key = exv.XmssSecretKey.from_seed_pruned(seed, 4)
-    restored = exv.XmssSecretKey.from_seed_pruned(key.to_bytes(), 4)
+    key = exv.XmssSecretKey.from_seed(seed, 4)
+    restored = exv.XmssSecretKey.from_seed(key.to_bytes(), 4)
     assert restored.public_key == key.public_key
 
     cache = key.cache_to_bytes()
@@ -66,7 +66,7 @@ def test_xmss_secret_key_round_trips_through_bytes_and_cache():
     assert exv.xmss_verify(key.public_key, MESSAGE, signature) is True
 
     tampered = cache[:-1] + bytes([cache[-1] ^ 1])
-    other = exv.XmssSecretKey.from_seed_pruned(b"\x08" * 32, 4).public_key
+    other = exv.XmssSecretKey.from_seed(b"\x08" * 32, 4).public_key
     for public_key, data in [(key.public_key, cache[1:]), (key.public_key, tampered), (other, cache)]:
         with pytest.raises(ValueError, match="not this key's tree cache"):
             exv.XmssSecretKey.from_cache_bytes(seed, public_key, data)
@@ -75,7 +75,7 @@ def test_xmss_secret_key_round_trips_through_bytes_and_cache():
 
 
 def test_vrf_reproduces_pinned_root_and_cache():
-    key = exv.VrfSecretKey.from_seed_pruned(VRF_SEED, 100, 199)
+    key = exv.VrfSecretKey.from_seed(VRF_SEED, 100, 199)
     assert key.public_key == VRF_ROOT
     assert key.slots == (100, 199)
     assert key.to_bytes() == VRF_SEED
@@ -92,7 +92,7 @@ def test_vrf_reproduces_pinned_root_and_cache():
         assert exv.vrf_verify(VRF_ROOT, slot, key.prove(slot)) is True
 
     last = 2**32 - 1
-    end_key = exv.VrfSecretKey.from_seed_pruned(VRF_SEED, last, last)
+    end_key = exv.VrfSecretKey.from_seed(VRF_SEED, last, last)
     assert exv.vrf_verify(end_key.public_key, last, end_key.prove(last)) is True
 
     cache = key.cache_to_bytes()
@@ -105,9 +105,9 @@ def test_vrf_reproduces_pinned_root_and_cache():
     with pytest.raises(ValueError, match="not this key's tree cache"):
         exv.VrfSecretKey.from_cache_bytes(VRF_SEED, bytes(40), cache)
     with pytest.raises(ValueError):
-        exv.VrfSecretKey.from_seed_pruned(VRF_SEED, 5, 4)
+        exv.VrfSecretKey.from_seed(VRF_SEED, 5, 4)
     with pytest.raises(OverflowError):
-        exv.VrfSecretKey.from_seed_pruned(VRF_SEED, 0, 2**32)
+        exv.VrfSecretKey.from_seed(VRF_SEED, 0, 2**32)
     for outside in (99, 200):
         with pytest.raises(ValueError, match="outside the key's range"):
             key.prove(outside)

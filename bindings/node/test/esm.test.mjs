@@ -31,6 +31,6 @@ test('named imports resolve', () => {
   assert.equal(VRF_OUTPUT_LEN, 40)
   assert.equal(VRF_PROOF_LEN, 1320)
   assert.equal(VRF_TREE_DEPTH, 32)
-  assert.equal(typeof XmssSecretKey.fromSeedPruned, 'function')
-  assert.equal(typeof VrfSecretKey.fromSeedPruned, 'function')
+  assert.equal(typeof XmssSecretKey.fromSeed, 'function')
+  assert.equal(typeof VrfSecretKey.fromSeed, 'function')
 })

@@ -7,10 +7,9 @@ test "XMSS signs, verifies, and reloads from cache" {
     const message: exv.XmssMessage = [_]u8{0x42} ** exv.xmss_message_len;
     const other: exv.XmssMessage = [_]u8{0x43} ** exv.xmss_message_len;
 
-    try std.testing.expectError(error.NativeFailure, exv.XmssSecretKey.fromSeedPruned(seed, 33));
-    try std.testing.expectError(error.NativeFailure, exv.XmssSecretKey.fromBytes(seed[0 .. seed.len - 1]));
+    try std.testing.expectError(error.NativeFailure, exv.XmssSecretKey.fromSeed(seed, 33));
 
-    var key = try exv.XmssSecretKey.fromSeedPruned(seed, 3);
+    var key = try exv.XmssSecretKey.fromSeed(seed, 3);
     defer key.deinit();
 
     const range = try key.leafIndices();
@@ -48,9 +47,9 @@ test "VRF proves, verifies, and reloads from cache" {
     var expected_root: exv.VrfPublicKey = undefined;
     _ = try std.fmt.hexToBytes(&expected_root, "7ceb04e3aeec914e9a1b97242e35cd77040a0585a85e44e87aaf217fe81494d340caab218024afca");
 
-    try std.testing.expectError(error.NativeFailure, exv.VrfSecretKey.fromSeedPruned(seed, 5, 4));
+    try std.testing.expectError(error.NativeFailure, exv.VrfSecretKey.fromSeed(seed, 5, 4));
 
-    var key = try exv.VrfSecretKey.fromSeedPruned(seed, 100, 199);
+    var key = try exv.VrfSecretKey.fromSeed(seed, 100, 199);
     defer key.deinit();
 
     const range = try key.slots();
@@ -144,7 +143,7 @@ test "VRF known answers verify, reload cache, and all reject vectors fail" {
         _ = try std.fmt.hexToBytes(&expected_pk, tokens.next().?);
         _ = try std.fmt.hexToBytes(&expected_proof, tokens.next().?);
 
-        var key = try exv.VrfSecretKey.fromSeedPruned(seed, first, last);
+        var key = try exv.VrfSecretKey.fromSeed(seed, first, last);
         defer key.deinit();
         try std.testing.expectEqualSlices(u8, &expected_pk, &(try key.publicKey()));
         const proof = try key.prove(slot);
