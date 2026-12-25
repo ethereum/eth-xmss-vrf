@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-use eth_xmss_vrf::vrf::{PROOF_LEN, PUBLIC_KEY_LEN, Proof, PublicKey, SecretKey, verify};
+use eth_xmss_vrf::vrf::{PROOF_LEN, PUBLIC_KEY_LEN, Proof, PublicKey, SecretKey, verify_bytes};
 use eth_xmss_vrf::{Encoding, Error, SEED_LEN};
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -60,7 +60,7 @@ fn vrf_many_cached_nodes() {
     );
     for slot in [*slots.start(), 12_799, 12_800, 51_199, 51_200, *slots.end()] {
         let proof = key.prove(slot).unwrap();
-        let output = verify(&pk, slot.into(), &proof).unwrap();
+        let output = pk.verify(slot.into(), &proof).unwrap();
         assert_eq!(output, proof.output());
     }
 }
@@ -185,8 +185,10 @@ fn vrf_known_answer_vectors() {
         let first: u32 = parts[2].parse().unwrap();
         let last: u32 = parts[3].parse().unwrap();
         let slot: u32 = parts[4].parse().unwrap();
-        let expected_pk = PublicKey::from_bytes(&unhex(parts[5])).unwrap();
-        let expected_proof = Proof::from_bytes(&unhex(parts[6])).unwrap();
+        let expected_pk_bytes: [u8; PUBLIC_KEY_LEN] = unhex(parts[5]).try_into().unwrap();
+        let expected_proof_bytes: [u8; PROOF_LEN] = unhex(parts[6]).try_into().unwrap();
+        let expected_pk = PublicKey::from(expected_pk_bytes);
+        let expected_proof = Proof::from(expected_proof_bytes);
 
         let key = SecretKey::from_seed(&seed_bytes, first..=last).unwrap();
         assert_eq!(key.public_key(), expected_pk, "{name}");
@@ -195,7 +197,12 @@ fn vrf_known_answer_vectors() {
         let proof = key.prove(slot).unwrap();
         assert_eq!(proof, expected_proof, "{name}");
         assert_eq!(
-            verify(&expected_pk, slot.into(), &proof).unwrap(),
+            expected_pk.verify(slot.into(), &proof).unwrap(),
+            proof.output(),
+            "{name}"
+        );
+        assert_eq!(
+            verify_bytes(&expected_pk_bytes, slot.into(), &expected_proof_bytes).unwrap(),
             proof.output(),
             "{name}"
         );
@@ -216,14 +223,14 @@ fn vrf_known_answer_rejects() {
         let parts: Vec<&str> = line.split_whitespace().collect();
         assert_eq!(parts.len(), 4, "malformed VRF reject line: {line}");
         let name = parts[0];
-        let pk = PublicKey::from_bytes(&unhex(parts[1])).unwrap();
+        let pk_bytes: [u8; PUBLIC_KEY_LEN] = unhex(parts[1]).try_into().unwrap();
         let slot: u64 = parts[2].parse().unwrap();
-        let proof = Proof::from_bytes(&unhex(parts[3])).unwrap();
-        assert_eq!(
-            verify(&pk, slot, &proof),
-            Err(Error::VrfVerificationFailed { slot }),
-            "{name}"
-        );
+        let proof_bytes: [u8; PROOF_LEN] = unhex(parts[3]).try_into().unwrap();
+        let pk = PublicKey::from(pk_bytes);
+        let proof = Proof::from(proof_bytes);
+        let expected_err = Err(Error::VrfVerificationFailed { slot });
+        assert_eq!(pk.verify(slot, &proof), expected_err, "{name}");
+        assert_eq!(verify_bytes(&pk_bytes, slot, &proof_bytes), expected_err, "{name}");
     }
 }
 

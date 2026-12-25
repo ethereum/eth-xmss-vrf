@@ -80,9 +80,7 @@ pub fn verify_bytes(
     }
     #[cfg(not(proved_xmss_asm))]
     {
-        let pk = PublicKey::from(*pk);
-        let sig = Signature::from(*sig);
-        pk.verify(msg, &sig).is_ok()
+        eth_xmss_vrf::xmss::verify_bytes(pk, msg, sig).is_ok()
     }
 }
 

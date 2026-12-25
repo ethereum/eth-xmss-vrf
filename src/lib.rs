@@ -5,7 +5,8 @@
 //! - [`vrf`]: leanVRF slotted hash-based VRF over SHAKE256 (height-32 Merkle tree over 40-byte
 //!   slot commitments, specified in `doc/lean_vrf/main.tex`).
 //!
-//! Both verifiers ([`xmss::PublicKey::verify`] and [`vrf::PublicKey::verify`]) work in `no_std`.
+//! Both verifiers ([`xmss::PublicKey::verify`] / [`xmss::verify_bytes`] and
+//! [`vrf::PublicKey::verify`] / [`vrf::verify_bytes`]) work in `no_std`.
 
 #![cfg_attr(not(any(feature = "std", test)), no_std)]
 #![cfg_attr(not(feature = "std"), allow(dead_code))]

@@ -7,7 +7,8 @@
 //! - Public keys and messages are 40 bytes ([`PUBLIC_KEY_LEN`], [`MESSAGE_LEN`]).
 //! - Secret keys are 32-byte seeds ([`SEED_LEN`]).
 //! - Signatures are 2,264 bytes ([`SIGNATURE_LEN`]), starting with a 4-byte big-endian leaf index.
-//! - Verification runs 114 Keccak-256 calls (126 permutations) and works in `no_std`.
+//! - Verification ([`PublicKey::verify`] / [`verify_bytes`]) runs 114 Keccak-256 calls (126
+//!   permutations) and works in `no_std`.
 
 // Module layout:
 // - `primitives` (`no_std`): shared tweakable hash, FIPS 205 addressing, WOTS+C, and Merkle primitives.
@@ -32,7 +33,7 @@ use primitives::DIGEST_INPUT_LEN;
 pub use gpu::GpuKeygen;
 #[cfg(feature = "std")]
 pub use keygen::SecretKey;
-pub use verify::{PublicKey, Signature};
+pub use verify::{PublicKey, Signature, verify_bytes};
 
 pub use crate::{PROTOCOL_VERSION, SEED_LEN, Seed};
 
