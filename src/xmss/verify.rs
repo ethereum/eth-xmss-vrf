@@ -10,88 +10,6 @@ use super::{
 use crate::keccak_hash::{OUT_LEN, hash_many};
 use crate::{Encoding, Error};
 
-/// `Ots.leaf`: recovers the WOTS Merkle leaf from a signature, or `None` if not a codeword.
-pub fn wots_leaf(
-    pp: &PublicParam,
-    root: &Digest,
-    e: LeafIndex,
-    message: &Message,
-    randomizer: &Randomizer,
-    values: &[Digest; V],
-) -> Option<Digest> {
-    let x = codeword(&message_digest(randomizer, pp, root, e, message))?;
-    Some(wots_pk(pp, e, &chain_ends(pp, e, &x, values)))
-}
-
-/// Completes each WOTS chain from position `x[i]` to the end (`CHAIN_LEN - 1`), batching active
-/// chains on the stack so verification runs with SIMD parallelism and zero heap allocation.
-pub fn chain_ends(
-    pp: &PublicParam,
-    e: LeafIndex,
-    x: &[u8; V],
-    values: &[Digest; V],
-) -> [Digest; V] {
-    const INPUT_LEN: usize = PREFIX_LEN + N;
-    let mut ends = *values;
-    let mut active = [0usize; V];
-    let mut inputs = [[0u8; INPUT_LEN]; V];
-    let mut digests = [[0u8; OUT_LEN]; V];
-
-    for step in 0..CHAIN_LEN - 1 {
-        let mut count = 0;
-        for i in 0..V {
-            if usize::from(x[i]) <= step {
-                active[count] = i;
-                let buf = &mut inputs[count];
-                buf[..PUBLIC_PARAM_LEN].copy_from_slice(pp);
-                buf[PUBLIC_PARAM_LEN..PREFIX_LEN].copy_from_slice(&chain_adrs(e, i, step));
-                buf[PREFIX_LEN..].copy_from_slice(&ends[i]);
-                count += 1;
-            }
-        }
-        hash_many(
-            inputs[..count].as_flattened(),
-            INPUT_LEN,
-            digests[..count].as_flattened_mut(),
-        );
-        for k in 0..count {
-            ends[active[k]] = truncate(digests[k]);
-        }
-    }
-    ends
-}
-
-/// Computes the Merkle root above `leaf` at `leaf_index` by hashing up through `path`.
-pub(super) fn compute_root(
-    pp: &PublicParam,
-    leaf_index: LeafIndex,
-    mut current: Digest,
-    path: &[Digest],
-) -> Digest {
-    let mut index = leaf_index;
-    for (step, &sibling) in path.iter().enumerate() {
-        let children = if index & 1 == 0 {
-            [current, sibling]
-        } else {
-            [sibling, current]
-        };
-        index >>= 1;
-        current = node(pp, step + 1, index, &children);
-    }
-    current
-}
-
-/// Checks whether `leaf` at `leaf_index` hashes up through `path` to `expected_root`.
-pub(super) fn verify_merkle_proof(
-    pp: &PublicParam,
-    leaf_index: LeafIndex,
-    leaf: Digest,
-    path: &[Digest],
-    expected_root: &Digest,
-) -> bool {
-    compute_root(pp, leaf_index, leaf, path) == *expected_root
-}
-
 /// A leanXMSS public key: 20-byte public parameter `P` followed by 20-byte Merkle `root`.
 ///
 /// Keys order by their encoded bytes.
@@ -172,13 +90,6 @@ impl TryFrom<&[u8]> for PublicKey {
     fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
         Self::from_bytes(bytes)
     }
-}
-
-/// Pops the next `L` bytes from `rest`.
-fn take<const L: usize>(rest: &mut &[u8]) -> [u8; L] {
-    let (first, tail) = rest.split_first_chunk().unwrap();
-    *rest = tail;
-    *first
 }
 
 /// A leanXMSS signature at one leaf index.
@@ -265,6 +176,103 @@ impl fmt::Debug for Signature {
             .field("leaf_index", &self.leaf_index)
             .finish_non_exhaustive()
     }
+}
+
+/// Pops the next `L` bytes from `rest`.
+fn take<const L: usize>(rest: &mut &[u8]) -> [u8; L] {
+    let (first, tail) = rest.split_first_chunk().unwrap();
+    *rest = tail;
+    *first
+}
+
+// ---------------------------------------------------------------------------
+// WOTS+C verification
+// ---------------------------------------------------------------------------
+
+/// `Ots.leaf`: recovers the WOTS Merkle leaf from a signature, or `None` if not a codeword.
+pub fn wots_leaf(
+    pp: &PublicParam,
+    root: &Digest,
+    e: LeafIndex,
+    message: &Message,
+    randomizer: &Randomizer,
+    values: &[Digest; V],
+) -> Option<Digest> {
+    let x = codeword(&message_digest(randomizer, pp, root, e, message))?;
+    Some(wots_pk(pp, e, &chain_ends(pp, e, &x, values)))
+}
+
+/// Completes each WOTS chain from position `x[i]` to the end (`CHAIN_LEN - 1`), batching active
+/// chains on the stack so verification runs with SIMD parallelism and zero heap allocation.
+pub fn chain_ends(
+    pp: &PublicParam,
+    e: LeafIndex,
+    x: &[u8; V],
+    values: &[Digest; V],
+) -> [Digest; V] {
+    const INPUT_LEN: usize = PREFIX_LEN + N;
+    let mut ends = *values;
+    let mut active = [0usize; V];
+    let mut inputs = [[0u8; INPUT_LEN]; V];
+    let mut digests = [[0u8; OUT_LEN]; V];
+
+    for step in 0..CHAIN_LEN - 1 {
+        let mut count = 0;
+        for i in 0..V {
+            if usize::from(x[i]) <= step {
+                active[count] = i;
+                let buf = &mut inputs[count];
+                buf[..PUBLIC_PARAM_LEN].copy_from_slice(pp);
+                buf[PUBLIC_PARAM_LEN..PREFIX_LEN].copy_from_slice(&chain_adrs(e, i, step));
+                buf[PREFIX_LEN..].copy_from_slice(&ends[i]);
+                count += 1;
+            }
+        }
+        hash_many(
+            inputs[..count].as_flattened(),
+            INPUT_LEN,
+            digests[..count].as_flattened_mut(),
+        );
+        for k in 0..count {
+            ends[active[k]] = truncate(digests[k]);
+        }
+    }
+    ends
+}
+
+// ---------------------------------------------------------------------------
+// Merkle proof verification
+// ---------------------------------------------------------------------------
+
+/// Checks whether `leaf` at `leaf_index` hashes up through `path` to `expected_root`.
+pub(super) fn verify_merkle_proof(
+    pp: &PublicParam,
+    leaf_index: LeafIndex,
+    leaf: Digest,
+    path: &[Digest],
+    expected_root: &Digest,
+) -> bool {
+    compute_root(pp, leaf_index, leaf, path) == *expected_root
+}
+
+/// Computes the Merkle root above `leaf` at `leaf_index` by hashing up through `path`.
+pub(super) fn compute_root(
+    pp: &PublicParam,
+    leaf_index: LeafIndex,
+    mut current: Digest,
+    path: &[Digest],
+) -> Digest {
+    let mut index = leaf_index;
+    for (step, &sibling) in path.iter().enumerate() {
+        let children = if index & 1 == 0 {
+            [current, sibling]
+        } else {
+            [sibling, current]
+        };
+        index >>= 1;
+        current = node(pp, step + 1, index, &children);
+    }
+    current
 }
 
 #[cfg(test)]

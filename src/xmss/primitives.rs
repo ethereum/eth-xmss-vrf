@@ -4,7 +4,7 @@
 //!   hash `Th(P, A, x) = Truncate_n(Keccak256(P | A | x))` ([`th`], [`th_digests`]).
 //! - WOTS+C one-time signature primitives: `v = 80` hash chains of `w - 1 = 3` steps with a
 //!   target-sum code (`T = 160`) over `Keccak256(R | P | root | FRAME | M | BE32(e))`.
-//! - Merkle tree node hashing and indexing over the `2^32` one-time keys.
+//! - Merkle tree node hashing over the `2^32` one-time keys.
 
 use super::{
     ADRS_LEN, Adrs, CHAIN_LEN, Digest, LEAF_INDEX_SIZE, LeafIndex, MESSAGE_LEN, Message, N,
@@ -147,20 +147,6 @@ pub fn message_digest(
     hash(&digest_input(randomizer, pp, root, e, message))
 }
 
-/// Adds `offset` to the 160-bit big-endian randomizer `base` modulo `2^160`.
-pub(super) fn randomizer_plus(base: &Randomizer, offset: u64) -> Randomizer {
-    let high_bytes: [u8; 4] = base[..4].try_into().unwrap();
-    let low_bytes: [u8; 16] = base[4..].try_into().unwrap();
-    let (low, carry) = u128::from_be_bytes(low_bytes).overflowing_add(u128::from(offset));
-    let high = u32::from_be_bytes(high_bytes).wrapping_add(u32::from(carry));
-
-    let mut out = [0u8; RANDOMIZER_LEN];
-    out[..4].copy_from_slice(&high.to_be_bytes());
-    out[4..].copy_from_slice(&low.to_be_bytes());
-    out
-}
-const _: () = assert!(RANDOMIZER_LEN == 4 + 16);
-
 /// Extracts the `v = 80` base-4 digits from the first 20 bytes of `digest` (MSB first).
 pub fn digits(digest: &Hash) -> [u8; V] {
     const _: () = assert!(W == 2);
@@ -178,9 +164,6 @@ pub fn codeword(digest: &Hash) -> Option<[u8; V]> {
 // Merkle tree primitives
 // ---------------------------------------------------------------------------
 
-/// Lowest tree level cached in memory by a secret key: each node covers `2^10` leaves.
-pub(super) const CACHED_LEVEL: usize = 10;
-
 /// Merkle parent at height `level` and index `j`: `Th(P, ADRSc(TREE, 0, level, j), left | right)`.
 pub fn node(pp: &PublicParam, level: usize, j: u32, children: &[Digest; 2]) -> Digest {
     th_digests(pp, &node_adrs(level, j), children)
@@ -189,27 +172,4 @@ pub fn node(pp: &PublicParam, level: usize, j: u32, children: &[Digest; 2]) -> D
 /// Address of Merkle node `j` at `level`.
 pub fn node_adrs(level: usize, j: u32) -> Adrs {
     adrs(ADRS_TREE, 0, level as u32, j)
-}
-
-/// Node index at `level` above `leaf`.
-pub(super) fn above(leaf: LeafIndex, level: usize) -> u32 {
-    (u64::from(leaf) >> level) as u32
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn randomizer_plus_carries() {
-        let mut base = [0xff; RANDOMIZER_LEN];
-        let mut expected = [0; RANDOMIZER_LEN];
-        expected[RANDOMIZER_LEN - 1] = 1;
-        assert_eq!(randomizer_plus(&base, 2), expected);
-
-        base[..4].copy_from_slice(&[0, 0, 0, 7]);
-        let mut expected = [0; RANDOMIZER_LEN];
-        expected[3] = 8;
-        assert_eq!(randomizer_plus(&base, 1), expected);
-    }
 }

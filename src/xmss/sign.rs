@@ -1,11 +1,10 @@
 //! Signing (`Sign`): `PRF_msg`, WOTS+C randomizer grinding, and Merkle authentication paths
 //! (requires `std`).
 
-use super::keygen::{SecretKey, SkPrf, Tree, node_or_surrogate, subtree, wots_secrets};
-use super::primitives::{
-    CACHED_LEVEL, DIGEST_INPUT_LEN, FRAME, above, chain, codeword, digest_input, randomizer_plus,
-    truncate,
+use super::keygen::{
+    CACHED_LEVEL, SecretKey, SkPrf, Tree, above, node_or_surrogate, subtree, wots_secrets,
 };
+use super::primitives::{DIGEST_INPUT_LEN, FRAME, chain, codeword, digest_input, truncate};
 use super::verify::Signature;
 use super::{
     Digest, LEAF_INDEX_SIZE, LOG_LIFETIME, LeafIndex, MAX_RANDOMIZER_TRIALS, MESSAGE_LEN, Message,
@@ -13,6 +12,55 @@ use super::{
 };
 use crate::Error;
 use crate::keccak_hash::{OUT_LEN, hash_many, hash_parts, wipe};
+
+impl SecretKey {
+    /// Signs `message` deterministically at `leaf_index`. Never sign two different messages at the
+    /// same leaf index.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::InvalidLeafIndex`] if `leaf_index` is outside the key's range.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `2^32` randomizer trials find no codeword (probability `< exp(-2^15)`).
+    pub fn sign(&self, message: &Message, leaf_index: LeafIndex) -> Result<Signature, Error> {
+        if !self.leaf_indices().contains(&leaf_index) {
+            return Err(Error::InvalidLeafIndex { leaf_index });
+        }
+        let pp = &self.public_key.public_param;
+        let root = &self.public_key.merkle_root;
+        let seed = &self.key_seed;
+        let (randomizer, chain_values) =
+            wots_sign(pp, root, seed, &self.sk_prf, leaf_index, message)
+                .expect("an admissible encoding");
+        Ok(Signature {
+            leaf_index,
+            randomizer,
+            chain_values,
+            path: self.tree.path(pp, seed, leaf_index),
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WOTS+C signing & randomizer grinding
+// ---------------------------------------------------------------------------
+
+/// `Ots.sign`: grinds the deterministic randomizer `R_0 + c` and opens the WOTS chains.
+pub fn wots_sign(
+    pp: &PublicParam,
+    root: &Digest,
+    seed: &Seed,
+    sk_prf: &SkPrf,
+    e: LeafIndex,
+    message: &Message,
+) -> Option<(Randomizer, [Digest; V])> {
+    let base = first_randomizer(sk_prf, pp, e, message);
+    let template = digest_input(&[0; RANDOMIZER_LEN], pp, root, e, message);
+    let (c, x) = least_trial(&template, &base)?;
+    Some((randomizer_plus(&base, c), wots_open(pp, seed, e, &x)))
+}
 
 /// `PRF_msg`: initial signature randomizer
 /// `Truncate_n(Keccak256(SK.prf | P | FRAME | M | BE32(e)))`.
@@ -64,6 +112,20 @@ fn least_trial(
     None
 }
 
+/// Adds `offset` to the 160-bit big-endian randomizer `base` modulo `2^160`.
+fn randomizer_plus(base: &Randomizer, offset: u64) -> Randomizer {
+    let high_bytes: [u8; 4] = base[..4].try_into().unwrap();
+    let low_bytes: [u8; 16] = base[4..].try_into().unwrap();
+    let (low, carry) = u128::from_be_bytes(low_bytes).overflowing_add(u128::from(offset));
+    let high = u32::from_be_bytes(high_bytes).wrapping_add(u32::from(carry));
+
+    let mut out = [0u8; RANDOMIZER_LEN];
+    out[..4].copy_from_slice(&high.to_be_bytes());
+    out[4..].copy_from_slice(&low.to_be_bytes());
+    out
+}
+const _: () = assert!(RANDOMIZER_LEN == 4 + 16);
+
 /// Opens each WOTS chain of leaf `e` to position `x[i]`, wiping the secret chain starts.
 fn wots_open(pp: &PublicParam, seed: &Seed, e: LeafIndex, x: &[u8; V]) -> [Digest; V] {
     let mut chain_starts = [[0u8; N]; V];
@@ -74,20 +136,9 @@ fn wots_open(pp: &PublicParam, seed: &Seed, e: LeafIndex, x: &[u8; V]) -> [Diges
     opened
 }
 
-/// `Ots.sign`: grinds the deterministic randomizer `R_0 + c` and opens the WOTS chains.
-pub fn wots_sign(
-    pp: &PublicParam,
-    root: &Digest,
-    seed: &Seed,
-    sk_prf: &SkPrf,
-    e: LeafIndex,
-    message: &Message,
-) -> Option<(Randomizer, [Digest; V])> {
-    let base = first_randomizer(sk_prf, pp, e, message);
-    let template = digest_input(&[0; RANDOMIZER_LEN], pp, root, e, message);
-    let (c, x) = least_trial(&template, &base)?;
-    Some((randomizer_plus(&base, c), wots_open(pp, seed, e, &x)))
-}
+// ---------------------------------------------------------------------------
+// Merkle authentication path
+// ---------------------------------------------------------------------------
 
 impl Tree {
     /// Authentication path for `leaf` (32 siblings, bottom-up).
@@ -109,36 +160,6 @@ impl Tree {
                 (&self.upper[level - CACHED_LEVEL], 0)
             };
             node_or_surrogate(pp, seed, nodes, first, level, sibling_index)
-        })
-    }
-}
-
-impl SecretKey {
-    /// Signs `message` deterministically at `leaf_index`. Never sign two different messages at the
-    /// same leaf index.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`Error::InvalidLeafIndex`] if `leaf_index` is outside the key's range.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `2^32` randomizer trials find no codeword (probability `< exp(-2^15)`).
-    pub fn sign(&self, message: &Message, leaf_index: LeafIndex) -> Result<Signature, Error> {
-        if !self.leaf_indices().contains(&leaf_index) {
-            return Err(Error::InvalidLeafIndex { leaf_index });
-        }
-        let pp = &self.public_key.public_param;
-        let root = &self.public_key.merkle_root;
-        let seed = &self.key_seed;
-        let (randomizer, chain_values) =
-            wots_sign(pp, root, seed, &self.sk_prf, leaf_index, message)
-                .expect("an admissible encoding");
-        Ok(Signature {
-            leaf_index,
-            randomizer,
-            chain_values,
-            path: self.tree.path(pp, seed, leaf_index),
         })
     }
 }
@@ -187,6 +208,19 @@ mod tests {
         (0..1u32 << (LOG_LIFETIME - CACHED_LEVEL))
             .map(|j| core::array::from_fn(|k| j.to_le_bytes().get(k).copied().unwrap_or(0)))
             .collect()
+    }
+
+    #[test]
+    fn randomizer_plus_carries() {
+        let mut base = [0xff; RANDOMIZER_LEN];
+        let mut expected = [0; RANDOMIZER_LEN];
+        expected[RANDOMIZER_LEN - 1] = 1;
+        assert_eq!(randomizer_plus(&base, 2), expected);
+
+        base[..4].copy_from_slice(&[0, 0, 0, 7]);
+        let mut expected = [0; RANDOMIZER_LEN];
+        expected[3] = 8;
+        assert_eq!(randomizer_plus(&base, 1), expected);
     }
 
     #[test]
