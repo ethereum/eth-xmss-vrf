@@ -8,14 +8,13 @@
 //! - Secret keys are 32-byte seeds ([`SEED_LEN`]).
 //! - Signatures are 2,264 bytes ([`SIGNATURE_LEN`]), starting with a 4-byte big-endian leaf index.
 //! - Verification runs 114 Keccak-256 calls (126 permutations) and works in `no_std`.
-//!
-//! ## Module layout
-//!
-//! - `primitives` (`no_std`): shared tweakable hash, FIPS 205 addressing, WOTS+C, and Merkle primitives.
-//! - `verify` (`no_std`): `Verify`, [`PublicKey`], and [`Signature`].
-//! - `keygen` (`std`): `KeyGen`, cached Merkle tree construction, and `SecretKey` storage/cache.
-//! - `sign` (`std`): `Sign`, WOTS+C randomizer grinding, and Merkle authentication paths.
-//! - `gpu` (`gpu`): optional `wgpu` accelerator for level-10 keygen subtrees.
+
+// Module layout:
+// - `primitives` (`no_std`): shared tweakable hash, FIPS 205 addressing, WOTS+C, and Merkle primitives.
+// - `verify` (`no_std`): `Verify`, `PublicKey`, and `Signature`.
+// - `keygen` (`std`): `KeyGen`, cached Merkle tree construction, and `SecretKey` storage/cache.
+// - `sign` (`std`): `Sign`, WOTS+C randomizer grinding, and Merkle authentication paths.
+// - `gpu` (`gpu`): optional `wgpu` accelerator for level-10 keygen subtrees.
 
 #[cfg(feature = "gpu")]
 mod gpu;

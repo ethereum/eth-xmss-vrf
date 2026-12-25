@@ -12,8 +12,9 @@ compressed address at layer 0 and tree 0, `keccak256`'s `adrs`), the tweakable h
 `NativeRustc.Keccak.Hasher` new, updated and finalized), a chain (`chain`), the message digest
 (`messageDigest`, `keccak256::hash` of `digestInput`), the codeword (`codeword`, the sum of
 its `digits`), the one-time leaf (`wotsLeaf`, its
-chain ends `chainEnds`, `wots.rs`), a Merkle node (`node`, `tree.rs`), the fold up the path with
-`keccak256`'s `path_fold` (`root`, `NativeRustc.Keccak.pathFold`) and `verify` (`scheme.rs`); the
+chain ends `chainEnds`, `verify.rs`), a Merkle node (`node`, `primitives.rs`), the fold up the path
+with `keccak256`'s `path_fold` (`root`, `NativeRustc.Keccak.pathFold`) and `verify` (`verify.rs`);
+the
 parsing of the key and the signature (`PublicKey.fromBytes`, `Signature.fromBytes`) and
 `xmss_verify` on the three byte buffers (`xmssVerifyBytes`). `NativeRustc.Xmss.Verify` proves
 `xmssVerifyBytes` equal to `LeanXmss.verify` of the bytes (`xmssVerifyBytes_eq_verify`).
@@ -29,7 +30,7 @@ namespace NativeRustc.Xmss
 
 open EthXmss.Protocol.KeccakHash NativeRustc.Keccak Native.Keccak
 
-/-! ## The tweakable hash (`hash.rs`, `keccak256`'s `adrs` and `th`) -/
+/-! ## The tweakable hash (`primitives.rs`, `keccak256`'s `adrs` and `th`) -/
 
 /-- `u32::to_be_bytes`. -/
 def be32 (x : UInt32) : List UInt8 := (u32Bytes x).reverse
@@ -44,7 +45,7 @@ def adrs (typ : UInt8) (keypair word2 word3 : UInt32) : List UInt8 :=
 def th (pp a payload : List UInt8) : List UInt8 :=
   (hashBytes (pp ++ a ++ payload)).take 20
 
-/-! ## WOTS+C (`wots.rs`) -/
+/-! ## WOTS+C (`primitives.rs`, `verify.rs`) -/
 
 /-- `chain`: `steps` steps of chain `i` of key `e` from position `start`; the step leaving position
 `j` hashes the value at the address `adrs(CHAIN, e, i, j)`. -/
@@ -95,14 +96,14 @@ def wotsLeaf (pp root : List UInt8) (e : UInt32) (message randomizer : List UInt
   (codeword (messageDigest randomizer pp root e message)).map fun x ↦
     wotsLeafHash pp e (chainEnds pp e x values)
 
-/-! ## The tree (`tree.rs`, `keccak256`'s `path_fold`) -/
+/-! ## The tree (`primitives.rs`, `keccak256`'s `path_fold`) -/
 
 /-- `node`: the Merkle parent at `level` and index `j`, `Th` over its two children at
 `adrs(TREE, 0, level, j)`. -/
 def node (pp : List UInt8) (level : Nat) (j : UInt32) (children : List UInt8) : List UInt8 :=
   th pp (adrs 2 0 level.toUInt32 j) children
 
-/-! ## Verification (`scheme.rs`) -/
+/-! ## Verification (`verify.rs`) -/
 
 /-- `LeanXmssPublicKey`. -/
 structure PublicKey where

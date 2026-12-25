@@ -48,7 +48,7 @@ impl SecretKey {
 // ---------------------------------------------------------------------------
 
 /// `Ots.sign`: grinds the deterministic randomizer `R_0 + c` and opens the WOTS chains.
-pub(super) fn wots_sign(
+fn wots_sign(
     pp: &PublicParam,
     root: &Digest,
     seed: &Seed,
@@ -567,10 +567,10 @@ mod tests {
         assert_eq!(current, root);
     }
 
-    /// Reference implementation vectors with non-power-of-two leaf ranges (`python_key1_*`,
+    /// Reference implementation vectors with non-zero-based (shifted) leaf ranges (`python_key1_*`,
     /// `python_key2_*`), checked via `key_values` and `wots_sign` directly.
     #[test]
-    fn reference_non_power_of_two_ranges() {
+    fn reference_shifted_leaf_ranges() {
         let find_case = |target: &str| -> (PublicKey, Message, Signature) {
             let line = include_str!("../../tests/lean_xmss/reference.hex")
                 .lines()
