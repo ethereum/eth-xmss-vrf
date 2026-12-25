@@ -1,15 +1,7 @@
-//! Domain separation, FIPS 205 compressed addresses ([`adrs`], layer 0, tree 0), tweakable hash
-//! `Th(P, A, x) = Truncate_n(Keccak256(P | A | x))` ([`th`], [`th_many`]), key derivation
-//! ([`key_values`], [`secrets`]), and `PRF_msg` ([`first_randomizer`]).
+//! Domain separation, FIPS 205 compressed addresses ([`adrs`], layer 0, tree 0), and tweakable
+//! hash `Th(P, A, x) = Truncate_n(Keccak256(P | A | x))` ([`th`], [`th_digests`]).
 
-use core::ops::RangeInclusive;
-
-use super::wots::FRAME;
-use super::{LEAF_INDEX_SIZE, LeafIndex, MESSAGE_LEN, Message, Randomizer, SEED_TAG, Seed};
-use crate::keccak_hash::{Hash, hash_parts, shake256, wipe};
-
-#[cfg(feature = "std")]
-use crate::keccak_hash::{OUT_LEN, hash_many};
+use crate::keccak_hash::{Hash, hash_parts};
 
 /// `n`: truncated hash digest and Merkle node length, in bytes (160 bits).
 pub const N: usize = 20;
@@ -80,87 +72,4 @@ pub fn th(pp: &PublicParam, a: &Adrs, x: &[u8]) -> Digest {
 /// Tweakable hash over `K` concatenated `N`-byte digests.
 pub fn th_digests<const K: usize>(pp: &PublicParam, a: &Adrs, values: &[Digest; K]) -> Digest {
     th(pp, a, values.as_flattened())
-}
-
-/// Batched [`th_digests`] over many equal-sized inputs (`K` digests each), wiping all intermediate
-/// input/output buffers before returning.
-#[cfg(feature = "std")]
-pub(crate) fn th_many<const K: usize>(
-    pp: &PublicParam,
-    inputs: impl ExactSizeIterator<Item = (Adrs, [Digest; K])>,
-) -> Vec<Digest> {
-    let input_len = PREFIX_LEN + K * N;
-    let mut data = Vec::with_capacity(inputs.len() * input_len);
-    for (a, values) in inputs {
-        data.extend_from_slice(pp);
-        data.extend_from_slice(&a);
-        data.extend_from_slice(values.as_flattened());
-    }
-    let count = data.len() / input_len;
-    let mut wide = vec![[0u8; OUT_LEN]; count];
-    hash_many(&data, input_len, wide.as_flattened_mut());
-    let out = wide.iter().map(|&digest| truncate(digest)).collect();
-    wipe(&mut data);
-    wipe(&mut wide);
-    out
-}
-
-/// Secret PRF key `SK.prf` used to derive the initial signature randomizer.
-pub type SkPrf = [u8; 32];
-
-/// Derives `(P, SK.prf)` from `seed` and leaf range `leaves`:
-/// `P | SK.prf = SHAKE256("leanXMSS" | 0^4 | BE32(first) | BE32(last) | ADRSc(KEYS) | S)`.
-pub fn key_values(seed: &Seed, leaves: &RangeInclusive<LeafIndex>) -> (PublicParam, SkPrf) {
-    let mut prefix = [0u8; PUBLIC_PARAM_LEN];
-    prefix[..SEED_TAG.len()].copy_from_slice(SEED_TAG);
-    prefix[12..16].copy_from_slice(&leaves.start().to_be_bytes());
-    prefix[16..].copy_from_slice(&leaves.end().to_be_bytes());
-
-    let mut out = [0u8; PUBLIC_PARAM_LEN + 32];
-    shake256(&[&prefix, &adrs(ADRS_KEYS, 0, 0, 0), seed], &mut out);
-    let (pp, sk_prf) = out.split_first_chunk().unwrap();
-    let values = (*pp, sk_prf.try_into().unwrap());
-    wipe(&mut out);
-    values
-}
-const _: () = assert!(SEED_TAG.len() + 4 == 12 && PUBLIC_PARAM_LEN == 20);
-
-/// Derives secret digests via one SHAKE256 call on `P | A | S`.
-pub(crate) fn secrets(pp: &PublicParam, seed: &Seed, a: &Adrs, out: &mut [Digest]) {
-    shake256(&[pp, a, seed], out.as_flattened_mut());
-}
-
-/// `PRF_msg`: initial signature randomizer
-/// `Truncate_n(Keccak256(SK.prf | P | FRAME | M | BE32(e)))`.
-pub(crate) fn first_randomizer(
-    sk_prf: &SkPrf,
-    pp: &PublicParam,
-    e: LeafIndex,
-    message: &Message,
-) -> Randomizer {
-    truncate(hash_parts(&[
-        sk_prf,
-        pp,
-        &FRAME,
-        message,
-        &e.to_be_bytes(),
-    ]))
-}
-const _: () = assert!(32 + PUBLIC_PARAM_LEN + FRAME.len() + MESSAGE_LEN + LEAF_INDEX_SIZE == 116);
-
-#[cfg(all(test, feature = "std"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn th_many_is_th() {
-        let pp = [3; PUBLIC_PARAM_LEN];
-        let inputs = (0..70u8).map(|i| (adrs(ADRS_CHAIN, i.into(), 0, 0), [[i; N], [!i; N]]));
-        let digests = th_many(&pp, inputs.clone());
-        assert_eq!(
-            digests,
-            Vec::from_iter(inputs.map(|(a, values)| th_digests(&pp, &a, &values)))
-        );
-        assert_eq!(digests.capacity(), digests.len());
-    }
 }

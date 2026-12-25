@@ -1,20 +1,105 @@
-//! Public keys, signatures, and `no_std` verification.
+//! Public keys, signatures, and `no_std` verification (`Verify`).
 
 use core::fmt;
 
-use super::hash::{Digest, N, PublicParam};
-use super::tree::verify_merkle_proof;
-use super::wots::wots_leaf;
-use super::{LOG_LIFETIME, LeafIndex, Message, PUBLIC_KEY_LEN, Randomizer, SIGNATURE_LEN, V};
+use super::hash::{Digest, N, PREFIX_LEN, PUBLIC_PARAM_LEN, PublicParam, truncate};
+use super::tree::node;
+use super::wots::{chain_adrs, codeword, message_digest, wots_pk};
+use super::{
+    CHAIN_LEN, LOG_LIFETIME, LeafIndex, Message, PUBLIC_KEY_LEN, Randomizer, SIGNATURE_LEN, V,
+};
+use crate::keccak_hash::{OUT_LEN, hash_many};
 use crate::{Encoding, Error};
+
+/// `Ots.leaf`: recovers the WOTS Merkle leaf from a signature, or `None` if not a codeword.
+pub fn wots_leaf(
+    pp: &PublicParam,
+    root: &Digest,
+    e: LeafIndex,
+    message: &Message,
+    randomizer: &Randomizer,
+    values: &[Digest; V],
+) -> Option<Digest> {
+    let x = codeword(&message_digest(randomizer, pp, root, e, message))?;
+    Some(wots_pk(pp, e, &chain_ends(pp, e, &x, values)))
+}
+
+/// Completes each WOTS chain from position `x[i]` to the end (`CHAIN_LEN - 1`), batching active
+/// chains on the stack so verification runs with SIMD parallelism and zero heap allocation.
+pub fn chain_ends(
+    pp: &PublicParam,
+    e: LeafIndex,
+    x: &[u8; V],
+    values: &[Digest; V],
+) -> [Digest; V] {
+    const INPUT_LEN: usize = PREFIX_LEN + N;
+    let mut ends = *values;
+    let mut active = [0usize; V];
+    let mut inputs = [[0u8; INPUT_LEN]; V];
+    let mut digests = [[0u8; OUT_LEN]; V];
+
+    for step in 0..CHAIN_LEN - 1 {
+        let mut count = 0;
+        for i in 0..V {
+            if usize::from(x[i]) <= step {
+                active[count] = i;
+                let buf = &mut inputs[count];
+                buf[..PUBLIC_PARAM_LEN].copy_from_slice(pp);
+                buf[PUBLIC_PARAM_LEN..PREFIX_LEN].copy_from_slice(&chain_adrs(e, i, step));
+                buf[PREFIX_LEN..].copy_from_slice(&ends[i]);
+                count += 1;
+            }
+        }
+        hash_many(
+            inputs[..count].as_flattened(),
+            INPUT_LEN,
+            digests[..count].as_flattened_mut(),
+        );
+        for k in 0..count {
+            ends[active[k]] = truncate(digests[k]);
+        }
+    }
+    ends
+}
+
+/// Computes the Merkle root above `leaf` at `leaf_index` by hashing up through `path`.
+pub(super) fn compute_root(
+    pp: &PublicParam,
+    leaf_index: LeafIndex,
+    mut current: Digest,
+    path: &[Digest],
+) -> Digest {
+    let mut index = leaf_index;
+    for (step, &sibling) in path.iter().enumerate() {
+        let children = if index & 1 == 0 {
+            [current, sibling]
+        } else {
+            [sibling, current]
+        };
+        index >>= 1;
+        current = node(pp, step + 1, index, &children);
+    }
+    current
+}
+
+/// Checks whether `leaf` at `leaf_index` hashes up through `path` to `expected_root`.
+pub(super) fn verify_merkle_proof(
+    pp: &PublicParam,
+    leaf_index: LeafIndex,
+    leaf: Digest,
+    path: &[Digest],
+    expected_root: &Digest,
+) -> bool {
+    compute_root(pp, leaf_index, leaf, path) == *expected_root
+}
 
 /// A leanXMSS public key: 20-byte public parameter `P` followed by 20-byte Merkle `root`.
 ///
 /// Keys order by their encoded bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PublicKey {
-    pub(crate) public_param: PublicParam,
-    pub(crate) merkle_root: Digest,
+    pub(super) public_param: PublicParam,
+    pub(super) merkle_root: Digest,
 }
 
 impl PublicKey {
@@ -100,10 +185,10 @@ fn take<const L: usize>(rest: &mut &[u8]) -> [u8; L] {
 /// A leanXMSS signature at one leaf index.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Signature {
-    pub(crate) leaf_index: LeafIndex,
-    pub(crate) randomizer: Randomizer,
-    pub(crate) chain_values: [Digest; V],
-    pub(crate) path: [Digest; LOG_LIFETIME],
+    pub(super) leaf_index: LeafIndex,
+    pub(super) randomizer: Randomizer,
+    pub(super) chain_values: [Digest; V],
+    pub(super) path: [Digest; LOG_LIFETIME],
 }
 
 impl Signature {
@@ -184,8 +269,8 @@ impl fmt::Debug for Signature {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
-    use super::super::wots::{chain_ends, digits, message_digest, wots_pk};
+pub(super) mod tests {
+    use super::super::wots::{digits, message_digest, wots_pk};
     use super::super::{MESSAGE_LEN, Seed, TARGET_SUM};
     use super::*;
 
@@ -251,7 +336,11 @@ pub(crate) mod tests {
             if name.starts_with("digit_sum") {
                 let (x, valid_path) =
                     verify_any_sum(&pk.public_param, &pk.merkle_root, &message, &case_signature);
-                assert_eq!((case_pk, *case_message, valid_path), (pk, message, true), "{name}");
+                assert_eq!(
+                    (case_pk, *case_message, valid_path),
+                    (pk, message, true),
+                    "{name}"
+                );
                 off_sums.push(x.iter().map(|&digit| usize::from(digit)).sum());
             } else {
                 assert_eq!(

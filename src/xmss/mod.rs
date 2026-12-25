@@ -8,10 +8,20 @@
 //! - Secret keys are 32-byte seeds ([`SEED_LEN`]).
 //! - Signatures are 2,264 bytes ([`SIGNATURE_LEN`]), starting with a 4-byte big-endian leaf index.
 //! - Verification runs 114 Keccak-256 calls (126 permutations) and works in `no_std`.
+//!
+//! ## Module layout
+//!
+//! - `keygen` (`std`): `KeyGen`, cached Merkle tree construction, and `SecretKey` storage/cache.
+//! - `sign` (`std`): `Sign`, WOTS+C randomizer grinding, and Merkle authentication paths.
+//! - `verify` (`no_std`): `Verify`, [`PublicKey`], and [`Signature`].
+//! - `hash`, `wots`, `tree` (`no_std`): shared domain separation, WOTS+C, and Merkle primitives.
+//! - `gpu` (`gpu`): optional `wgpu` accelerator for level-10 keygen subtrees.
 
 #[cfg(feature = "gpu")]
 mod gpu;
 mod hash;
+#[cfg(feature = "std")]
+mod keygen;
 #[cfg(feature = "std")]
 mod sign;
 mod tree;
@@ -25,7 +35,7 @@ use wots::DIGEST_INPUT_LEN;
 #[cfg(feature = "gpu")]
 pub use gpu::GpuKeygen;
 #[cfg(feature = "std")]
-pub use sign::SecretKey;
+pub use keygen::SecretKey;
 pub use verify::{PublicKey, Signature};
 
 pub use crate::{PROTOCOL_VERSION, SEED_LEN, Seed};
@@ -61,7 +71,12 @@ pub const SIGNATURE_LEN: usize = LEAF_INDEX_SIZE + RANDOMIZER_LEN + V * N + LOG_
 #[doc(hidden)]
 pub mod internals {
     pub use super::hash::*;
+    #[cfg(feature = "std")]
+    pub use super::keygen::{SkPrf, key_values};
+    #[cfg(feature = "std")]
+    pub use super::sign::wots_sign;
     pub use super::tree::{node, node_adrs};
+    pub use super::verify::{chain_ends, wots_leaf};
     pub use super::wots::*;
 
     /// Byte length of a signature randomizer.
