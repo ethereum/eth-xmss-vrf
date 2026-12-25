@@ -17,8 +17,8 @@ use super::{
     Adrs, CHAIN_LEN, Digest, LOG_LIFETIME, LeafIndex, N, PREFIX_LEN, PUBLIC_PARAM_LEN,
     PublicParam, SEED_LEN, SEED_TAG, Seed, V,
 };
+use crate::Error;
 use crate::keccak_hash::{OUT_LEN, hash_many, shake256, shake256_many, wipe};
-use crate::{Encoding, Error};
 
 /// A stateful leanXMSS secret key holding the seed, `SK.prf`, public key, and cached upper tree
 /// (from level 10 up).
@@ -48,12 +48,16 @@ impl core::fmt::Debug for SecretKey {
 }
 
 impl SecretKey {
-    pub(super) fn new(key_seed: &Seed, b: u32, cached: Option<(&PublicKey, &[u8])>) -> Option<Self> {
-        let (public_param, mut sk_prf) = key_values(key_seed, &pruned_leaves(b)?);
+    pub(super) fn new(
+        key_seed: &Seed,
+        log_lifetime: u32,
+        cached: Option<(&PublicKey, &[u8])>,
+    ) -> Option<Self> {
+        let (public_param, mut sk_prf) = key_values(key_seed, &leaf_range(log_lifetime)?);
         let tree = match cached {
-            None => Some(Tree::build(&public_param, key_seed, b)),
+            None => Some(Tree::build(&public_param, key_seed, log_lifetime)),
             Some((public_key, _)) if public_key.public_param != public_param => None,
-            Some((_, bytes)) => Tree::load(&public_param, key_seed, b, bytes),
+            Some((_, bytes)) => Tree::load(&public_param, key_seed, log_lifetime, bytes),
         };
         let key = tree.map(|tree| Self {
             key_seed: *key_seed,
@@ -68,84 +72,57 @@ impl SecretKey {
         key
     }
 
-    /// Derives a full key (`b = 32`, `2^32` leaves) deterministically from its 32-byte seed.
+    /// Derives a key over leaf indices `0..2^log_lifetime` (`log_lifetime <= 32`) deterministically
+    /// from its 32-byte seed.
     ///
-    /// Building the full tree hashes all `2^32` one-time keys: save its cache via
-    /// [`Self::cache_to_bytes`] and reload it with [`Self::from_cache_bytes`].
-    #[must_use]
-    pub fn from_seed(mut seed: Seed) -> Self {
-        let key = Self::new(&seed, LOG_LIFETIME as u32, None).expect("b = 32");
-        wipe(&mut seed);
-        key
-    }
-
-    /// Derives a pruned key over leaf indices `0..2^b` (`b <= 32`). Never use one seed with two
-    /// different values of `b`.
+    /// Pass `32` ([`LOG_LIFETIME`]) for the full `2^32`-leaf tree; smaller values build a pruned
+    /// key with a distinct public key. Never reuse one seed with two different values of
+    /// `log_lifetime`. Building a large tree hashes all `2^log_lifetime` one-time keys: save its
+    /// cache via [`Self::cache_to_bytes`] and reload it with [`Self::from_cache_bytes`].
+    ///
+    /// The caller retains ownership of `seed` and is responsible for zeroizing it when no longer
+    /// needed.
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::InvalidPruning`] when `b > 32`.
-    pub fn from_seed_pruned(mut seed: Seed, b: u32) -> Result<Self, Error> {
-        let key = Self::new(&seed, b, None);
-        wipe(&mut seed);
-        key.ok_or(Error::InvalidPruning { b })
+    /// Fails with [`Error::InvalidLogLifetime`] when `log_lifetime > 32`.
+    pub fn from_seed(seed: &Seed, log_lifetime: u32) -> Result<Self, Error> {
+        Self::new(seed, log_lifetime, None).ok_or(Error::InvalidLogLifetime { log_lifetime })
     }
 
-    /// Decodes a full key (`b = 32`) from its 32-byte seed. Restore a pruned key with
-    /// [`Self::from_seed_pruned`] or [`Self::from_cache_bytes`].
+    /// Derives a key over leaf indices `0..2^log_lifetime` (`log_lifetime <= 32`) using the GPU for
+    /// leaf and level-10 subtree generation.
+    ///
+    /// Pass `32` ([`LOG_LIFETIME`]) for the full `2^32`-leaf tree; smaller values build a pruned
+    /// key with a distinct public key. Never reuse one seed with two different values of
+    /// `log_lifetime`.
+    ///
+    /// The caller retains ownership of `seed` and is responsible for zeroizing it when no longer
+    /// needed.
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::InvalidLength`] when `bytes.len() != 32`.
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        let mut seed: Seed = bytes.try_into().map_err(|_| Error::InvalidLength {
-            encoding: Encoding::XmssSecretKey,
-            expected: SEED_LEN,
-            actual: bytes.len(),
-        })?;
-        let key = Self::from_seed(seed);
-        wipe(&mut seed);
-        Ok(key)
-    }
-
-    /// Derives a full key (`b = 32`) from `seed` using the GPU.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`Error::Gpu`] if GPU execution fails.
+    /// Fails with [`Error::InvalidLogLifetime`] when `log_lifetime > 32`, or [`Error::Gpu`] if GPU
+    /// execution fails.
     #[cfg(feature = "gpu")]
-    pub fn from_seed_gpu(gpu: &super::gpu::GpuKeygen, seed: Seed) -> Result<Self, Error> {
-        Self::from_seed_pruned_gpu(gpu, seed, LOG_LIFETIME as u32)
-    }
-
-    /// Derives a pruned key over leaf indices `0..2^b` (`b <= 32`) using the GPU for leaf and
-    /// level-10 subtree generation.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`Error::InvalidPruning`] when `b > 32`, or [`Error::Gpu`] if GPU execution
-    /// fails.
-    #[cfg(feature = "gpu")]
-    pub fn from_seed_pruned_gpu(
+    pub fn from_seed_gpu(
         gpu: &super::gpu::GpuKeygen,
-        mut seed: Seed,
-        b: u32,
+        seed: &Seed,
+        log_lifetime: u32,
     ) -> Result<Self, Error> {
-        let Some(leaves) = pruned_leaves(b) else {
-            wipe(&mut seed);
-            return Err(Error::InvalidPruning { b });
+        let Some(leaves) = leaf_range(log_lifetime) else {
+            return Err(Error::InvalidLogLifetime { log_lifetime });
         };
-        let (public_param, mut sk_prf) = key_values(&seed, &leaves);
-        let tree = match Tree::build_gpu(gpu, &public_param, &seed, b) {
+        let (public_param, mut sk_prf) = key_values(seed, &leaves);
+        let tree = match Tree::build_gpu(gpu, &public_param, seed, log_lifetime) {
             Ok(tree) => tree,
             Err(err) => {
-                wipe(&mut seed);
                 wipe(&mut sk_prf);
                 return Err(err);
             }
         };
         let key = Self {
-            key_seed: seed,
+            key_seed: *seed,
             sk_prf,
             public_key: PublicKey {
                 public_param,
@@ -153,7 +130,6 @@ impl SecretKey {
             },
             tree,
         };
-        wipe(&mut seed);
         wipe(&mut sk_prf);
         Ok(key)
     }
@@ -177,36 +153,33 @@ impl SecretKey {
     /// [`Self::cache_to_bytes`].
     ///
     /// `public_key` must come from a trusted source: a forged root and matching cache could make
-    /// the key reuse a one-time key.
+    /// the key reuse a one-time key. The caller retains ownership of `seed` and is responsible for
+    /// zeroizing it when no longer needed.
     ///
     /// # Errors
     ///
     /// Fails with [`Error::InvalidCache`] when the bytes are not this key's tree cache.
     pub fn from_cache_bytes(
-        mut seed: Seed,
+        seed: &Seed,
         public_key: &PublicKey,
         bytes: &[u8],
     ) -> Result<Self, Error> {
         let Some((first, rest)) = bytes.split_first_chunk() else {
-            wipe(&mut seed);
             return Err(Error::InvalidCache);
         };
         let Some((last, cached)) = rest.split_first_chunk() else {
-            wipe(&mut seed);
             return Err(Error::InvalidCache);
         };
         let first = LeafIndex::from_le_bytes(*first);
         let last = LeafIndex::from_le_bytes(*last);
         let count = u64::from(last) + 1;
         if first != 0 || !count.is_power_of_two() {
-            wipe(&mut seed);
             return Err(Error::InvalidCache);
         }
-        let b = count.trailing_zeros();
-        let key = Self::new(&seed, b, Some((public_key, cached)))
-            .filter(|sk| sk.public_key == *public_key);
-        wipe(&mut seed);
-        key.ok_or(Error::InvalidCache)
+        let log_lifetime = count.trailing_zeros();
+        Self::new(seed, log_lifetime, Some((public_key, cached)))
+            .filter(|sk| sk.public_key == *public_key)
+            .ok_or(Error::InvalidCache)
     }
 
     /// Returns the key's public key.
@@ -215,30 +188,16 @@ impl SecretKey {
         self.public_key
     }
 
-    /// Inclusive leaf range `0..=2^b - 1`.
+    /// Inclusive leaf range `0..=2^log_lifetime - 1`.
     #[must_use]
     pub fn leaf_indices(&self) -> RangeInclusive<LeafIndex> {
-        pruned_leaves(self.tree.b).expect("a key's b is at most 32")
+        leaf_range(self.tree.log_lifetime).expect("a key's log_lifetime is at most 32")
     }
 }
 
-impl From<Seed> for SecretKey {
-    fn from(seed: Seed) -> Self {
-        Self::from_seed(seed)
-    }
-}
-
-impl TryFrom<&[u8]> for SecretKey {
-    type Error = Error;
-
-    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
-        Self::from_bytes(bytes)
-    }
-}
-
-/// Inclusive leaf range `0..=2^b - 1`, or `None` if `b > 32`.
-fn pruned_leaves(b: u32) -> Option<RangeInclusive<LeafIndex>> {
-    (b <= LOG_LIFETIME as u32).then(|| 0..=((1u64 << b) - 1) as LeafIndex)
+/// Inclusive leaf range `0..=2^log_lifetime - 1`, or `None` if `log_lifetime > 32`.
+fn leaf_range(log_lifetime: u32) -> Option<RangeInclusive<LeafIndex>> {
+    (log_lifetime <= LOG_LIFETIME as u32).then(|| 0..=((1u64 << log_lifetime) - 1) as LeafIndex)
 }
 
 // ---------------------------------------------------------------------------
@@ -248,22 +207,23 @@ fn pruned_leaves(b: u32) -> Option<RangeInclusive<LeafIndex>> {
 /// Lowest tree level cached in memory by [`Tree`]: each node covers `2^10` leaves.
 pub(super) const CACHED_LEVEL: usize = 10;
 
-/// Cached upper tree (`CACHED_LEVEL..=LOG_LIFETIME`) of a key pruned at `b`.
+/// Cached upper tree (`CACHED_LEVEL..=LOG_LIFETIME`) of a key with `2^log_lifetime` leaves.
 pub(super) struct Tree {
-    pub(super) b: u32,
+    pub(super) log_lifetime: u32,
     pub(super) upper: Vec<Vec<Digest>>,
 }
 
 impl Tree {
-    fn build(pp: &PublicParam, seed: &Seed, b: u32) -> Self {
-        let count = cached_nodes(b);
+    fn build(pp: &PublicParam, seed: &Seed, log_lifetime: u32) -> Self {
+        let count = cached_nodes(log_lifetime);
         let threads = std::thread::available_parallelism()
             .map_or(1, usize::from)
             .min(count);
         let mut cached = vec![[0u8; N]; count];
         if threads <= 1 {
             for (j, slot) in cached.iter_mut().enumerate() {
-                *slot = subtree(pp, seed, b, (j as u32) << CACHED_LEVEL)[CACHED_LEVEL][0];
+                *slot =
+                    subtree(pp, seed, log_lifetime, (j as u32) << CACHED_LEVEL)[CACHED_LEVEL][0];
             }
         } else {
             let chunk_size = count.div_ceil(threads);
@@ -273,13 +233,14 @@ impl Tree {
                     scope.spawn(move || {
                         for (offset, slot) in chunk.iter_mut().enumerate() {
                             let j = start + offset as u32;
-                            *slot = subtree(pp, seed, b, j << CACHED_LEVEL)[CACHED_LEVEL][0];
+                            *slot = subtree(pp, seed, log_lifetime, j << CACHED_LEVEL)
+                                [CACHED_LEVEL][0];
                         }
                     });
                 }
             });
         }
-        Self::from_cached_level(pp, seed, b, cached)
+        Self::from_cached_level(pp, seed, log_lifetime, cached)
     }
 
     #[cfg(feature = "gpu")]
@@ -287,26 +248,39 @@ impl Tree {
         gpu: &super::gpu::GpuKeygen,
         pp: &PublicParam,
         seed: &Seed,
-        b: u32,
+        log_lifetime: u32,
     ) -> Result<Self, crate::Error> {
-        if (b as usize) < CACHED_LEVEL {
-            return Ok(Self::build(pp, seed, b));
+        if (log_lifetime as usize) < CACHED_LEVEL {
+            return Ok(Self::build(pp, seed, log_lifetime));
         }
-        let cached = gpu.compute_cached_level(pp, seed, cached_nodes(b))?;
-        Ok(Self::from_cached_level(pp, seed, b, cached))
+        let cached = gpu.compute_cached_level(pp, seed, cached_nodes(log_lifetime))?;
+        Ok(Self::from_cached_level(pp, seed, log_lifetime, cached))
     }
 
-    fn from_cached_level(pp: &PublicParam, seed: &Seed, b: u32, cached: Vec<Digest>) -> Self {
+    fn from_cached_level(
+        pp: &PublicParam,
+        seed: &Seed,
+        log_lifetime: u32,
+        cached: Vec<Digest>,
+    ) -> Self {
         let upper = build_levels(pp, seed, 0, CACHED_LEVEL, LOG_LIFETIME, cached);
-        Self { b, upper }
+        Self {
+            log_lifetime,
+            upper,
+        }
     }
 
-    pub(super) fn load(pp: &PublicParam, seed: &Seed, b: u32, cached: &[u8]) -> Option<Self> {
+    pub(super) fn load(
+        pp: &PublicParam,
+        seed: &Seed,
+        log_lifetime: u32,
+        cached: &[u8],
+    ) -> Option<Self> {
         let (cached, []) = cached.as_chunks::<N>() else {
             return None;
         };
-        (cached.len() == cached_nodes(b))
-            .then(|| Self::from_cached_level(pp, seed, b, cached.to_vec()))
+        (cached.len() == cached_nodes(log_lifetime))
+            .then(|| Self::from_cached_level(pp, seed, log_lifetime, cached.to_vec()))
     }
 
     fn cached(&self) -> &[Digest] {
@@ -318,8 +292,8 @@ impl Tree {
     }
 }
 
-fn cached_nodes(b: u32) -> usize {
-    1 << (b as usize).saturating_sub(CACHED_LEVEL)
+fn cached_nodes(log_lifetime: u32) -> usize {
+    1 << (log_lifetime as usize).saturating_sub(CACHED_LEVEL)
 }
 
 /// Node index at `level` above `leaf`.
@@ -335,11 +309,11 @@ pub(super) fn above(leaf: LeafIndex, level: usize) -> u32 {
 pub(super) fn subtree(
     pp: &PublicParam,
     seed: &Seed,
-    b: u32,
+    log_lifetime: u32,
     leaf: LeafIndex,
 ) -> Vec<Vec<Digest>> {
     let first = above(leaf, CACHED_LEVEL) << CACHED_LEVEL;
-    let leaf_count = 1 << (b as usize).min(CACHED_LEVEL);
+    let leaf_count = 1 << (log_lifetime as usize).min(CACHED_LEVEL);
     let base = wots_public_leaves(pp, seed, first, leaf_count);
     build_levels(pp, seed, first, 0, CACHED_LEVEL, base)
 }

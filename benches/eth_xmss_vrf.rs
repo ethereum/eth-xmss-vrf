@@ -52,18 +52,22 @@ fn main() {
         };
         let label = format!("xmss keygen pruned b={b} (2^{b} leaves)");
         bench(&label, warmup, iters, || {
-            black_box(xmss::SecretKey::from_seed_pruned(black_box(seed), b).unwrap());
+            black_box(xmss::SecretKey::from_seed(black_box(&seed), b).unwrap());
         });
     }
 
-    let sk10 = xmss::SecretKey::from_seed_pruned(seed, 10).unwrap();
+    let sk10 = xmss::SecretKey::from_seed(&seed, 10).unwrap();
     let pk10 = sk10.public_key();
     let cache10 = sk10.cache_to_bytes();
 
     bench("xmss cache load b=10", 5, 100, || {
         black_box(
-            xmss::SecretKey::from_cache_bytes(black_box(seed), black_box(&pk10), black_box(&cache10))
-                .unwrap(),
+            xmss::SecretKey::from_cache_bytes(
+                black_box(&seed),
+                black_box(&pk10),
+                black_box(&cache10),
+            )
+            .unwrap(),
         );
     });
 
@@ -90,10 +94,10 @@ fn main() {
         let last = (1u32 << b) - 1;
         let label = format!("vrf keygen pruned 2^{b} slots");
         bench(&label, 1, 5, || {
-            black_box(vrf::SecretKey::from_seed_pruned(black_box(seed), 0..=last).unwrap());
+            black_box(vrf::SecretKey::from_seed(black_box(&seed), 0..=last).unwrap());
         });
     }
-    let vrf20 = vrf::SecretKey::from_seed_pruned(seed, 0..=(1u32 << 20) - 1).unwrap();
+    let vrf20 = vrf::SecretKey::from_seed(&seed, 0..=(1u32 << 20) - 1).unwrap();
     let vrf_pk = vrf20.public_key();
     let mut slot = 0u32;
     bench("vrf prove (2^20 slots)", 5, 50, || {

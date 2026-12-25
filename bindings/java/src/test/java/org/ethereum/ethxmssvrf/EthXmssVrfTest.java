@@ -24,12 +24,12 @@ final class EthXmssVrfTest {
         byte[] message = filled(EthXmssVrf.XMSS_MESSAGE_LENGTH, (byte) 0x42);
         byte[] other = filled(EthXmssVrf.XMSS_MESSAGE_LENGTH, (byte) 0x43);
 
-        assertThrows(EthXmssVrfException.class, () -> XmssSecretKey.fromSeedPruned(seed, 33));
-        assertThrows(IllegalArgumentException.class, () -> XmssSecretKey.fromSeedPruned(seed, -1));
-        assertThrows(IllegalArgumentException.class, () -> XmssSecretKey.fromSeed(new byte[31]));
-        assertThrows(IllegalArgumentException.class, () -> XmssSecretKey.fromBytes(new byte[31]));
+        assertThrows(EthXmssVrfException.class, () -> XmssSecretKey.fromSeed(seed, 33));
+        assertThrows(IllegalArgumentException.class, () -> XmssSecretKey.fromSeed(seed, -1));
+        assertThrows(IllegalArgumentException.class, () -> XmssSecretKey.fromSeed(new byte[31], 3));
+        assertThrows(IllegalArgumentException.class, () -> VrfSecretKey.fromSeed(new byte[31], 0, 10));
 
-        try (XmssSecretKey key = XmssSecretKey.fromSeedPruned(seed, 3)) {
+        try (XmssSecretKey key = XmssSecretKey.fromSeed(seed, 3)) {
             assertEquals(new XmssSecretKey.LeafRange(0L, 7L), key.leafIndices());
             assertEquals(0L, key.firstLeafIndex());
             assertEquals(7L, key.lastLeafIndex());
@@ -70,10 +70,10 @@ final class EthXmssVrfTest {
         byte[] expectedRoot = HexFormat.of().parseHex(
             "7ceb04e3aeec914e9a1b97242e35cd77040a0585a85e44e87aaf217fe81494d340caab218024afca");
 
-        assertThrows(EthXmssVrfException.class, () -> VrfSecretKey.fromSeedPruned(seed, 5, 4));
-        assertThrows(IllegalArgumentException.class, () -> VrfSecretKey.fromSeedPruned(seed, -1, 10));
+        assertThrows(EthXmssVrfException.class, () -> VrfSecretKey.fromSeed(seed, 5, 4));
+        assertThrows(IllegalArgumentException.class, () -> VrfSecretKey.fromSeed(seed, -1, 10));
 
-        try (VrfSecretKey key = VrfSecretKey.fromSeedPruned(seed, 100, 199)) {
+        try (VrfSecretKey key = VrfSecretKey.fromSeed(seed, 100, 199)) {
             assertEquals(new VrfSecretKey.SlotRange(100L, 199L), key.slots());
             assertEquals(100L, key.firstSlot());
             assertEquals(199L, key.lastSlot());
@@ -142,7 +142,7 @@ final class EthXmssVrfTest {
             byte[] expectedPk = HexFormat.of().parseHex(p[5]);
             byte[] expectedProof = HexFormat.of().parseHex(p[6]);
 
-            try (VrfSecretKey key = VrfSecretKey.fromSeedPruned(seed, first, last)) {
+            try (VrfSecretKey key = VrfSecretKey.fromSeed(seed, first, last)) {
                 assertArrayEquals(expectedPk, key.publicKey(), name);
                 assertEquals(new VrfSecretKey.SlotRange(first, last), key.slots(), name);
                 byte[] proof = key.prove(slot);

@@ -46,8 +46,6 @@ final class Native {
 
     private static final FunctionDescriptor HANDLE_TO_BUFFER =
         FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS);
-    private static final FunctionDescriptor BYTES_TO_HANDLE =
-        FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS);
     private static final FunctionDescriptor CACHE_TO_HANDLE = FunctionDescriptor.of(
         ValueLayout.JAVA_INT,
         ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS);
@@ -61,8 +59,7 @@ final class Native {
     private static final MethodHandle BUFFER_FREE = downcall("exv_buffer_free", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS, SIZE));
 
     // XMSS
-    private static final MethodHandle XMSS_FROM_BYTES = downcall("exv_xmss_secret_key_from_bytes", BYTES_TO_HANDLE);
-    private static final MethodHandle XMSS_FROM_SEED_PRUNED = downcall("exv_xmss_secret_key_from_seed_pruned", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, SIZE, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
+    private static final MethodHandle XMSS_FROM_SEED = downcall("exv_xmss_secret_key_from_seed", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, SIZE, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
     private static final MethodHandle XMSS_TO_BYTES = downcall("exv_xmss_secret_key_to_bytes", HANDLE_TO_BUFFER);
     private static final MethodHandle XMSS_CACHE_TO_BYTES = downcall("exv_xmss_secret_key_cache_to_bytes", HANDLE_TO_BUFFER);
     private static final MethodHandle XMSS_FROM_CACHE_BYTES = downcall("exv_xmss_secret_key_from_cache_bytes", CACHE_TO_HANDLE);
@@ -75,8 +72,7 @@ final class Native {
         ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS, SIZE));
 
     // VRF
-    private static final MethodHandle VRF_FROM_BYTES = downcall("exv_vrf_secret_key_from_bytes", BYTES_TO_HANDLE);
-    private static final MethodHandle VRF_FROM_SEED_PRUNED = downcall("exv_vrf_secret_key_from_seed_pruned", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, SIZE, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
+    private static final MethodHandle VRF_FROM_SEED = downcall("exv_vrf_secret_key_from_seed", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, SIZE, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
     private static final MethodHandle VRF_TO_BYTES = downcall("exv_vrf_secret_key_to_bytes", HANDLE_TO_BUFFER);
     private static final MethodHandle VRF_CACHE_TO_BYTES = downcall("exv_vrf_secret_key_cache_to_bytes", HANDLE_TO_BUFFER);
     private static final MethodHandle VRF_FROM_CACHE_BYTES = downcall("exv_vrf_secret_key_from_cache_bytes", CACHE_TO_HANDLE);
@@ -131,17 +127,13 @@ final class Native {
 
     // XMSS operations
 
-    static MemorySegment xmssFromBytes(byte[] bytes) {
-        return fromBytesHandle(XMSS_FROM_BYTES, bytes);
-    }
-
-    static MemorySegment xmssFromSeedPruned(byte[] seed, long b) {
-        int b32 = requireU32(b, "b");
+    static MemorySegment xmssFromSeed(byte[] seed, int logLifetime) {
+        int b32 = requireU32(logLifetime, "logLifetime");
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment seedSeg = copy(arena, seed);
             MemorySegment out = arena.allocate(ValueLayout.ADDRESS);
             try {
-                check((int) XMSS_FROM_SEED_PRUNED.invokeExact(seedSeg, (long) seed.length, b32, out));
+                check((int) XMSS_FROM_SEED.invokeExact(seedSeg, (long) seed.length, b32, out));
                 return readHandle(out);
             } finally {
                 wipe(seedSeg);
@@ -211,18 +203,14 @@ final class Native {
 
     // VRF operations
 
-    static MemorySegment vrfFromBytes(byte[] bytes) {
-        return fromBytesHandle(VRF_FROM_BYTES, bytes);
-    }
-
-    static MemorySegment vrfFromSeedPruned(byte[] seed, long first, long last) {
+    static MemorySegment vrfFromSeed(byte[] seed, long first, long last) {
         int first32 = requireU32(first, "first");
         int last32 = requireU32(last, "last");
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment seedSeg = copy(arena, seed);
             MemorySegment out = arena.allocate(ValueLayout.ADDRESS);
             try {
-                check((int) VRF_FROM_SEED_PRUNED.invokeExact(seedSeg, (long) seed.length, first32, last32, out));
+                check((int) VRF_FROM_SEED.invokeExact(seedSeg, (long) seed.length, first32, last32, out));
                 return readHandle(out);
             } finally {
                 wipe(seedSeg);
@@ -289,21 +277,6 @@ final class Native {
     }
 
     // Shared helpers
-
-    private static MemorySegment fromBytesHandle(MethodHandle fn, byte[] bytes) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment seedSeg = copy(arena, bytes);
-            MemorySegment out = arena.allocate(ValueLayout.ADDRESS);
-            try {
-                check((int) fn.invokeExact(seedSeg, (long) bytes.length, out));
-                return readHandle(out);
-            } finally {
-                wipe(seedSeg);
-            }
-        } catch (Throwable err) {
-            throw rethrow(err);
-        }
-    }
 
     private static MemorySegment fromCacheHandle(MethodHandle fn, byte[] seed, byte[] publicKey, byte[] cache) {
         try (Arena arena = Arena.ofConfined()) {

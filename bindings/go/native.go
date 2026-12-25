@@ -103,28 +103,12 @@ func (k *XmssSecretKey) acquire() (*C.exv_xmss_secret_key, func(), error) {
 	return k.ptr, k.mu.RUnlock, nil
 }
 
-// XmssSecretKeyFromSeed derives a full leanXMSS secret key from its 32-byte seed.
-func XmssSecretKeyFromSeed(seed Seed) (*XmssSecretKey, error) {
-	return XmssSecretKeyFromBytes(seed[:])
-}
-
-// XmssSecretKeyFromSeedPruned derives a leanXMSS secret key with leaf indices [0, 2^b - 1].
-func XmssSecretKeyFromSeedPruned(seed Seed, b uint32) (*XmssSecretKey, error) {
+// XmssSecretKeyFromSeed derives a leanXMSS secret key with leaf indices [0, 2^logLifetime - 1]
+// (pass logLifetime = 32 for the full 2^32-leaf tree). Never reuse one seed with two lifetimes.
+func XmssSecretKeyFromSeed(seed Seed, logLifetime uint32) (*XmssSecretKey, error) {
 	var handle *C.exv_xmss_secret_key
 	err := call(func() C.int32_t {
-		return C.exv_xmss_secret_key_from_seed_pruned(bytesPtr(seed[:]), C.size_t(len(seed)), C.uint32_t(b), &handle)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return wrapXmssKey(handle)
-}
-
-// XmssSecretKeyFromBytes builds a full leanXMSS secret key from its 32-byte seed.
-func XmssSecretKeyFromBytes(data []byte) (*XmssSecretKey, error) {
-	var handle *C.exv_xmss_secret_key
-	err := call(func() C.int32_t {
-		return C.exv_xmss_secret_key_from_bytes(bytesPtr(data), C.size_t(len(data)), &handle)
+		return C.exv_xmss_secret_key_from_seed(bytesPtr(seed[:]), C.size_t(len(seed)), C.uint32_t(logLifetime), &handle)
 	})
 	if err != nil {
 		return nil, err
@@ -299,32 +283,16 @@ func (k *VrfSecretKey) acquire() (*C.exv_vrf_secret_key, func(), error) {
 	return k.ptr, k.mu.RUnlock, nil
 }
 
-// VrfSecretKeyFromSeed derives a full leanVRF secret key from its 32-byte seed.
-func VrfSecretKeyFromSeed(seed Seed) (*VrfSecretKey, error) {
-	return VrfSecretKeyFromBytes(seed[:])
-}
-
-// VrfSecretKeyFromSeedPruned derives a leanVRF secret key over inclusive slots [first, last].
-func VrfSecretKeyFromSeedPruned(seed Seed, first, last uint32) (*VrfSecretKey, error) {
+// VrfSecretKeyFromSeed derives a leanVRF secret key over inclusive slots [first, last]
+// (pass 0, ^uint32(0) for the full 2^32-slot tree). Never reuse one seed with two slot ranges.
+func VrfSecretKeyFromSeed(seed Seed, first, last uint32) (*VrfSecretKey, error) {
 	var handle *C.exv_vrf_secret_key
 	err := call(func() C.int32_t {
-		return C.exv_vrf_secret_key_from_seed_pruned(
+		return C.exv_vrf_secret_key_from_seed(
 			bytesPtr(seed[:]), C.size_t(len(seed)),
 			C.uint32_t(first), C.uint32_t(last),
 			&handle,
 		)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return wrapVrfKey(handle)
-}
-
-// VrfSecretKeyFromBytes builds a full leanVRF secret key from its 32-byte seed.
-func VrfSecretKeyFromBytes(data []byte) (*VrfSecretKey, error) {
-	var handle *C.exv_vrf_secret_key
-	err := call(func() C.int32_t {
-		return C.exv_vrf_secret_key_from_bytes(bytesPtr(data), C.size_t(len(data)), &handle)
 	})
 	if err != nil {
 		return nil, err

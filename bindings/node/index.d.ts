@@ -11,12 +11,11 @@ export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-was
 
 /** A leanVRF secret key over a range of slots (the whole tree unless pruned). */
 export declare class VrfSecretKey {
-  /** Derives a full VRF key from its 32-byte seed. */
-  static fromSeed(seed: Uint8Array): Promise<VrfSecretKey>
-  /** Derives a pruned VRF key over inclusive slots `[first, last]`. */
-  static fromSeedPruned(seed: Uint8Array, first: number, last: number): Promise<VrfSecretKey>
-  /** Decodes a full VRF key from its 32-byte seed (alias of `fromSeed`). */
-  static fromBytes(data: Uint8Array): Promise<VrfSecretKey>
+  /**
+   * Derives a VRF key over inclusive slots `[first, last]` (pass `0, 2**32 - 1` for the full
+   * tree). Never reuse one seed with two slot ranges.
+   */
+  static fromSeed(seed: Uint8Array, first: number, last: number): Promise<VrfSecretKey>
   /** Loads a VRF key from its 32-byte seed, authentic 40-byte public key (root), and cache. */
   static fromCacheBytes(seed: Uint8Array, publicKey: Uint8Array, cache: Uint8Array): Promise<VrfSecretKey>
   /** SECRET KEY MATERIAL: the 32-byte seed. */
@@ -35,12 +34,11 @@ export declare class VrfSecretKey {
 
 /** A stateful leanXMSS secret key. Never sign two different messages at the same leaf index. */
 export declare class XmssSecretKey {
-  /** Derives a full key from its 32-byte seed. */
-  static fromSeed(seed: Uint8Array): Promise<XmssSecretKey>
-  /** Derives a pruned key with leaf indices `[0, 2^b - 1]`. Fails if `b > 32`. */
-  static fromSeedPruned(seed: Uint8Array, b: number): Promise<XmssSecretKey>
-  /** Decodes a full key from its 32-byte seed (alias of `fromSeed`). */
-  static fromBytes(data: Uint8Array): Promise<XmssSecretKey>
+  /**
+   * Derives a key with leaf indices `[0, 2^logLifetime - 1]` (pass `32` for the full tree).
+   * Never reuse one seed with two lifetimes. Fails if `logLifetime > 32`.
+   */
+  static fromSeed(seed: Uint8Array, logLifetime: number): Promise<XmssSecretKey>
   /** Loads a key from its 32-byte seed, authentic 40-byte public key, and tree cache. */
   static fromCacheBytes(seed: Uint8Array, publicKey: Uint8Array, cache: Uint8Array): Promise<XmssSecretKey>
   /** SECRET KEY MATERIAL: the 32-byte seed. */
@@ -51,7 +49,7 @@ export declare class XmssSecretKey {
   get publicKey(): Buffer
   /** The first leaf index the key signs at: always 0. */
   get firstLeafIndex(): number
-  /** The last leaf index the key signs at: `2^b - 1`. */
+  /** The last leaf index the key signs at: `2^logLifetime - 1`. */
   get lastLeafIndex(): number
   /** Resolves to a 2264-byte signature, which starts with `leafIndex`. */
   sign(message: Uint8Array, leafIndex: number): Promise<Buffer>

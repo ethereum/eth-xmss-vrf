@@ -134,17 +134,9 @@ proc wrapXmssKey(h: ptr ExvXmssSecretKey): Result[XmssSecretKey, string] =
     return err("native operation returned a null XMSS secret-key handle")
   ok(XmssSecretKey(handle: h))
 
-proc fromSeed*(_: type XmssSecretKey, seed: Seed): Result[XmssSecretKey, string] =
-  XmssSecretKey.fromBytes(seed)
-
-proc fromBytes*(_: type XmssSecretKey, data: openArray[byte]): Result[XmssSecretKey, string] =
+proc fromSeed*(_: type XmssSecretKey, seed: Seed, logLifetime: uint32): Result[XmssSecretKey, string] =
   var h: ptr ExvXmssSecretKey
-  ?checkStatus(exvXmssSecretKeyFromBytes(ptrOrNil(data), csize_t(data.len), addr h))
-  wrapXmssKey(h)
-
-proc fromSeedPruned*(_: type XmssSecretKey, seed: Seed, b: uint32): Result[XmssSecretKey, string] =
-  var h: ptr ExvXmssSecretKey
-  ?checkStatus(exvXmssSecretKeyFromSeedPruned(unsafeAddr seed[0], csize_t(seed.len), b, addr h))
+  ?checkStatus(exvXmssSecretKeyFromSeed(unsafeAddr seed[0], csize_t(seed.len), logLifetime, addr h))
   wrapXmssKey(h)
 
 proc fromCacheBytes*(
@@ -214,17 +206,9 @@ proc wrapVrfKey(h: ptr ExvVrfSecretKey): Result[VrfSecretKey, string] =
     return err("native operation returned a null VRF secret-key handle")
   ok(VrfSecretKey(handle: h))
 
-proc fromSeed*(_: type VrfSecretKey, seed: Seed): Result[VrfSecretKey, string] =
-  VrfSecretKey.fromBytes(seed)
-
-proc fromBytes*(_: type VrfSecretKey, data: openArray[byte]): Result[VrfSecretKey, string] =
+proc fromSeed*(_: type VrfSecretKey, seed: Seed, first, last: uint32): Result[VrfSecretKey, string] =
   var h: ptr ExvVrfSecretKey
-  ?checkStatus(exvVrfSecretKeyFromBytes(ptrOrNil(data), csize_t(data.len), addr h))
-  wrapVrfKey(h)
-
-proc fromSeedPruned*(_: type VrfSecretKey, seed: Seed, first, last: uint32): Result[VrfSecretKey, string] =
-  var h: ptr ExvVrfSecretKey
-  ?checkStatus(exvVrfSecretKeyFromSeedPruned(
+  ?checkStatus(exvVrfSecretKeyFromSeed(
     unsafeAddr seed[0], csize_t(seed.len), first, last, addr h))
   wrapVrfKey(h)
 

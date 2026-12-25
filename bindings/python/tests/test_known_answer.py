@@ -42,7 +42,7 @@ def test_vrf_known_answers_verify_and_reload_cache():
         expected_pk = bytes.fromhex(pk_hex)
         expected_proof = bytes.fromhex(proof_hex)
 
-        key = exv.VrfSecretKey.from_seed_pruned(seed, first, last)
+        key = exv.VrfSecretKey.from_seed(seed, first, last)
         assert key.public_key == expected_pk, name
         assert key.slots == (first, last), name
         proof = key.prove(slot)

@@ -12,7 +12,7 @@ use proptest::prelude::*;
 const LEAF: u32 = 1;
 
 static KEY: LazyLock<SecretKey> =
-    LazyLock::new(|| SecretKey::from_seed_pruned([0x5a; 32], 2).unwrap());
+    LazyLock::new(|| SecretKey::from_seed(&[0x5a; 32], 2).unwrap());
 static MESSAGE: [u8; MESSAGE_LEN] = [0x3c; MESSAGE_LEN];
 static VALID_SIG: LazyLock<Signature> = LazyLock::new(|| KEY.sign(&MESSAGE, LEAF).unwrap());
 
@@ -163,7 +163,7 @@ fn a_signature_moved_to_another_leaf_index_is_rejected() {
 #[test]
 fn concurrent_verification_stress_32_threads() {
     let keys: Vec<SecretKey> = (0u8..4)
-        .map(|i| SecretKey::from_seed_pruned([i.wrapping_add(11); 32], 1).unwrap())
+        .map(|i| SecretKey::from_seed(&[i.wrapping_add(11); 32], 1).unwrap())
         .collect();
     let msgs: Vec<[u8; MESSAGE_LEN]> = (0u8..4)
         .map(|i| [i.wrapping_add(0x70); MESSAGE_LEN])
@@ -261,7 +261,7 @@ proptest! {
         seed in any::<[u8; 32]>(),
         msg in any::<[u8; MESSAGE_LEN]>(),
     ) {
-        let key = SecretKey::from_seed_pruned(seed, 3).unwrap();
+        let key = SecretKey::from_seed(&seed, 3).unwrap();
         let sig = key.sign(&msg, leaf).unwrap().to_bytes();
         let pk = key.public_key().to_bytes();
         prop_assert_eq!(&sig[..4], &leaf.to_be_bytes()[..]);

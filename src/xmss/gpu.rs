@@ -246,8 +246,8 @@ mod tests {
         let message = [0x42u8; 40];
 
         for b in [10u32, 11, 12, 14] {
-            let cpu_sk = SecretKey::from_seed_pruned(seed, b).unwrap();
-            let gpu_sk = SecretKey::from_seed_pruned_gpu(&gpu, seed, b).unwrap();
+            let cpu_sk = SecretKey::from_seed(&seed, b).unwrap();
+            let gpu_sk = SecretKey::from_seed_gpu(&gpu, &seed, b).unwrap();
             assert_eq!(gpu_sk.public_key(), cpu_sk.public_key(), "pk mismatch at b={b}");
             assert_eq!(
                 gpu_sk.cache_to_bytes(),

@@ -256,7 +256,7 @@ fn generate_xmss_key(
                 gpu.adapter_name(),
                 gpu.backend_name()
             );
-            xmss::SecretKey::from_seed_pruned_gpu(&gpu, seed.0, args.b).map_err(|e| e.to_string())
+            xmss::SecretKey::from_seed_gpu(&gpu, &seed.0, args.b).map_err(|e| e.to_string())
         }
         #[cfg(not(feature = "gpu"))]
         {
@@ -272,7 +272,7 @@ fn generate_xmss_key(
             "Generating leanXMSS key (b={}, 2^{} leaves) on CPU ({threads} threads)...",
             args.b, args.b
         );
-        xmss::SecretKey::from_seed_pruned(seed.0, args.b).map_err(|e| e.to_string())
+        xmss::SecretKey::from_seed(&seed.0, args.b).map_err(|e| e.to_string())
     }
 }
 
@@ -327,7 +327,7 @@ fn run_vrf_keygen(args: VrfKeygenArgs) -> Result<(), String> {
     );
 
     let start = Instant::now();
-    let key = vrf::SecretKey::from_seed_pruned(seed.0, args.first..=args.last)
+    let key = vrf::SecretKey::from_seed(&seed.0, args.first..=args.last)
         .map_err(|e| e.to_string())?;
     let elapsed = start.elapsed();
 

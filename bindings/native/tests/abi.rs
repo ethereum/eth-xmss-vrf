@@ -43,16 +43,16 @@ fn native_abi_xmss_signs_and_verifies() {
 
         let mut key = ptr::null_mut();
         assert_eq!(
-            exv_xmss_secret_key_from_bytes([7; 32].as_ptr(), 31, &mut key),
+            exv_xmss_secret_key_from_seed([7; 32].as_ptr(), 31, 3, &mut key),
             ERROR
         );
         assert_eq!(
-            exv_xmss_secret_key_from_seed_pruned([7; 32].as_ptr(), 32, 33, &mut key),
+            exv_xmss_secret_key_from_seed([7; 32].as_ptr(), 32, 33, &mut key),
             ERROR
         );
         assert!(key.is_null());
         assert_eq!(
-            exv_xmss_secret_key_from_seed_pruned([7; 32].as_ptr(), 32, 3, &mut key),
+            exv_xmss_secret_key_from_seed([7; 32].as_ptr(), 32, 3, &mut key),
             OK
         );
 
@@ -167,12 +167,12 @@ fn native_abi_vrf_proves_and_verifies() {
     unsafe {
         let mut key = ptr::null_mut();
         assert_eq!(
-            exv_vrf_secret_key_from_seed_pruned(seed.as_ptr(), 32, 5, 4, &mut key),
+            exv_vrf_secret_key_from_seed(seed.as_ptr(), 32, 5, 4, &mut key),
             ERROR
         );
         assert!(key.is_null());
         assert_eq!(
-            exv_vrf_secret_key_from_seed_pruned(seed.as_ptr(), 32, 100, 199, &mut key),
+            exv_vrf_secret_key_from_seed(seed.as_ptr(), 32, 100, 199, &mut key),
             OK
         );
 
@@ -304,7 +304,7 @@ fn native_abi_vrf_known_answers_and_rejects() {
         unsafe {
             let mut key = ptr::null_mut();
             assert_eq!(
-                exv_vrf_secret_key_from_seed_pruned(seed.as_ptr(), seed.len(), first, last, &mut key),
+                exv_vrf_secret_key_from_seed(seed.as_ptr(), seed.len(), first, last, &mut key),
                 OK,
                 "{name}"
             );

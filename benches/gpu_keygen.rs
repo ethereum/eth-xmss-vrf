@@ -14,7 +14,7 @@ fn main() {
     let seed = [0x11u8; SEED_LEN];
 
     // Warmup
-    black_box(SecretKey::from_seed_pruned_gpu(&gpu, seed, 12).unwrap());
+    black_box(SecretKey::from_seed_gpu(&gpu, &seed, 12).unwrap());
 
     for b in [12u32, 14, 16, 18, 20, 22, 24] {
         let iters = match b {
@@ -26,7 +26,7 @@ fn main() {
         let mut total = 0.0;
         for _ in 0..iters {
             let start = Instant::now();
-            let sk = SecretKey::from_seed_pruned_gpu(&gpu, black_box(seed), b).unwrap();
+            let sk = SecretKey::from_seed_gpu(&gpu, black_box(&seed), b).unwrap();
             total += start.elapsed().as_secs_f64();
             black_box(sk);
         }

@@ -148,7 +148,7 @@ impl Tree {
         seed: &Seed,
         leaf: LeafIndex,
     ) -> [Digest; LOG_LIFETIME] {
-        let lower = subtree(pp, seed, self.b, leaf);
+        let lower = subtree(pp, seed, self.log_lifetime, leaf);
         core::array::from_fn(|level| {
             let sibling_index = above(leaf, level) ^ 1;
             let (nodes, first) = if level < CACHED_LEVEL {
@@ -274,7 +274,7 @@ mod tests {
     #[test]
     fn verify_binds_the_leaf_index() {
         let (seed, message) = ([3; SEED_LEN], [9; MESSAGE_LEN]);
-        let sk = SecretKey::from_seed_pruned(seed, 3).unwrap();
+        let sk = SecretKey::from_seed(&seed, 3).unwrap();
         let pk = sk.public_key;
         let (pp, root) = (&pk.public_param, &pk.merkle_root);
         let signed = sk.sign(&message, 5).unwrap();
@@ -482,7 +482,7 @@ mod tests {
         // A whole verification by the layout, with the key's derivation, its first randomizer and its revealed secrets.
         let test_message: Message = std::array::from_fn(|i| (i * 3 + 7) as u8);
         let seed = [6; SEED_LEN];
-        let sk = SecretKey::from_seed_pruned(seed, 2).unwrap();
+        let sk = SecretKey::from_seed(&seed, 2).unwrap();
         let (pk, leaf_index) = (sk.public_key().to_bytes(), 2u32);
         let bytes = sk.sign(&test_message, leaf_index).unwrap().to_bytes();
         let (pp, root) = (&pk[..N], &pk[N..]);
