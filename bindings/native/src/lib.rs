@@ -159,15 +159,6 @@ pub unsafe extern "C" fn exv_buffer_free(data: *mut u8, len: usize) {
 // ---------------------------------------------------------------------------
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn exv_xmss_secret_key_generate(out: *mut *mut XmssSecretKeyHandle) -> c_int {
-    ffi(|| {
-        let out = unsafe { handle_slot(out, "XMSS secret-key") }?;
-        unsafe { put_handle(out, XmssSecretKeyHandle(xmss::SecretKey::generate())) };
-        Ok(())
-    })
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exv_xmss_secret_key_from_bytes(
     data: *const u8,
     len: usize,
@@ -384,15 +375,6 @@ pub unsafe extern "C" fn exv_xmss_verify(
 // ---------------------------------------------------------------------------
 // leanVRF
 // ---------------------------------------------------------------------------
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn exv_vrf_secret_key_generate(out: *mut *mut VrfSecretKeyHandle) -> c_int {
-    ffi(|| {
-        let out = unsafe { handle_slot(out, "VRF secret-key") }?;
-        unsafe { put_handle(out, VrfSecretKeyHandle(vrf::SecretKey::generate())) };
-        Ok(())
-    })
-}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn exv_vrf_secret_key_from_bytes(

@@ -103,16 +103,6 @@ func (k *XmssSecretKey) acquire() (*C.exv_xmss_secret_key, func(), error) {
 	return k.ptr, k.mu.RUnlock, nil
 }
 
-// GenerateXmssSecretKey generates a full leanXMSS secret key from fresh randomness.
-// Slow: it hashes all 2^32 one-time keys, so keep its cache.
-func GenerateXmssSecretKey() (*XmssSecretKey, error) {
-	var handle *C.exv_xmss_secret_key
-	if err := call(func() C.int32_t { return C.exv_xmss_secret_key_generate(&handle) }); err != nil {
-		return nil, err
-	}
-	return wrapXmssKey(handle)
-}
-
 // XmssSecretKeyFromSeed derives a full leanXMSS secret key from its 32-byte seed.
 func XmssSecretKeyFromSeed(seed Seed) (*XmssSecretKey, error) {
 	return XmssSecretKeyFromBytes(seed[:])
@@ -307,15 +297,6 @@ func (k *VrfSecretKey) acquire() (*C.exv_vrf_secret_key, func(), error) {
 		return nil, nil, ErrClosed
 	}
 	return k.ptr, k.mu.RUnlock, nil
-}
-
-// GenerateVrfSecretKey generates a full leanVRF secret key from fresh randomness.
-func GenerateVrfSecretKey() (*VrfSecretKey, error) {
-	var handle *C.exv_vrf_secret_key
-	if err := call(func() C.int32_t { return C.exv_vrf_secret_key_generate(&handle) }); err != nil {
-		return nil, err
-	}
-	return wrapVrfKey(handle)
 }
 
 // VrfSecretKeyFromSeed derives a full leanVRF secret key from its 32-byte seed.

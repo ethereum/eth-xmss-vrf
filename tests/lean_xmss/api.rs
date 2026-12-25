@@ -35,25 +35,9 @@ fn rejects_a_pruning_above_32() {
     let error = SecretKey::from_seed_pruned([1; 32], 33).unwrap_err();
     assert_eq!(error, Error::InvalidPruning { b: 33 });
     assert_eq!(error.to_string(), "leanXMSS pruning b = 33 is above 32");
-    assert_eq!(
-        SecretKey::generate_pruned(33).unwrap_err(),
-        Error::InvalidPruning { b: 33 }
-    );
 }
 
-#[test]
-fn generate_pruned_produces_valid_distinct_keys() {
-    let a = SecretKey::generate_pruned(2).unwrap();
-    let b = SecretKey::generate_pruned(2).unwrap();
-    assert_eq!(a.leaf_indices(), 0..=3);
-    assert_ne!(a.to_bytes(), b.to_bytes());
-    assert_ne!(a.public_key(), b.public_key());
-
-    let msg = [0x99; 40];
-    let sig = a.sign(&msg, 2).unwrap();
-    a.public_key().verify(&msg, &sig).unwrap();
-}
-
+#[cfg(feature = "cli")]
 #[test]
 fn cli_keygen_writes_loadable_cache() {
     use std::process::Command;

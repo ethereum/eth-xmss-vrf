@@ -70,22 +70,6 @@ struct PyXmssSecretKey {
 
 #[pymethods]
 impl PyXmssSecretKey {
-    /// Generates a full key from OS randomness. Slow: keep its cache.
-    #[classmethod]
-    fn generate(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
-        Ok(Self {
-            inner: native(py, xmss::SecretKey::generate)?,
-        })
-    }
-
-    /// Generates a pruned key with leaf indices `[0, 2^b - 1]` from OS randomness. Fails if `b > 32`.
-    #[classmethod]
-    fn generate_pruned(_cls: &Bound<'_, PyType>, py: Python<'_>, b: u32) -> PyResult<Self> {
-        Ok(Self {
-            inner: native(py, move || xmss::SecretKey::generate_pruned(b))?.map_err(api_error)?,
-        })
-    }
-
     /// Derives a full key from its 32-byte seed.
     #[classmethod]
     fn from_seed(_cls: &Bound<'_, PyType>, py: Python<'_>, seed: &[u8]) -> PyResult<Self> {
@@ -210,28 +194,6 @@ struct PyVrfSecretKey {
 
 #[pymethods]
 impl PyVrfSecretKey {
-    /// Generates a full VRF key (`0..=2^32 - 1`) from OS randomness. Slow: keep its cache.
-    #[classmethod]
-    fn generate(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
-        Ok(Self {
-            inner: native(py, vrf::SecretKey::generate)?,
-        })
-    }
-
-    /// Generates a pruned VRF key over inclusive slots `[first, last]` from OS randomness.
-    #[classmethod]
-    fn generate_pruned(
-        _cls: &Bound<'_, PyType>,
-        py: Python<'_>,
-        first: vrf::Slot,
-        last: vrf::Slot,
-    ) -> PyResult<Self> {
-        Ok(Self {
-            inner: native(py, move || vrf::SecretKey::generate_pruned(first..=last))?
-                .map_err(api_error)?,
-        })
-    }
-
     /// Derives a full VRF key from its 32-byte seed.
     #[classmethod]
     fn from_seed(_cls: &Bound<'_, PyType>, py: Python<'_>, seed: &[u8]) -> PyResult<Self> {

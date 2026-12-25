@@ -80,11 +80,7 @@ fn vrf_bounds_and_64bit_slot_binding() {
     #[allow(clippy::reversed_empty_ranges)]
     let empty = 5..=4;
     assert_eq!(
-        SecretKey::from_seed_pruned(seed(), empty.clone()).unwrap_err(),
-        Error::InvalidVrfRange { first: 5, last: 4 }
-    );
-    assert_eq!(
-        SecretKey::generate_pruned(empty).unwrap_err(),
+        SecretKey::from_seed_pruned(seed(), empty).unwrap_err(),
         Error::InvalidVrfRange { first: 5, last: 4 }
     );
 
@@ -102,17 +98,6 @@ fn vrf_bounds_and_64bit_slot_binding() {
         pk.verify(high_slot, &proof),
         Err(Error::VrfVerificationFailed { slot: high_slot })
     );
-}
-
-#[test]
-fn vrf_generate_pruned_produces_valid_distinct_keys() {
-    let a = SecretKey::generate_pruned(10..=25).unwrap();
-    let b = SecretKey::generate_pruned(10..=25).unwrap();
-    assert_eq!(a.slots(), 10..=25);
-    assert_ne!(a.to_bytes(), b.to_bytes());
-    assert_ne!(a.public_key(), b.public_key());
-    let proof = a.prove(17).unwrap();
-    a.public_key().verify(17, &proof).unwrap();
 }
 
 #[test]

@@ -24,10 +24,6 @@ public final class VrfSecretKey implements AutoCloseable {
         }
     }
 
-    public static VrfSecretKey generate() {
-        return new VrfSecretKey(Native.vrfGenerate());
-    }
-
     public static VrfSecretKey fromSeed(byte[] seed) {
         return new VrfSecretKey(Native.vrfFromBytes(Native.requireLength(seed, Native.SEED_LENGTH, "seed")));
     }

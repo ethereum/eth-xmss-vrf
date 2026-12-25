@@ -24,10 +24,6 @@ public final class XmssSecretKey implements AutoCloseable {
         }
     }
 
-    public static XmssSecretKey generate() {
-        return new XmssSecretKey(Native.xmssGenerate());
-    }
-
     public static XmssSecretKey fromSeed(byte[] seed) {
         return new XmssSecretKey(Native.xmssFromBytes(Native.requireLength(seed, Native.SEED_LENGTH, "seed")));
     }

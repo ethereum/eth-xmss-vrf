@@ -15,8 +15,9 @@ name = "eth_xmss_vrf"
 path = "src/lib.rs"
 
 [features]
-default = ["std"]
-std = ["dep:getrandom"]
+default = ["std", "cli"]
+std = []
+cli = ["std", "dep:getrandom"]
 gpu = ["std", "dep:wgpu", "dep:pollster"]
 
 [lints.rust]
@@ -41,7 +42,7 @@ rand = "0.9"
 [[bin]]
 name = "eth-xmss-vrf"
 path = "src/bin/eth_xmss_vrf.rs"
-required-features = ["std"]
+required-features = ["cli"]
 
 [[test]]
 name = "lean_xmss"

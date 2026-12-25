@@ -285,43 +285,10 @@ mod proving {
     }
 
     impl SecretKey {
-        /// Generates a full key (`0..=u32::MAX`) from OS randomness.
+        /// Derives the key over the full tree (`0..=u32::MAX`) from its 32-byte seed.
         ///
         /// Building the full tree hashes all `2^32` slots: save its cache via
         /// [`Self::cache_to_bytes`] and reload it with [`Self::from_cache_bytes`].
-        ///
-        /// # Panics
-        ///
-        /// Panics if the operating system cannot supply randomness.
-        #[must_use]
-        pub fn generate() -> Self {
-            Self::generate_pruned(0..=Slot::MAX).expect("the whole tree is a valid range")
-        }
-
-        /// Generates a pruned key over `slots` (inclusive) from OS randomness.
-        ///
-        /// # Errors
-        ///
-        /// Fails with [`Error::InvalidVrfRange`] if `slots` is empty.
-        ///
-        /// # Panics
-        ///
-        /// Panics if the operating system cannot supply randomness.
-        pub fn generate_pruned(slots: RangeInclusive<Slot>) -> Result<Self, Error> {
-            if slots.is_empty() {
-                return Err(Error::InvalidVrfRange {
-                    first: *slots.start(),
-                    last: *slots.end(),
-                });
-            }
-            let mut seed = [0u8; SEED_LEN];
-            getrandom::fill(&mut seed).expect("operating system failed to provide randomness");
-            let key = Self::from_seed_pruned(seed, slots);
-            wipe(&mut seed);
-            key
-        }
-
-        /// Derives the key over the full tree (`0..=u32::MAX`) from its 32-byte seed.
         #[must_use]
         pub fn from_seed(mut seed: Seed) -> Self {
             let key =

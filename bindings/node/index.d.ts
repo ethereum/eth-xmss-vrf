@@ -11,10 +11,6 @@ export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-was
 
 /** A leanVRF secret key over a range of slots (the whole tree unless pruned). */
 export declare class VrfSecretKey {
-  /** Generates a full VRF key from OS randomness. Slow: keep its cache. */
-  static generate(): Promise<VrfSecretKey>
-  /** Generates a pruned VRF key over inclusive slots `[first, last]` from OS randomness. */
-  static generatePruned(first: number, last: number): Promise<VrfSecretKey>
   /** Derives a full VRF key from its 32-byte seed. */
   static fromSeed(seed: Uint8Array): Promise<VrfSecretKey>
   /** Derives a pruned VRF key over inclusive slots `[first, last]`. */
@@ -39,10 +35,6 @@ export declare class VrfSecretKey {
 
 /** A stateful leanXMSS secret key. Never sign two different messages at the same leaf index. */
 export declare class XmssSecretKey {
-  /** Generates a full key from OS randomness. Slow: keep its cache. */
-  static generate(): Promise<XmssSecretKey>
-  /** Generates a pruned key with leaf indices `[0, 2^b - 1]` from OS randomness. Fails if `b > 32`. */
-  static generatePruned(b: number): Promise<XmssSecretKey>
   /** Derives a full key from its 32-byte seed. */
   static fromSeed(seed: Uint8Array): Promise<XmssSecretKey>
   /** Derives a pruned key with leaf indices `[0, 2^b - 1]`. Fails if `b > 32`. */

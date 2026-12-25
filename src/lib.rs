@@ -9,7 +9,7 @@
 
 #![cfg_attr(not(any(feature = "std", test)), no_std)]
 #![cfg_attr(not(feature = "std"), allow(dead_code))]
-#![cfg_attr(not(test), warn(unused_crate_dependencies))]
+#![cfg_attr(not(any(test, feature = "cli")), warn(unused_crate_dependencies))]
 
 mod error;
 mod keccak_hash;
