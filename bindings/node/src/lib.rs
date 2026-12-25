@@ -8,13 +8,14 @@ use napi::bindgen_prelude::{
 };
 use napi::{Env, JsDeferred};
 use napi_derive::napi;
+use zeroize::Zeroize;
 
 /// Stack/heap seed wiped automatically on drop (including early returns and unwinds).
 struct ZeroizingSeed(Seed);
 
 impl Drop for ZeroizingSeed {
     fn drop(&mut self) {
-        eth_xmss_vrf::internals::wipe(&mut self.0);
+        Zeroize::zeroize(&mut self.0);
     }
 }
 

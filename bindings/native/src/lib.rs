@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::ffi::c_int;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{self, NonNull};
+use zeroize::Zeroize;
 
 pub const EXV_OK: c_int = 0;
 pub const EXV_ERROR: c_int = 1;
@@ -35,7 +36,7 @@ struct ZeroizingSeed(Seed);
 
 impl Drop for ZeroizingSeed {
     fn drop(&mut self) {
-        eth_xmss_vrf::internals::wipe(&mut self.0);
+        Zeroize::zeroize(&mut self.0);
     }
 }
 
@@ -113,7 +114,7 @@ unsafe fn put_handle<T>(out: NonNull<*mut T>, value: T) {
 
 unsafe fn put_buffer(out: *mut ExvBuffer, mut value: Vec<u8>) -> Result<(), String> {
     let Some(out) = NonNull::new(out) else {
-        eth_xmss_vrf::internals::wipe(&mut value);
+        Zeroize::zeroize(value.as_mut_slice());
         return Err("buffer output pointer must not be null".to_owned());
     };
     let len = value.len();
@@ -149,7 +150,7 @@ pub unsafe extern "C" fn exv_buffer_free(data: *mut u8, len: usize) {
     if !data.is_null() && len != 0 {
         let mut buffer = unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(data, len)) };
         // A buffer can hold a secret key's seed: wiped, best effort.
-        eth_xmss_vrf::internals::wipe(&mut buffer);
+        Zeroize::zeroize(&mut *buffer);
     }
 }
 

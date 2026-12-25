@@ -181,6 +181,7 @@ version = "0.1.0"
 dependencies = [
  "eth-xmss-vrf",
  "proved-xmss",
+ "zeroize",
 ]
 
 [[package]]
@@ -192,6 +193,7 @@ dependencies = [
  "napi-build",
  "napi-derive",
  "proved-xmss",
+ "zeroize",
 ]
 
 [[package]]
@@ -201,6 +203,7 @@ dependencies = [
  "eth-xmss-vrf",
  "proved-xmss",
  "pyo3",
+ "zeroize",
 ]
 
 [[package]]

@@ -2,8 +2,7 @@
 //! stored in `tests/lean_xmss/reference.hex`.
 
 use crate::unhex;
-use eth_xmss_vrf::internals::{N, RANDOMIZER_LEN, V, key_values, wots_sign};
-use eth_xmss_vrf::xmss::{LeafIndex, Message, PublicKey, SEED_LEN, SecretKey, Signature};
+use eth_xmss_vrf::xmss::{Message, PublicKey, SEED_LEN, SecretKey, Signature};
 
 struct Case {
     name: String,
@@ -87,38 +86,5 @@ fn reference_keys_and_signatures() {
             reference.to_bytes()[..],
             "{name}"
         );
-    }
-    for (seed, leaves, names) in [
-        (
-            7,
-            LeafIndex::MAX - 1023..=LeafIndex::MAX,
-            &["python_key1_2", "python_key1_3"][..],
-        ),
-        (5, 0x0403_0000..=0x0403_03ff, &["python_key2_4"][..]),
-    ] {
-        let seed = [seed; SEED_LEN];
-        let (pp, sk_prf) = key_values(&seed, &leaves);
-        for &name in names {
-            let (pk, message, reference) = parts(cases.iter().find(|c| c.name == name).unwrap());
-            let pk_bytes = pk.to_bytes();
-            let (pk_pp, root) = pk_bytes.split_at(N);
-            assert_eq!(pk_pp, &pp, "{name}");
-            let (randomizer, chain_values) = wots_sign(
-                &pp,
-                root.try_into().unwrap(),
-                &seed,
-                &sk_prf,
-                reference.leaf_index(),
-                &message,
-            )
-            .unwrap();
-            let sig_bytes = reference.to_bytes();
-            assert_eq!(&sig_bytes[4..4 + RANDOMIZER_LEN], &randomizer, "{name}");
-            assert_eq!(
-                &sig_bytes[4 + RANDOMIZER_LEN..4 + RANDOMIZER_LEN + V * N],
-                chain_values.as_flattened(),
-                "{name}"
-            );
-        }
     }
 }

@@ -1,12 +1,11 @@
 //! Cross-platform GPU key generation via `wgpu` (Vulkan, Metal, DX12).
 //!
 //! Computes the cached level-10 Merkle tree nodes (`2^(b - 10)` digests) on the GPU in bounded
-//! chunks, then hands them to [`super::tree::Tree`] to build the upper levels on the CPU.
+//! chunks, then hands them to [`super::keygen::Tree`] to build the upper levels on the CPU.
 
 use std::sync::mpsc;
 
-use super::Seed;
-use super::hash::{Digest, N, PublicParam};
+use super::{Digest, N, PublicParam, Seed};
 use crate::Error;
 use crate::keccak_hash::wipe;
 
@@ -125,7 +124,7 @@ impl GpuKeygen {
     }
 
     /// Computes all `count = 2^(b - 10)` level-10 Merkle tree nodes for `b >= 10` on the GPU.
-    pub(crate) fn compute_cached_level(
+    pub(super) fn compute_cached_level(
         &self,
         pp: &PublicParam,
         seed: &Seed,
