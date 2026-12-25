@@ -5,8 +5,7 @@
 
 use std::sync::mpsc;
 
-use super::Seed;
-use super::hash::{Digest, N, PublicParam};
+use super::{Digest, N, PublicParam, Seed};
 use crate::Error;
 use crate::keccak_hash::wipe;
 

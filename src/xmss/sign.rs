@@ -1,16 +1,15 @@
 //! Signing (`Sign`): `PRF_msg`, WOTS+C randomizer grinding, and Merkle authentication paths
 //! (requires `std`).
 
-use super::hash::{Digest, N, PUBLIC_PARAM_LEN, PublicParam, truncate};
 use super::keygen::{SecretKey, SkPrf, Tree, node_or_surrogate, subtree, wots_secrets};
-use super::tree::{CACHED_LEVEL, above};
-use super::verify::Signature;
-use super::wots::{
-    DIGEST_INPUT_LEN, FRAME, chain, codeword, digest_input, randomizer_plus,
+use super::primitives::{
+    CACHED_LEVEL, DIGEST_INPUT_LEN, FRAME, above, chain, codeword, digest_input, randomizer_plus,
+    truncate,
 };
+use super::verify::Signature;
 use super::{
-    LEAF_INDEX_SIZE, LOG_LIFETIME, LeafIndex, MAX_RANDOMIZER_TRIALS, MESSAGE_LEN, Message,
-    RANDOMIZER_LEN, Randomizer, Seed, V,
+    Digest, LEAF_INDEX_SIZE, LOG_LIFETIME, LeafIndex, MAX_RANDOMIZER_TRIALS, MESSAGE_LEN, Message,
+    N, PUBLIC_PARAM_LEN, PublicParam, RANDOMIZER_LEN, Randomizer, Seed, V,
 };
 use crate::Error;
 use crate::keccak_hash::{OUT_LEN, hash_many, hash_parts, wipe};
@@ -147,12 +146,12 @@ impl SecretKey {
 #[cfg(test)]
 mod tests {
     use super::super::keygen::key_values;
+    use super::super::primitives::{digits, message_digest, wots_pk};
     use super::super::verify::{
         PublicKey, chain_ends, compute_root,
         tests::{KNOWN_LEAF_INDEX, known_answer, known_seed_and_message},
         verify_merkle_proof, wots_leaf,
     };
-    use super::super::wots::{digits, message_digest, wots_pk};
     use super::super::{SEED_LEN, SIGNATURE_LEN, TARGET_SUM};
     use super::*;
 

@@ -11,26 +11,23 @@
 //!
 //! ## Module layout
 //!
+//! - `primitives` (`no_std`): shared tweakable hash, FIPS 205 addressing, WOTS+C, and Merkle primitives.
+//! - `verify` (`no_std`): `Verify`, [`PublicKey`], and [`Signature`].
 //! - `keygen` (`std`): `KeyGen`, cached Merkle tree construction, and `SecretKey` storage/cache.
 //! - `sign` (`std`): `Sign`, WOTS+C randomizer grinding, and Merkle authentication paths.
-//! - `verify` (`no_std`): `Verify`, [`PublicKey`], and [`Signature`].
-//! - `hash`, `wots`, `tree` (`no_std`): shared domain separation, WOTS+C, and Merkle primitives.
 //! - `gpu` (`gpu`): optional `wgpu` accelerator for level-10 keygen subtrees.
 
 #[cfg(feature = "gpu")]
 mod gpu;
-mod hash;
 #[cfg(feature = "std")]
 mod keygen;
+mod primitives;
 #[cfg(feature = "std")]
 mod sign;
-mod tree;
 mod verify;
-mod wots;
 
 use crate::keccak_hash::RATE;
-use hash::{N, PREFIX_LEN, PUBLIC_PARAM_LEN};
-use wots::DIGEST_INPUT_LEN;
+use primitives::DIGEST_INPUT_LEN;
 
 #[cfg(feature = "gpu")]
 pub use gpu::GpuKeygen;
@@ -40,7 +37,10 @@ pub use verify::{PublicKey, Signature};
 
 pub use crate::{PROTOCOL_VERSION, SEED_LEN, Seed};
 
-pub(crate) use internals::{CHAIN_LEN, RANDOMIZER_LEN, Randomizer, TARGET_SUM, V, W};
+pub(crate) use internals::{
+    ADRS_LEN, Adrs, CHAIN_LEN, Digest, N, PREFIX_LEN, PUBLIC_PARAM_LEN, PublicParam,
+    RANDOMIZER_LEN, Randomizer, TARGET_SUM, V, W,
+};
 
 /// Domain prefix for root key derivation (`key_values`).
 pub(crate) const SEED_TAG: &[u8] = b"leanXMSS";
@@ -70,14 +70,30 @@ pub const SIGNATURE_LEN: usize = LEAF_INDEX_SIZE + RANDOMIZER_LEN + V * N + LOG_
 /// Internal parameters and building blocks exposed for tests and bindings.
 #[doc(hidden)]
 pub mod internals {
-    pub use super::hash::*;
     #[cfg(feature = "std")]
     pub use super::keygen::{SkPrf, key_values};
+    pub use super::primitives::*;
     #[cfg(feature = "std")]
     pub use super::sign::wots_sign;
-    pub use super::tree::{node, node_adrs};
     pub use super::verify::{chain_ends, wots_leaf};
-    pub use super::wots::*;
+
+    /// `n`: truncated hash digest and Merkle node length, in bytes (160 bits).
+    pub const N: usize = 20;
+    /// A 20-byte truncated Keccak-256 digest / Merkle node.
+    pub type Digest = [u8; N];
+
+    /// Byte length of the public parameter `P`.
+    pub const PUBLIC_PARAM_LEN: usize = N;
+    /// Public parameter `P`, unique per key.
+    pub type PublicParam = [u8; PUBLIC_PARAM_LEN];
+
+    /// Byte length of a FIPS 205 compressed address `ADRS^c`.
+    pub const ADRS_LEN: usize = 22;
+    /// A 22-byte FIPS 205 compressed address (layer 0, tree 0).
+    pub type Adrs = [u8; ADRS_LEN];
+
+    /// Byte length of `P | A`, where the tweakable hash payload begins.
+    pub const PREFIX_LEN: usize = PUBLIC_PARAM_LEN + ADRS_LEN;
 
     /// Byte length of a signature randomizer.
     pub const RANDOMIZER_LEN: usize = N;

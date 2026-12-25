@@ -9,14 +9,15 @@
 
 use core::ops::RangeInclusive;
 
-use super::hash::{
-    ADRS_KEYS, ADRS_SURROGATE, ADRS_WOTS_PRF, Adrs, Digest, N, PREFIX_LEN, PUBLIC_PARAM_LEN,
-    PublicParam, adrs, truncate,
+use super::primitives::{
+    ADRS_KEYS, ADRS_SURROGATE, ADRS_WOTS_PRF, CACHED_LEVEL, above, adrs, chain_adrs, node_adrs,
+    truncate, wots_pk_adrs,
 };
-use super::tree::{CACHED_LEVEL, above, node_adrs};
 use super::verify::PublicKey;
-use super::wots::{chain_adrs, wots_pk_adrs};
-use super::{CHAIN_LEN, LOG_LIFETIME, LeafIndex, SEED_LEN, SEED_TAG, Seed, V};
+use super::{
+    Adrs, CHAIN_LEN, Digest, LOG_LIFETIME, LeafIndex, N, PREFIX_LEN, PUBLIC_PARAM_LEN,
+    PublicParam, SEED_LEN, SEED_TAG, Seed, V,
+};
 use crate::keccak_hash::{OUT_LEN, hash_many, shake256, shake256_many, wipe};
 use crate::{Encoding, Error};
 
@@ -539,9 +540,7 @@ impl TryFrom<&[u8]> for SecretKey {
 
 #[cfg(test)]
 mod tests {
-    use super::super::hash::{ADRS_CHAIN, th_digests};
-    use super::super::tree::node;
-    use super::super::wots::{chain, wots_pk};
+    use super::super::primitives::{ADRS_CHAIN, chain, node, th_digests, wots_pk};
     use super::*;
 
     fn one_key_leaf(pp: &PublicParam, seed: &Seed, e: LeafIndex) -> Digest {

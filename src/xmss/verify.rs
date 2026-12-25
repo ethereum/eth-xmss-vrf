@@ -2,11 +2,10 @@
 
 use core::fmt;
 
-use super::hash::{Digest, N, PREFIX_LEN, PUBLIC_PARAM_LEN, PublicParam, truncate};
-use super::tree::node;
-use super::wots::{chain_adrs, codeword, message_digest, wots_pk};
+use super::primitives::{chain_adrs, codeword, message_digest, node, truncate, wots_pk};
 use super::{
-    CHAIN_LEN, LOG_LIFETIME, LeafIndex, Message, PUBLIC_KEY_LEN, Randomizer, SIGNATURE_LEN, V,
+    CHAIN_LEN, Digest, LOG_LIFETIME, LeafIndex, Message, N, PREFIX_LEN, PUBLIC_KEY_LEN,
+    PUBLIC_PARAM_LEN, PublicParam, Randomizer, SIGNATURE_LEN, V,
 };
 use crate::keccak_hash::{OUT_LEN, hash_many};
 use crate::{Encoding, Error};
@@ -270,7 +269,7 @@ impl fmt::Debug for Signature {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use super::super::wots::{digits, message_digest, wots_pk};
+    use super::super::primitives::digits;
     use super::super::{MESSAGE_LEN, Seed, TARGET_SUM};
     use super::*;
 
