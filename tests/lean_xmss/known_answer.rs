@@ -3,7 +3,7 @@
 use crate::unhex;
 use eth_xmss_vrf::Error;
 use eth_xmss_vrf::xmss::{
-    LeafIndex, MESSAGE_LEN, Message, PUBLIC_KEY_LEN, PublicKey, Signature,
+    LeafIndex, MESSAGE_LEN, Message, PUBLIC_KEY_LEN, PublicKey, SIGNATURE_LEN, Signature, verify_bytes,
 };
 
 /// The known answer's leaf index, the first four bytes of its signature.
@@ -19,24 +19,25 @@ fn the_known_answer_verifies_and_a_changed_leaf_index_does_not() {
     let mut lines = include_str!("known_answer.hex")
         .split_whitespace()
         .map(unhex);
-    let public_key = PublicKey::from_bytes(&lines.next().unwrap()).unwrap();
-    let bytes = lines.next().unwrap();
+    let pk_bytes: [u8; PUBLIC_KEY_LEN] = lines.next().unwrap().try_into().unwrap();
+    let public_key = PublicKey::from(pk_bytes);
+    let bytes: [u8; SIGNATURE_LEN] = lines.next().unwrap().try_into().unwrap();
 
-    let signature = Signature::from_bytes(&bytes).unwrap();
+    let signature = Signature::from(bytes);
     assert_eq!(signature.leaf_index(), KNOWN_LEAF_INDEX);
-    assert_eq!(&signature.to_bytes()[..], &bytes[..]);
+    assert_eq!(signature.to_bytes(), bytes);
     public_key.verify(&message(), &signature).unwrap();
+    assert_eq!(verify_bytes(&pk_bytes, &message(), &bytes), Ok(()));
 
     // The same bytes with the next leaf index do not verify: the digest binds the leaf index.
-    let mut moved = bytes.clone();
+    let mut moved = bytes;
     moved[..4].copy_from_slice(&(KNOWN_LEAF_INDEX + 1).to_be_bytes());
-    let moved = Signature::from_bytes(&moved).unwrap();
-    assert_eq!(
-        public_key.verify(&message(), &moved),
-        Err(Error::VerificationFailed {
-            leaf_index: KNOWN_LEAF_INDEX + 1
-        })
-    );
+    let expected_err = Err(Error::VerificationFailed {
+        leaf_index: KNOWN_LEAF_INDEX + 1,
+    });
+    assert_eq!(verify_bytes(&pk_bytes, &message(), &moved), expected_err);
+    let moved = Signature::from(moved);
+    assert_eq!(public_key.verify(&message(), &moved), expected_err);
 }
 
 #[test]
@@ -47,14 +48,16 @@ fn every_rejected_case_is_rejected() {
         let (public_key, rest) = case.split_at(PUBLIC_KEY_LEN);
         let (message, signature) = rest.split_at(MESSAGE_LEN);
 
-        let public_key = PublicKey::from_bytes(public_key).unwrap();
-        let signature = Signature::from_bytes(signature).unwrap();
-        let verdict = public_key.verify(message.try_into().unwrap(), &signature);
+        let pk_bytes: &[u8; PUBLIC_KEY_LEN] = public_key.try_into().unwrap();
+        let message: &Message = message.try_into().unwrap();
+        let sig_bytes: &[u8; SIGNATURE_LEN] = signature.try_into().unwrap();
+
+        let public_key = PublicKey::from(*pk_bytes);
+        let signature = Signature::from(*sig_bytes);
+        let verdict = public_key.verify(message, &signature);
         let leaf_index = signature.leaf_index();
-        assert_eq!(
-            verdict,
-            Err(Error::VerificationFailed { leaf_index }),
-            "{name}"
-        );
+        let expected_err = Err(Error::VerificationFailed { leaf_index });
+        assert_eq!(verdict, expected_err, "{name}");
+        assert_eq!(verify_bytes(pk_bytes, message, sig_bytes), expected_err, "{name}");
     }
 }

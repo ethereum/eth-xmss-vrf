@@ -4,11 +4,67 @@ use core::fmt;
 
 use super::primitives::{chain_adrs, codeword, message_digest, node, truncate, wots_pk};
 use super::{
-    CHAIN_LEN, Digest, LOG_LIFETIME, LeafIndex, Message, N, PREFIX_LEN, PUBLIC_KEY_LEN,
-    PUBLIC_PARAM_LEN, PublicParam, Randomizer, SIGNATURE_LEN, V,
+    CHAIN_LEN, Digest, LEAF_INDEX_SIZE, LOG_LIFETIME, LeafIndex, Message, N, PREFIX_LEN, PUBLIC_KEY_LEN,
+    PUBLIC_PARAM_LEN, PublicParam, RANDOMIZER_LEN, Randomizer, SIGNATURE_LEN, V,
 };
 use crate::keccak_hash::{OUT_LEN, hash_many};
 use crate::{Encoding, Error};
+
+fn verify_parts(
+    pp: &PublicParam,
+    root: &Digest,
+    message: &Message,
+    leaf_index: LeafIndex,
+    randomizer: &Randomizer,
+    chain_values: &[Digest; V],
+    path: &[Digest; LOG_LIFETIME],
+) -> Result<(), Error> {
+    let valid = wots_leaf(pp, root, leaf_index, message, randomizer, chain_values)
+        .is_some_and(|leaf| verify_merkle_proof(pp, leaf_index, leaf, path, root));
+    if valid {
+        Ok(())
+    } else {
+        Err(Error::VerificationFailed { leaf_index })
+    }
+}
+
+/// Verifies encoded `signature` bytes of `message` under encoded `public_key` bytes without
+/// decoding a [`PublicKey`] or [`Signature`] copy onto the stack.
+///
+/// Works in `no_std`. Returns the exact same result as [`PublicKey::verify`].
+///
+/// # Errors
+///
+/// Fails with [`Error::VerificationFailed`] naming the signature's leaf index when invalid.
+pub fn verify_bytes(
+    public_key: &[u8; PUBLIC_KEY_LEN],
+    message: &Message,
+    signature: &[u8; SIGNATURE_LEN],
+) -> Result<(), Error> {
+    let Some((leaf_bytes, rest)) = signature.split_first_chunk::<LEAF_INDEX_SIZE>() else {
+        return Err(Error::VerificationFailed { leaf_index: 0 });
+    };
+    let leaf_index = LeafIndex::from_be_bytes(*leaf_bytes);
+    let Some((pp, pk_rest)) = public_key.split_first_chunk::<PUBLIC_PARAM_LEN>() else {
+        return Err(Error::VerificationFailed { leaf_index });
+    };
+    let Some((root, [])) = pk_rest.split_first_chunk::<N>() else {
+        return Err(Error::VerificationFailed { leaf_index });
+    };
+    let Some((randomizer, rest)) = rest.split_first_chunk::<RANDOMIZER_LEN>() else {
+        return Err(Error::VerificationFailed { leaf_index });
+    };
+    let (digests, []) = rest.as_chunks::<N>() else {
+        return Err(Error::VerificationFailed { leaf_index });
+    };
+    let Some((chain_values, path)) = digests.split_first_chunk::<V>() else {
+        return Err(Error::VerificationFailed { leaf_index });
+    };
+    let Some((path, [])) = path.split_first_chunk::<LOG_LIFETIME>() else {
+        return Err(Error::VerificationFailed { leaf_index });
+    };
+    verify_parts(pp, root, message, leaf_index, randomizer, chain_values, path)
+}
 
 /// A leanXMSS public key: 20-byte public parameter `P` followed by 20-byte Merkle `root`.
 ///
@@ -49,23 +105,15 @@ impl PublicKey {
     ///
     /// Fails with [`Error::VerificationFailed`] naming the signature's leaf index when invalid.
     pub fn verify(&self, message: &Message, signature: &Signature) -> Result<(), Error> {
-        let pp = &self.public_param;
-        let root = &self.merkle_root;
-        let e = signature.leaf_index;
-        let valid = wots_leaf(
-            pp,
-            root,
-            e,
+        verify_parts(
+            &self.public_param,
+            &self.merkle_root,
             message,
+            signature.leaf_index,
             &signature.randomizer,
             &signature.chain_values,
+            &signature.path,
         )
-        .is_some_and(|leaf| verify_merkle_proof(pp, e, leaf, &signature.path, root));
-        if valid {
-            Ok(())
-        } else {
-            Err(Error::VerificationFailed { leaf_index: e })
-        }
     }
 }
 
@@ -319,6 +367,23 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn known_answer_verify_bytes() {
+        let (_, message, pk, signature) = known_answer();
+        let pk_bytes = pk.to_bytes();
+        let sig_bytes = signature.to_bytes();
+        assert_eq!(pk.verify(&message, &signature), Ok(()));
+        assert_eq!(verify_bytes(&pk_bytes, &message, &sig_bytes), Ok(()));
+
+        let mut moved = sig_bytes;
+        moved[..4].copy_from_slice(&(KNOWN_LEAF_INDEX + 1).to_be_bytes());
+        let expected_err = Err(Error::VerificationFailed {
+            leaf_index: KNOWN_LEAF_INDEX + 1,
+        });
+        assert_eq!(verify_bytes(&pk_bytes, &message, &moved), expected_err);
+        assert_eq!(pk.verify(&message, &Signature::from(moved)), expected_err);
+    }
+
+    #[test]
     fn known_answer_rejects() {
         let (_, message, pk, signature) = known_answer();
         let known = [&pk.to_bytes()[..], &message, &signature.to_bytes()].concat();
@@ -328,16 +393,20 @@ pub(super) mod tests {
         for line in cases.lines() {
             let (name, hex) = line.split_once(' ').unwrap();
             let case = unhex(&hex.replace(' ', ""));
-            let (case_pk, rest) = case.split_at(PUBLIC_KEY_LEN);
-            let (case_message, case_signature) = rest.split_at(MESSAGE_LEN);
-            let case_pk = PublicKey::from_bytes(case_pk).unwrap();
+            let (case_pk_bytes, rest) = case.split_at(PUBLIC_KEY_LEN);
+            let (case_message, case_signature_bytes) = rest.split_at(MESSAGE_LEN);
+            let case_pk_arr: &[u8; PUBLIC_KEY_LEN] = case_pk_bytes.try_into().unwrap();
             let case_message: &Message = case_message.try_into().unwrap();
-            let case_signature = Signature::from_bytes(case_signature).unwrap();
+            let case_sig_arr: &[u8; SIGNATURE_LEN] = case_signature_bytes.try_into().unwrap();
+            let case_pk = PublicKey::from(*case_pk_arr);
+            let case_signature = Signature::from(*case_sig_arr);
+            let expected_err = Err(Error::VerificationFailed {
+                leaf_index: case_signature.leaf_index(),
+            });
+            assert_eq!(case_pk.verify(case_message, &case_signature), expected_err, "{name}");
             assert_eq!(
-                case_pk.verify(case_message, &case_signature),
-                Err(Error::VerificationFailed {
-                    leaf_index: case_signature.leaf_index()
-                }),
+                verify_bytes(case_pk_arr, case_message, case_sig_arr),
+                expected_err,
                 "{name}"
             );
             if name.starts_with("digit_sum") {

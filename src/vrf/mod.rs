@@ -17,7 +17,7 @@
 //!     surrogate        SHAKE256_40("VRF_SURROGATE" | seed | j | h)
 //! ```
 //!
-//! Verification ([`PublicKey::verify`] / [`verify`]) runs 33 SHAKE256 permutations and works in
+//! Verification ([`PublicKey::verify`] / [`verify_bytes`]) runs 33 SHAKE256 permutations and works in
 //! `no_std`.
 
 use core::fmt;
@@ -76,6 +76,25 @@ fn shake40(parts: &[&[u8]]) -> Value {
     out
 }
 
+fn verify_parts(root: &Value, slot: u64, secret: &Output, path: &[Value; TREE_DEPTH]) -> Result<Output, Error> {
+    let mut current = shake40(&[VRF_LEAF_DOMAIN, secret, &slot.to_le_bytes()]);
+    let mut index = slot;
+    for sibling in path {
+        let [left, right] = if index & 1 == 0 {
+            [&current, sibling]
+        } else {
+            [sibling, &current]
+        };
+        index >>= 1;
+        current = shake40(&[left, right]);
+    }
+    if current == *root {
+        Ok(*secret)
+    } else {
+        Err(Error::VrfVerificationFailed { slot })
+    }
+}
+
 /// A leanVRF public key: the 40-byte Merkle root of the slot commitment tree.
 ///
 /// Keys order by their encoded bytes.
@@ -113,22 +132,7 @@ impl PublicKey {
     ///
     /// Fails with [`Error::VrfVerificationFailed`] when the proof does not open `slot`.
     pub fn verify(&self, slot: u64, proof: &Proof) -> Result<Output, Error> {
-        let mut current = shake40(&[VRF_LEAF_DOMAIN, &proof.secret, &slot.to_le_bytes()]);
-        let mut index = slot;
-        for sibling in &proof.path {
-            let [left, right] = if index & 1 == 0 {
-                [&current, sibling]
-            } else {
-                [sibling, &current]
-            };
-            index >>= 1;
-            current = shake40(&[left, right]);
-        }
-        if current == self.root {
-            Ok(proof.secret)
-        } else {
-            Err(Error::VrfVerificationFailed { slot })
-        }
+        verify_parts(&self.root, slot, &proof.secret, &proof.path)
     }
 }
 
@@ -224,13 +228,72 @@ impl fmt::Debug for Proof {
     }
 }
 
-/// Checks that `proof` opens `slot` under `public_key` and returns the 40-byte VRF output.
+/// Verifies encoded `proof` bytes for `slot` under encoded `public_key` bytes without decoding a
+/// [`PublicKey`] or [`Proof`] copy onto the stack, returning the 40-byte VRF output.
+///
+/// Works in `no_std`. Returns the exact same result as [`PublicKey::verify`].
+/// The leaf commits to all 64 bits of `slot`, while its 32 low bits choose the Merkle path.
 ///
 /// # Errors
 ///
 /// Fails with [`Error::VrfVerificationFailed`] when the proof does not open `slot`.
-pub fn verify(public_key: &PublicKey, slot: u64, proof: &Proof) -> Result<Output, Error> {
-    public_key.verify(slot, proof)
+pub fn verify_bytes(public_key: &[u8; PUBLIC_KEY_LEN], slot: u64, proof: &[u8; PROOF_LEN]) -> Result<Output, Error> {
+    let (chunks, []) = proof.as_chunks::<VALUE_LEN>() else {
+        return Err(Error::VrfVerificationFailed { slot });
+    };
+    let Some((secret, path)) = chunks.split_first() else {
+        return Err(Error::VrfVerificationFailed { slot });
+    };
+    let Some((path, [])) = path.split_first_chunk::<TREE_DEPTH>() else {
+        return Err(Error::VrfVerificationFailed { slot });
+    };
+    verify_parts(public_key, slot, secret, path)
+}
+
+#[cfg(test)]
+mod verify_tests {
+    use super::*;
+
+    fn unhex(hex: &str) -> Vec<u8> {
+        let byte = |i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap();
+        (0..hex.len()).step_by(2).map(byte).collect()
+    }
+
+    #[test]
+    fn verify_bytes_matches_known_answer_vectors() {
+        let cases = include_str!("../../tests/lean_vrf/known_answer.hex");
+        assert_eq!(cases.lines().count(), 4);
+        for line in cases.lines() {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            let name = parts[0];
+            let slot: u64 = parts[4].parse().unwrap();
+            let pk_bytes: [u8; PUBLIC_KEY_LEN] = unhex(parts[5]).try_into().unwrap();
+            let proof_bytes: [u8; PROOF_LEN] = unhex(parts[6]).try_into().unwrap();
+            let pk = PublicKey::from(pk_bytes);
+            let proof = Proof::from(proof_bytes);
+            let expected = pk.verify(slot, &proof);
+            assert_eq!(expected, Ok(proof.output()), "{name}");
+            assert_eq!(verify_bytes(&pk_bytes, slot, &proof_bytes), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn verify_bytes_matches_known_answer_rejects() {
+        let cases = include_str!("../../tests/lean_vrf/known_answer_rejects.hex");
+        assert_eq!(cases.lines().count(), 11);
+        for line in cases.lines() {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            let name = parts[0];
+            let pk_bytes: [u8; PUBLIC_KEY_LEN] = unhex(parts[1]).try_into().unwrap();
+            let slot: u64 = parts[2].parse().unwrap();
+            let proof_bytes: [u8; PROOF_LEN] = unhex(parts[3]).try_into().unwrap();
+            let pk = PublicKey::from(pk_bytes);
+            let proof = Proof::from(proof_bytes);
+            let expected = pk.verify(slot, &proof);
+            assert_eq!(expected, Err(Error::VrfVerificationFailed { slot }), "{name}");
+            assert_eq!(verify_bytes(&pk_bytes, slot, &proof_bytes), expected, "{name}");
+        }
+    }
 }
 
 #[cfg(feature = "std")]

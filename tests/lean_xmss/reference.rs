@@ -2,7 +2,9 @@
 //! stored in `tests/lean_xmss/reference.hex`.
 
 use crate::unhex;
-use eth_xmss_vrf::xmss::{Message, PublicKey, SEED_LEN, SecretKey, Signature};
+use eth_xmss_vrf::xmss::{
+    Message, PUBLIC_KEY_LEN, PublicKey, SEED_LEN, SIGNATURE_LEN, SecretKey, Signature, verify_bytes,
+};
 
 struct Case {
     name: String,
@@ -66,7 +68,11 @@ fn reference_verdicts() {
     );
     for c in &cases {
         let (pk, message, signature) = parts(c);
-        assert_eq!(pk.verify(&message, &signature).is_ok(), c.accept, "{}", c.name);
+        let pk_arr: &[u8; PUBLIC_KEY_LEN] = c.fields[0].as_slice().try_into().unwrap();
+        let sig_arr: &[u8; SIGNATURE_LEN] = c.fields[2].as_slice().try_into().unwrap();
+        let verdict = pk.verify(&message, &signature);
+        assert_eq!(verdict.is_ok(), c.accept, "{}", c.name);
+        assert_eq!(verify_bytes(pk_arr, &message, sig_arr), verdict, "{}", c.name);
         assert_eq!(pk.to_bytes()[..], c.fields[0][..], "{}", c.name);
         assert_eq!(signature.to_bytes()[..], c.fields[2][..], "{}", c.name);
     }
