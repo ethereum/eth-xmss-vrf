@@ -1,18 +1,19 @@
 //! leanVRF known-answer, range, cache, encoding, and property tests.
 
-use std::cell::RefCell;
-use std::ops::{Range, RangeInclusive};
+use std::ops::RangeInclusive;
 
-use eth_xmss_vrf::internals::{hash, shake256};
-use eth_xmss_vrf::vrf::{
-    PROOF_LEN, PUBLIC_KEY_LEN, Proof, PublicKey, SecretKey, TREE_DEPTH, Value, verify,
-};
+use eth_xmss_vrf::vrf::{PROOF_LEN, PUBLIC_KEY_LEN, Proof, PublicKey, SecretKey, verify};
 use eth_xmss_vrf::{Encoding, Error, SEED_LEN};
 use proptest::collection::vec;
 use proptest::prelude::*;
 
 fn seed() -> [u8; 32] {
-    hash(b"leanxmss vrf test")
+    // Keccak256(b"leanxmss vrf test")
+    [
+        0xae, 0x8a, 0xd4, 0x09, 0x1d, 0xca, 0x43, 0x64, 0x1a, 0x47, 0xec, 0xcc, 0x40, 0x10, 0xf7,
+        0xf8, 0x4a, 0x6e, 0x9c, 0x8f, 0x2d, 0xf7, 0xf4, 0xee, 0x92, 0x96, 0x38, 0xeb, 0xfc, 0xfa,
+        0xd0, 0x26,
+    ]
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -48,70 +49,11 @@ const ROOTS: [&str; 9] = [
     "295413220c0280a4d38e9e5ce22a6ca0ab81bb3c3d4aea5350194657fdadd68b3ee5a7c405698b1a",
 ];
 
-/// The tree as `doc/lean_vrf/main.tex` defines it, one hash at a time.
-struct Spec {
-    seed: [u8; 32],
-    slots: Range<u64>,
-    batch: RefCell<(u64, Vec<u8>)>,
-}
-
-impl Spec {
-    fn new(seed: [u8; 32], slots: RangeInclusive<u32>) -> Self {
-        let slots = u64::from(*slots.start())..u64::from(*slots.end()) + 1;
-        Self {
-            seed,
-            slots,
-            batch: RefCell::new((u64::MAX, Vec::new())),
-        }
-    }
-
-    fn shake40(parts: &[&[u8]]) -> Value {
-        let mut out = [0u8; 40];
-        shake256(parts, &mut out);
-        out
-    }
-
-    fn secret(&self, slot: u64) -> Value {
-        let mut batch = self.batch.borrow_mut();
-        if batch.0 != slot / 1024 {
-            let mut bytes = vec![0u8; 1024 * 40];
-            shake256(
-                &[b"VRF_SECRET", &self.seed, &(slot / 1024).to_le_bytes()],
-                &mut bytes,
-            );
-            *batch = (slot / 1024, bytes);
-        }
-        batch.1[40 * (slot % 1024) as usize..][..40]
-            .try_into()
-            .unwrap()
-    }
-
-    fn node(&self, height: usize, index: u64) -> Value {
-        let below = index << height..(index + 1) << height;
-        if below.end <= self.slots.start || below.start >= self.slots.end {
-            return Self::shake40(&[
-                b"VRF_SURROGATE",
-                &self.seed,
-                &index.to_le_bytes(),
-                &[height as u8],
-            ]);
-        }
-        if height == 0 {
-            return Self::shake40(&[b"VRF_LEAF", &self.secret(index), &index.to_le_bytes()]);
-        }
-        Self::shake40(&[
-            &self.node(height - 1, 2 * index),
-            &self.node(height - 1, 2 * index + 1),
-        ])
-    }
-}
-
 #[test]
 fn vrf_many_cached_nodes() {
     let slots = 12_345..=162_344;
     let key = SecretKey::from_seed_pruned(seed(), slots.clone()).unwrap();
     let pk = key.public_key();
-    assert_eq!(pk.to_bytes(), Spec::new(seed(), slots.clone()).node(TREE_DEPTH, 0));
     assert_eq!(
         hex(&pk.to_bytes()),
         "9903f6b6ccc6a0bde4c068f56648f1c5e390f3593248315f64c3e06a6204db800382b1d0a950d3d6"
@@ -120,33 +62,6 @@ fn vrf_many_cached_nodes() {
         let proof = key.prove(slot).unwrap();
         let output = verify(&pk, slot.into(), &proof).unwrap();
         assert_eq!(output, proof.output());
-    }
-}
-
-#[test]
-fn vrf_ranges_match_spec_and_pinned_roots() {
-    for (slots, expected) in RANGES.into_iter().zip(ROOTS) {
-        let key = SecretKey::from_seed_pruned(seed(), slots.clone()).unwrap();
-        let pk = key.public_key();
-        let spec = Spec::new(seed(), slots.clone());
-        assert_eq!(pk.to_bytes(), spec.node(TREE_DEPTH, 0), "{slots:?}");
-        assert_eq!(hex(&pk.to_bytes()), expected, "{slots:?}");
-        assert_eq!(key.slots(), slots);
-        for slot in slots.clone() {
-            let proof = key.prove(slot).unwrap();
-            assert_eq!(proof.output(), spec.secret(slot.into()), "{slots:?}, slot {slot}");
-            let output = pk.verify(slot.into(), &proof).unwrap();
-            assert_eq!(output, proof.output());
-        }
-        let (before, after) = (slots.start().wrapping_sub(1), slots.end().wrapping_add(1));
-        assert_eq!(
-            key.prove(before).unwrap_err(),
-            Error::InvalidVrfSlot { slot: before }
-        );
-        assert_eq!(
-            key.prove(after).unwrap_err(),
-            Error::InvalidVrfSlot { slot: after }
-        );
     }
 }
 

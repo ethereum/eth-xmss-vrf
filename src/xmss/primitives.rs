@@ -31,7 +31,7 @@ pub(super) const ADRS_KEYS: u8 = 9;
 
 /// FIPS 205 compressed address at layer 0, tree 0:
 /// `0u8 (layer) | 0u64 (tree) | typ | BE32(keypair) | BE32(word2) | BE32(word3)`.
-pub fn adrs(typ: u8, keypair: u32, word2: u32, word3: u32) -> Adrs {
+pub(super) fn adrs(typ: u8, keypair: u32, word2: u32, word3: u32) -> Adrs {
     let mut a = [0u8; ADRS_LEN];
     a[9] = typ;
     a[10..14].copy_from_slice(&keypair.to_be_bytes());
@@ -83,12 +83,12 @@ pub(super) const DIGEST_INPUT_LEN: usize =
 const _: () = assert!(DIGEST_INPUT_LEN == 124 && DIGEST_INPUT_LEN < RATE);
 
 /// One step of chain `i` for leaf `e`, from position `j` to `j + 1`.
-pub fn chain_step(pp: &PublicParam, e: LeafIndex, i: usize, j: usize, value: &Digest) -> Digest {
+pub(super) fn chain_step(pp: &PublicParam, e: LeafIndex, i: usize, j: usize, value: &Digest) -> Digest {
     th(pp, &chain_adrs(e, i, j), value)
 }
 
 /// Walks `steps` steps of chain `i` for leaf `e`, starting at position `start`.
-pub fn chain(
+pub(super) fn chain(
     pp: &PublicParam,
     e: LeafIndex,
     i: usize,
@@ -114,7 +114,7 @@ pub(super) fn wots_pk_adrs(e: LeafIndex) -> Adrs {
 }
 
 /// Compresses the `v` WOTS chain ends into leaf `e`'s Merkle leaf digest.
-pub fn wots_pk(pp: &PublicParam, e: LeafIndex, ends: &[Digest; V]) -> Digest {
+pub(super) fn wots_pk(pp: &PublicParam, e: LeafIndex, ends: &[Digest; V]) -> Digest {
     th_digests(pp, &wots_pk_adrs(e), ends)
 }
 
@@ -137,7 +137,7 @@ pub(super) fn digest_input(
 }
 
 /// Message digest `Keccak256(R | P | root | FRAME | M | BE32(e))`.
-pub fn message_digest(
+pub(super) fn message_digest(
     randomizer: &Randomizer,
     pp: &PublicParam,
     root: &Digest,
@@ -148,13 +148,13 @@ pub fn message_digest(
 }
 
 /// Extracts the `v = 80` base-4 digits from the first 20 bytes of `digest` (MSB first).
-pub fn digits(digest: &Hash) -> [u8; V] {
+pub(super) fn digits(digest: &Hash) -> [u8; V] {
     const _: () = assert!(W == 2);
     core::array::from_fn(|i| (digest[i / 4] >> (6 - 2 * (i % 4))) & 3)
 }
 
 /// Returns the digits of `digest` if they sum to `TARGET_SUM`, else `None`.
-pub fn codeword(digest: &Hash) -> Option<[u8; V]> {
+pub(super) fn codeword(digest: &Hash) -> Option<[u8; V]> {
     let x = digits(digest);
     let sum: usize = x.iter().map(|&d| usize::from(d)).sum();
     (sum == TARGET_SUM).then_some(x)
@@ -165,7 +165,7 @@ pub fn codeword(digest: &Hash) -> Option<[u8; V]> {
 // ---------------------------------------------------------------------------
 
 /// Merkle parent at height `level` and index `j`: `Th(P, ADRSc(TREE, 0, level, j), left | right)`.
-pub fn node(pp: &PublicParam, level: usize, j: u32, children: &[Digest; 2]) -> Digest {
+pub(super) fn node(pp: &PublicParam, level: usize, j: u32, children: &[Digest; 2]) -> Digest {
     th_digests(pp, &node_adrs(level, j), children)
 }
 

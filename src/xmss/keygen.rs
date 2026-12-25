@@ -519,7 +519,7 @@ pub(super) type SkPrf = [u8; 32];
 
 /// Derives `(P, SK.prf)` from `seed` and leaf range `leaves`:
 /// `P | SK.prf = SHAKE256("leanXMSS" | 0^4 | BE32(first) | BE32(last) | ADRSc(KEYS) | S)`.
-pub fn key_values(seed: &Seed, leaves: &RangeInclusive<LeafIndex>) -> (PublicParam, SkPrf) {
+pub(super) fn key_values(seed: &Seed, leaves: &RangeInclusive<LeafIndex>) -> (PublicParam, SkPrf) {
     let mut prefix = [0u8; PUBLIC_PARAM_LEN];
     prefix[..SEED_TAG.len()].copy_from_slice(SEED_TAG);
     prefix[12..16].copy_from_slice(&leaves.start().to_be_bytes());
@@ -618,5 +618,16 @@ mod tests {
             let root = Tree::build(&pp, &seed, b).root();
             assert_eq!(root, by_the_rule(&pp, &seed, b, LOG_LIFETIME, 0), "b = {b}");
         }
+    }
+
+    #[test]
+    fn key_values_differ_across_leaf_ranges() {
+        let seed = [4; SEED_LEN];
+        let params = [
+            key_values(&seed, &(0..=3)).0,
+            key_values(&seed, &(0..=7)).0,
+            key_values(&seed, &(0..=LeafIndex::MAX)).0,
+        ];
+        assert!(params[0] != params[1] && params[0] != params[2] && params[1] != params[2]);
     }
 }

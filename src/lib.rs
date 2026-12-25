@@ -25,10 +25,3 @@ pub const PROTOCOL_VERSION: u32 = 1;
 pub const SEED_LEN: usize = 32;
 /// 32-byte root secret seed `S`.
 pub type Seed = [u8; SEED_LEN];
-
-/// Internal parameters and building blocks exposed for tests and bindings.
-#[doc(hidden)]
-pub mod internals {
-    pub use crate::keccak_hash::*;
-    pub use crate::xmss::internals::*;
-}

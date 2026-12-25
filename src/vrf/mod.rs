@@ -666,3 +666,150 @@ mod proving {
         (level, slots.start >> level, (slots.end - 1) >> level)
     }
 }
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use std::cell::RefCell;
+    use std::ops::{Range, RangeInclusive};
+
+    use super::{SecretKey, TREE_DEPTH, Value};
+    use crate::Error;
+    use crate::keccak_hash::{hash, shake256};
+
+    const HIGH: u32 = u32::MAX - 2999;
+
+    const RANGES: [RangeInclusive<u32>; 9] = [
+        0..=0,
+        0..=1023,
+        5..=5,
+        3..=999,
+        700..=1700,
+        1023..=1024,
+        (1 << 31) - 3..=(1 << 31) + 2,
+        HIGH..=HIGH + 1999,
+        u32::MAX - 4..=u32::MAX,
+    ];
+
+    const ROOTS: [&str; 9] = [
+        "b21394cc8ae2c395cfbb6a4e95b0797eff67b7f9bf9cfb400690aae48cbd52c1584aae4ae3b0e691",
+        "c1ca81441b463b03d6f9ab54e692637c18279265b9bc3ce03f40a63e4c63d347c1db9b425108149f",
+        "ac5340712811b71e34e47adf17e4a65706451bccfd2a52efd5a6d91933b773b68ae3e9dbdc39cf54",
+        "609a86e82fa32c4359b418c3d510a9c514e56efe3c0ec4b4c633985d838e5851f6f71f9f26202b38",
+        "a15bca7202a459294a7bd73941849ff98b6535bcd60c9432a396ecb760ce13babea6b0c0f38a1eef",
+        "2ee5c79df70d71f385d5d79a3736420c02d2dcb26b8f2724806d3837ddc4df028726d0db25c03f4b",
+        "6405e59729dec5164b0e05beff7045899cf075a9b11331203621f67cb19f77964edea0bd16dc9d75",
+        "b7b1e30a1687181181e8439646d1c5abcfd85d1e9cb0e34c7eff9238d1bc859bcc8c4abcc8b4c60f",
+        "295413220c0280a4d38e9e5ce22a6ca0ab81bb3c3d4aea5350194657fdadd68b3ee5a7c405698b1a",
+    ];
+
+    fn seed() -> [u8; 32] {
+        hash(b"leanxmss vrf test")
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    /// The tree as `doc/lean_vrf/main.tex` defines it, one hash at a time.
+    struct Spec {
+        seed: [u8; 32],
+        slots: Range<u64>,
+        batch: RefCell<(u64, Vec<u8>)>,
+    }
+
+    impl Spec {
+        fn new(seed: [u8; 32], slots: RangeInclusive<u32>) -> Self {
+            let slots = u64::from(*slots.start())..u64::from(*slots.end()) + 1;
+            Self {
+                seed,
+                slots,
+                batch: RefCell::new((u64::MAX, Vec::new())),
+            }
+        }
+
+        fn shake40(parts: &[&[u8]]) -> Value {
+            let mut out = [0u8; 40];
+            shake256(parts, &mut out);
+            out
+        }
+
+        fn secret(&self, slot: u64) -> Value {
+            let mut batch = self.batch.borrow_mut();
+            if batch.0 != slot / 1024 {
+                let mut bytes = vec![0u8; 1024 * 40];
+                shake256(
+                    &[b"VRF_SECRET", &self.seed, &(slot / 1024).to_le_bytes()],
+                    &mut bytes,
+                );
+                *batch = (slot / 1024, bytes);
+            }
+            batch.1[40 * (slot % 1024) as usize..][..40]
+                .try_into()
+                .unwrap()
+        }
+
+        fn node(&self, height: usize, index: u64) -> Value {
+            let below = index << height..(index + 1) << height;
+            if below.end <= self.slots.start || below.start >= self.slots.end {
+                return Self::shake40(&[
+                    b"VRF_SURROGATE",
+                    &self.seed,
+                    &index.to_le_bytes(),
+                    &[height as u8],
+                ]);
+            }
+            if height == 0 {
+                return Self::shake40(&[b"VRF_LEAF", &self.secret(index), &index.to_le_bytes()]);
+            }
+            Self::shake40(&[
+                &self.node(height - 1, 2 * index),
+                &self.node(height - 1, 2 * index + 1),
+            ])
+        }
+    }
+
+    #[test]
+    fn vrf_ranges_match_spec_and_pinned_roots() {
+        assert_eq!(
+            seed(),
+            [
+                0xae, 0x8a, 0xd4, 0x09, 0x1d, 0xca, 0x43, 0x64, 0x1a, 0x47, 0xec, 0xcc, 0x40, 0x10,
+                0xf7, 0xf8, 0x4a, 0x6e, 0x9c, 0x8f, 0x2d, 0xf7, 0xf4, 0xee, 0x92, 0x96, 0x38, 0xeb,
+                0xfc, 0xfa, 0xd0, 0x26,
+            ]
+        );
+        for (slots, expected) in RANGES.into_iter().zip(ROOTS) {
+            let key = SecretKey::from_seed_pruned(seed(), slots.clone()).unwrap();
+            let pk = key.public_key();
+            let spec = Spec::new(seed(), slots.clone());
+            assert_eq!(pk.to_bytes(), spec.node(TREE_DEPTH, 0), "{slots:?}");
+            assert_eq!(hex(&pk.to_bytes()), expected, "{slots:?}");
+            assert_eq!(key.slots(), slots);
+            for slot in slots.clone() {
+                let proof = key.prove(slot).unwrap();
+                assert_eq!(proof.output(), spec.secret(slot.into()), "{slots:?}, slot {slot}");
+                let output = pk.verify(slot.into(), &proof).unwrap();
+                assert_eq!(output, proof.output());
+            }
+            let (before, after) = (slots.start().wrapping_sub(1), slots.end().wrapping_add(1));
+            assert_eq!(
+                key.prove(before).unwrap_err(),
+                Error::InvalidVrfSlot { slot: before }
+            );
+            assert_eq!(
+                key.prove(after).unwrap_err(),
+                Error::InvalidVrfSlot { slot: after }
+            );
+        }
+    }
+
+    #[test]
+    fn vrf_many_cached_nodes_matches_spec() {
+        let slots = 12_345..=162_344;
+        let key = SecretKey::from_seed_pruned(seed(), slots.clone()).unwrap();
+        assert_eq!(
+            key.public_key().to_bytes(),
+            Spec::new(seed(), slots).node(TREE_DEPTH, 0)
+        );
+    }
+}

@@ -13,6 +13,7 @@ eth-xmss-vrf = { workspace = true }
 proved-xmss = { workspace = true }
 napi = { version = "3.12.1", features = ["napi9"] }
 napi-derive = "3.6.3"
+zeroize = { version = "1.8", default-features = false }
 
 [build-dependencies]
 napi-build = "2.2.4"

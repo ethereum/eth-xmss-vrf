@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use eth_xmss_vrf::internals::wipe;
 use eth_xmss_vrf::{SEED_LEN, Seed, vrf, xmss};
+use zeroize::Zeroize;
 
 const USAGE: &str = "\
 Usage:
@@ -40,7 +40,7 @@ struct ZeroizingSeed(Seed);
 
 impl Drop for ZeroizingSeed {
     fn drop(&mut self) {
-        wipe(&mut self.0);
+        self.0.zeroize();
     }
 }
 
@@ -199,7 +199,7 @@ fn read_seed(path: &Path) -> Result<ZeroizingSeed, String> {
         fs::read(path).map_err(|e| format!("failed to read seed {}: {e}", path.display()))?;
     let seed: Result<Seed, _> = raw.as_slice().try_into();
     let len = raw.len();
-    wipe(&mut raw);
+    raw.as_mut_slice().zeroize();
     seed.map(ZeroizingSeed)
         .map_err(|_| format!("seed file {} must be {SEED_LEN} bytes, got {len}", path.display()))
 }

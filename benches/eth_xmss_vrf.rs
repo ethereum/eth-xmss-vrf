@@ -37,10 +37,7 @@ fn bench(name: &str, warmup: usize, iters: usize, mut f: impl FnMut()) {
 }
 
 fn main() {
-    println!(
-        "eth-xmss-vrf core benchmark (Keccak SIMD lanes = {})",
-        eth_xmss_vrf::internals::lanes()
-    );
+    println!("eth-xmss-vrf core benchmark");
     let seed = [0x11u8; SEED_LEN];
     let message: xmss::Message = [0x5Au8; xmss::MESSAGE_LEN];
 

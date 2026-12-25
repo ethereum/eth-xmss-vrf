@@ -283,7 +283,7 @@ pub(super) mod tests {
 
     pub(in super::super) const KNOWN_LEAF_INDEX: LeafIndex = 0xA5C3_7E19;
 
-    fn unhex(hex: &str) -> Vec<u8> {
+    pub(in super::super) fn unhex(hex: &str) -> Vec<u8> {
         let byte = |i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap();
         (0..hex.len()).step_by(2).map(byte).collect()
     }

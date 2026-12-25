@@ -48,7 +48,7 @@ impl SecretKey {
 // ---------------------------------------------------------------------------
 
 /// `Ots.sign`: grinds the deterministic randomizer `R_0 + c` and opens the WOTS chains.
-pub fn wots_sign(
+pub(super) fn wots_sign(
     pp: &PublicParam,
     root: &Digest,
     seed: &Seed,
@@ -167,14 +167,18 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::super::keygen::key_values;
-    use super::super::primitives::{digits, message_digest, wots_pk};
+    use super::super::primitives::{
+        adrs, chain_step, digits, message_digest, node, wots_pk,
+    };
     use super::super::verify::{
         PublicKey, chain_ends, compute_root,
-        tests::{KNOWN_LEAF_INDEX, known_answer, known_seed_and_message},
+        tests::{KNOWN_LEAF_INDEX, known_answer, known_seed_and_message, unhex},
         verify_merkle_proof, wots_leaf,
     };
     use super::super::{SEED_LEN, SIGNATURE_LEN, TARGET_SUM};
     use super::*;
+    use crate::keccak_hash::{hash, shake256};
+    use rand::{Rng, SeedableRng, rngs::StdRng};
 
     fn randomizer_of_sum(
         pp: &PublicParam,
@@ -401,5 +405,234 @@ mod tests {
             );
         }
         std::fs::write(format!("{dir}known_answer_rejects.hex"), lines).unwrap();
+    }
+
+    /// The hash inputs byte by byte, from the layout alone, through `keccak256` directly: a chain step, a tree node, a
+    /// one-time public key and the message digest with its digits, then a whole verification of a signature, with the
+    /// key's derivation, the first randomizer and the revealed chain starts.
+    #[test]
+    fn hash_layout() {
+        let pp: PublicParam = std::array::from_fn(|i| i as u8 + 1);
+        let th = |input: &[u8]| -> Digest { hash(input)[..N].try_into().unwrap() };
+        // `P | layer 0 | tree 0 | type | keypair | word2 | word3`, big endian.
+        let prefix = |pp: &[u8], typ: u8, keypair: u32, word2: u32, word3: u32| {
+            [
+                pp,
+                &[0; 9],
+                &[typ],
+                &keypair.to_be_bytes(),
+                &word2.to_be_bytes(),
+                &word3.to_be_bytes(),
+            ]
+            .concat()
+        };
+        assert_eq!(
+            adrs(2, 0x0102_0304, 0x0506_0708, 0x090a_0b0c),
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        );
+
+        let (e, value) = (0x89ab_cdef, [9u8; N]);
+        let input = [prefix(&pp, 0, e, 17, 2), value.to_vec()].concat();
+        assert_eq!(input.len(), 62);
+        assert_eq!(chain_step(&pp, e, 17, 2, &value), th(&input));
+        let steps = chain(&pp, e, 17, 1, 2, value);
+        let one = th(&[prefix(&pp, 0, e, 17, 1), value.to_vec()].concat());
+        assert_eq!(
+            steps,
+            th(&[prefix(&pp, 0, e, 17, 2), one.to_vec()].concat())
+        );
+
+        let (left, right) = ([3u8; N], [4u8; N]);
+        let input = [
+            prefix(&pp, 2, 0, 5, 0x0123_4567),
+            left.to_vec(),
+            right.to_vec(),
+        ]
+        .concat();
+        assert_eq!(input.len(), 82);
+        assert_eq!(node(&pp, 5, 0x0123_4567, &[left, right]), th(&input));
+
+        let ends: [Digest; V] = std::array::from_fn(|i| [i as u8; N]);
+        let input = [prefix(&pp, 1, e, 0, 0), ends.as_flattened().to_vec()].concat();
+        assert_eq!(input.len(), 1642);
+        assert_eq!(wots_pk(&pp, e, &ends), th(&input));
+
+        let (r, root): (Randomizer, Digest) = ([0x11; N], [0x22; N]);
+        let message: Message = std::array::from_fn(|i| i as u8);
+        let context = b"leanXMSS:160-v1\0\0\0";
+        let input = [
+            &r[..],
+            &pp,
+            &root,
+            &[0x00, 0x12],
+            context,
+            &message,
+            &e.to_be_bytes(),
+        ]
+        .concat();
+        assert_eq!(input.len(), 124);
+        let digest = hash(&input);
+        assert_eq!(message_digest(&r, &pp, &root, e, &message), digest);
+        let msb_first: Vec<u8> = digest[..N]
+            .iter()
+            .flat_map(|b| [b >> 6, (b >> 4) & 3, (b >> 2) & 3, b & 3])
+            .collect();
+        assert_eq!(digits(&digest).to_vec(), msb_first);
+
+        // A whole verification by the layout, with the key's derivation, its first randomizer and its revealed secrets.
+        let test_message: Message = std::array::from_fn(|i| (i * 3 + 7) as u8);
+        let seed = [6; SEED_LEN];
+        let sk = SecretKey::from_seed_pruned(seed, 2).unwrap();
+        let (pk, leaf_index) = (sk.public_key().to_bytes(), 2u32);
+        let bytes = sk.sign(&test_message, leaf_index).unwrap().to_bytes();
+        let (pp, root) = (&pk[..N], &pk[N..]);
+        assert_eq!(bytes[..4], leaf_index.to_be_bytes());
+        let shake = |parts: &[&[u8]], len: usize| {
+            let mut out = vec![0; len];
+            shake256(parts, &mut out);
+            out
+        };
+        // `P | SK.prf`: SHAKE256 of `"leanXMSS" | 0^4 | BE32(first) | BE32(last)`, the `KEYS` address, then the seed.
+        let block = [
+            &b"leanXMSS"[..],
+            &[0; 4],
+            &0u32.to_be_bytes(),
+            &3u32.to_be_bytes(),
+        ]
+        .concat();
+        let keys = shake(&[&block, &prefix(pp, 9, 0, 0, 0)[N..], &seed], N + 32);
+        assert_eq!(keys[..N], *pp);
+        // `R = R_0 + i`, big endian, `R_0` the first `n` bytes of Keccak-256(SK.prf | P | FRAME | M | BE32(e)), `i < 2^32`.
+        let r_0 = [
+            &keys[N..],
+            pp,
+            &[0x00, 0x12],
+            context,
+            &test_message,
+            &leaf_index.to_be_bytes(),
+        ]
+        .concat();
+        assert_eq!(r_0.len(), 116);
+        let r_0 = hash(&r_0);
+        let r = &bytes[4..4 + N];
+        assert_eq!(r[..4], r_0[..4]);
+        let r_lo = u128::from_be_bytes(r[4..].try_into().unwrap());
+        let r_0_lo = u128::from_be_bytes(r_0[4..N].try_into().unwrap());
+        assert!(r_lo.wrapping_sub(r_0_lo) < 1 << 32);
+
+        let starts = shake(&[&prefix(pp, 5, leaf_index, 0, 0), &seed], V * N);
+        let input = [
+            r,
+            pp,
+            root,
+            &[0x00, 0x12],
+            context,
+            &test_message,
+            &leaf_index.to_be_bytes(),
+        ]
+        .concat();
+        let digest = hash(&input);
+        let x: Vec<u32> = digest[..N]
+            .iter()
+            .flat_map(|b| [b >> 6, (b >> 4) & 3, (b >> 2) & 3, b & 3])
+            .map(u32::from)
+            .collect();
+        assert_eq!(x.iter().sum::<u32>(), 160);
+
+        let (chains, path) = bytes[4 + N..].split_at(V * N);
+        let mut ends = Vec::with_capacity(V * N);
+        for (i, value) in chains.as_chunks::<N>().0.iter().enumerate() {
+            // A chain opened at digit 0 reveals its start.
+            if x[i] == 0 {
+                assert_eq!(value, &starts[i * N..][..N]);
+            }
+            let mut current = value.to_vec();
+            for j in x[i]..3 {
+                current = th(&[prefix(pp, 0, leaf_index, i as u32, j), current].concat()).to_vec();
+            }
+            ends.extend_from_slice(&current);
+        }
+
+        let mut current = th(&[prefix(pp, 1, leaf_index, 0, 0), ends].concat());
+        for (step, sibling) in path.as_chunks::<N>().0.iter().enumerate() {
+            let z = step as u32 + 1;
+            let idx = u64::from(leaf_index) >> step;
+            let pair = if idx & 1 == 0 {
+                [&current[..], sibling].concat()
+            } else {
+                [sibling, &current[..]].concat()
+            };
+            current = th(&[prefix(pp, 2, 0, z, (idx >> 1) as u32), pair].concat());
+        }
+        assert_eq!(current, root);
+    }
+
+    /// Reference implementation vectors with non-power-of-two leaf ranges (`python_key1_*`,
+    /// `python_key2_*`), checked via `key_values` and `wots_sign` directly.
+    #[test]
+    fn reference_non_power_of_two_ranges() {
+        let find_case = |target: &str| -> (PublicKey, Message, Signature) {
+            let line = include_str!("../../tests/lean_xmss/reference.hex")
+                .lines()
+                .filter(|l| !l.starts_with('#'))
+                .find(|l| l.starts_with(target) && l.as_bytes().get(target.len()) == Some(&b' '))
+                .unwrap_or_else(|| panic!("missing reference case {target}"));
+            let tokens: Vec<&str> = line.split(' ').collect();
+            assert!(!tokens[2].starts_with('@'), "unexpected patch line for {target}");
+            (
+                PublicKey::from_bytes(&unhex(tokens[2])).unwrap(),
+                unhex(tokens[3]).try_into().unwrap(),
+                Signature::from_bytes(&unhex(tokens[4])).unwrap(),
+            )
+        };
+
+        for (seed, leaves, names) in [
+            (
+                7,
+                LeafIndex::MAX - 1023..=LeafIndex::MAX,
+                &["python_key1_2", "python_key1_3"][..],
+            ),
+            (5, 0x0403_0000..=0x0403_03ff, &["python_key2_4"][..]),
+        ] {
+            let seed = [seed; SEED_LEN];
+            let (pp, sk_prf) = key_values(&seed, &leaves);
+            for &name in names {
+                let (pk, message, reference) = find_case(name);
+                let pk_bytes = pk.to_bytes();
+                let (pk_pp, root) = pk_bytes.split_at(N);
+                assert_eq!(pk_pp, &pp, "{name}");
+                let (randomizer, chain_values) = wots_sign(
+                    &pp,
+                    root.try_into().unwrap(),
+                    &seed,
+                    &sk_prf,
+                    reference.leaf_index(),
+                    &message,
+                )
+                .unwrap();
+                let sig_bytes = reference.to_bytes();
+                assert_eq!(&sig_bytes[4..4 + RANDOMIZER_LEN], &randomizer, "{name}");
+                assert_eq!(
+                    &sig_bytes[4 + RANDOMIZER_LEN..4 + RANDOMIZER_LEN + V * N],
+                    chain_values.as_flattened(),
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    /// Detect changes to the encoding predicate through its grinding cost.
+    #[test]
+    #[ignore]
+    fn encoding_grinding_bits() {
+        let n = 1 << 26;
+        let mut rng = StdRng::seed_from_u64(0);
+        let hits = (0..n).filter(|_| codeword(&rng.random()).is_some()).count();
+        let bits = (n as f64 / hits as f64).log2();
+        println!("Average grinding bits: {bits:.1}");
+        assert!(
+            (15.9..16.9).contains(&bits),
+            "grinding cost moved: {bits:.2} bits"
+        );
     }
 }

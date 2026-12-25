@@ -8,6 +8,7 @@ use pyo3::exceptions::{PyException, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyType};
 use pyo3::wrap_pyfunction;
+use zeroize::Zeroize;
 
 create_exception!(
     eth_xmss_vrf,
@@ -21,7 +22,7 @@ struct ZeroizingSeed(Seed);
 
 impl Drop for ZeroizingSeed {
     fn drop(&mut self) {
-        ::eth_xmss_vrf::internals::wipe(&mut self.0);
+        Zeroize::zeroize(&mut self.0);
     }
 }
 
@@ -138,7 +139,7 @@ impl PyXmssSecretKey {
     fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
         let mut seed = self.inner.to_bytes();
         let bytes = PyBytes::new(py, &seed);
-        ::eth_xmss_vrf::internals::wipe(&mut seed);
+        Zeroize::zeroize(&mut seed);
         bytes
     }
 
@@ -287,7 +288,7 @@ impl PyVrfSecretKey {
     fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
         let mut seed = self.inner.to_bytes();
         let bytes = PyBytes::new(py, &seed);
-        ::eth_xmss_vrf::internals::wipe(&mut seed);
+        Zeroize::zeroize(&mut seed);
         bytes
     }
 
