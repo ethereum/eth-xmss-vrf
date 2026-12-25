@@ -26,7 +26,7 @@ mod primitives;
 mod sign;
 mod verify;
 
-use crate::keccak_hash::RATE;
+use crate::keccak::RATE;
 use primitives::DIGEST_INPUT_LEN;
 
 #[cfg(feature = "gpu")]

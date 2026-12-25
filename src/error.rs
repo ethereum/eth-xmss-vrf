@@ -21,7 +21,7 @@ pub enum Error {
 
     /// A leanXMSS key was requested with `log_lifetime > 32`.
     InvalidLogLifetime {
-        /// The `log_lifetime` passed to [`xmss::SecretKey::from_seed`](crate::xmss::SecretKey::from_seed).
+        /// The `log_lifetime` passed to `xmss::SecretKey::from_seed`.
         log_lifetime: u32,
     },
 

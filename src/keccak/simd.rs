@@ -1,18 +1,14 @@
-//! Shared Ethereum Keccak-256 and FIPS 202 SHAKE256 primitives backed by RustCrypto
-//! (`sha3`, `keccak`, `zeroize`), with parallel SIMD batching ([`hash_many`], [`shake256_many`])
-//! via runtime-detected AVX-512, AVX2, or AArch64 SHA3 backends.
+//! RustCrypto-backed Ethereum Keccak-256 and FIPS 202 SHAKE256 primitives with parallel SIMD
+//! batching (`hash_many`, `shake256_many`) via runtime-detected AVX-512, AVX2, or AArch64 SHA3
+//! backends.
 
-use keccak::{Backend, BackendClosure, Keccak, ParState1600, State1600};
+use ::keccak::{Backend, BackendClosure, Keccak, ParState1600, State1600};
 use sha3::digest::{ExtendableOutput, Update, XofReader};
 use sha3::{Digest as Sha3Digest, Keccak256, Shake256};
 use zeroize::Zeroize;
 
-/// Full Keccak-256 digest length in bytes.
-pub(crate) const OUT_LEN: usize = 32;
-/// A 32-byte Keccak-256 digest.
-pub(crate) type Hash = [u8; OUT_LEN];
-/// Sponge rate in bytes for both Keccak-256 and SHAKE256: `(1600 - 2 * 256) / 8`.
-pub(crate) const RATE: usize = 136;
+use super::{Hash, OUT_LEN, RATE};
+
 const RATE_LANES: usize = RATE / 8;
 
 /// Domain separation byte for Ethereum's original Keccak-256 (not NIST SHA3-256's `0x06`).
@@ -217,7 +213,7 @@ fn shake256_many_with<B: Backend>(data: &[u8], len: usize, out: &mut [u8], out_l
     }
 }
 
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

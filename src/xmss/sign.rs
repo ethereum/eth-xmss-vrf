@@ -11,7 +11,7 @@ use super::{
     N, PUBLIC_PARAM_LEN, PublicParam, RANDOMIZER_LEN, Randomizer, Seed, V,
 };
 use crate::Error;
-use crate::keccak_hash::{OUT_LEN, hash_many, hash_parts, wipe};
+use crate::keccak::{OUT_LEN, hash_many, hash_parts, wipe};
 
 impl SecretKey {
     /// Signs `message` deterministically at `leaf_index`. Never sign two different messages at the
@@ -126,12 +126,18 @@ fn randomizer_plus(base: &Randomizer, offset: u64) -> Randomizer {
 }
 const _: () = assert!(RANDOMIZER_LEN == 4 + 16);
 
-/// Opens each WOTS chain of leaf `e` to position `x[i]`, wiping the secret chain starts.
-fn wots_open(pp: &PublicParam, seed: &Seed, e: LeafIndex, x: &[u8; V]) -> [Digest; V] {
+/// Opens each WOTS chain of `leaf_index` to position `digits[i]`, wiping the secret chain starts.
+fn wots_open(
+    pp: &PublicParam,
+    seed: &Seed,
+    leaf_index: LeafIndex,
+    digits: &[u8; V],
+) -> [Digest; V] {
     let mut chain_starts = [[0u8; N]; V];
-    wots_secrets(pp, seed, e, &mut chain_starts);
-    let opened =
-        core::array::from_fn(|i| chain(pp, e, i, 0, usize::from(x[i]), chain_starts[i]));
+    wots_secrets(pp, seed, leaf_index, &mut chain_starts);
+    let opened = core::array::from_fn(|i| {
+        chain(pp, leaf_index, i, 0..usize::from(digits[i]), chain_starts[i])
+    });
     wipe(&mut chain_starts);
     opened
 }
@@ -177,7 +183,7 @@ mod tests {
     };
     use super::super::{SEED_LEN, SIGNATURE_LEN, TARGET_SUM};
     use super::*;
-    use crate::keccak_hash::{hash, shake256};
+    use crate::keccak::{hash, shake256};
     use rand::{Rng, SeedableRng, rngs::StdRng};
 
     fn randomizer_of_sum(
@@ -435,7 +441,7 @@ mod tests {
         let input = [prefix(&pp, 0, e, 17, 2), value.to_vec()].concat();
         assert_eq!(input.len(), 62);
         assert_eq!(chain_step(&pp, e, 17, 2, &value), th(&input));
-        let steps = chain(&pp, e, 17, 1, 2, value);
+        let steps = chain(&pp, e, 17, 1..3, value);
         let one = th(&[prefix(&pp, 0, e, 17, 1), value.to_vec()].concat());
         assert_eq!(
             steps,
