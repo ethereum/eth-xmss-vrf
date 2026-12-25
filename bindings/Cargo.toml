@@ -15,7 +15,7 @@ rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
-eth-xmss-vrf = { path = ".." }
+eth-xmss-vrf = { path = "..", default-features = false, features = ["std"] }
 proved-xmss = { path = "proved_xmss" }
 
 [workspace.lints.rust]

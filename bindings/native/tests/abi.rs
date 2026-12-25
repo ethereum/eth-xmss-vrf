@@ -269,10 +269,8 @@ fn native_abi_verifies_known_answer_and_rejects_bad_arguments() {
         assert_eq!(exv_xmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 40, sig.as_ptr(), 2263), ERROR);
         assert_eq!(exv_xmss_verify(ptr::null(), 0, ptr::null(), 0, ptr::null(), 0), ERROR);
 
-        assert_eq!(exv_xmss_secret_key_generate(ptr::null_mut()), ERROR);
         assert_eq!(exv_xmss_secret_key_to_bytes(ptr::null_mut(), ptr::null_mut()), ERROR);
         assert_eq!(exv_xmss_secret_key_leaf_indices(ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), ERROR);
-        assert_eq!(exv_vrf_secret_key_generate(ptr::null_mut()), ERROR);
         assert_eq!(exv_vrf_secret_key_slots(ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), ERROR);
         exv_xmss_secret_key_destroy(ptr::null_mut());
         exv_vrf_secret_key_destroy(ptr::null_mut());

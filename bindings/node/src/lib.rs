@@ -188,26 +188,6 @@ fn wrap_xmss(key: xmss::SecretKey) -> XmssSecretKey {
 
 #[napi]
 impl XmssSecretKey {
-    /// Generates a full key from OS randomness. Slow: keep its cache.
-    #[napi(ts_return_type = "Promise<XmssSecretKey>")]
-    pub fn generate<'a>(env: &'a Env) -> Result<Object<'a>> {
-        spawn_key(env, || Ok(xmss::SecretKey::generate()), wrap_xmss)
-    }
-
-    /// Generates a pruned key with leaf indices `[0, 2^b - 1]` from OS randomness. Fails if `b > 32`.
-    #[napi(ts_return_type = "Promise<XmssSecretKey>")]
-    pub fn generate_pruned<'a>(env: &'a Env, b: f64) -> Result<Object<'a>> {
-        let b = match uint32(b, "b") {
-            Ok(b) => b,
-            Err(err) => return reject_promise(env, err),
-        };
-        spawn_key(
-            env,
-            move || xmss::SecretKey::generate_pruned(b).map_err(api_error),
-            wrap_xmss,
-        )
-    }
-
     /// Derives a full key from its 32-byte seed.
     #[napi(ts_return_type = "Promise<XmssSecretKey>")]
     pub fn from_seed<'a>(env: &'a Env, seed: Uint8Array) -> Result<Object<'a>> {
@@ -377,29 +357,6 @@ fn wrap_vrf(key: vrf::SecretKey) -> VrfSecretKey {
 
 #[napi]
 impl VrfSecretKey {
-    /// Generates a full VRF key from OS randomness. Slow: keep its cache.
-    #[napi(ts_return_type = "Promise<VrfSecretKey>")]
-    pub fn generate<'a>(env: &'a Env) -> Result<Object<'a>> {
-        spawn_key(env, || Ok(vrf::SecretKey::generate()), wrap_vrf)
-    }
-
-    /// Generates a pruned VRF key over inclusive slots `[first, last]` from OS randomness.
-    #[napi(ts_return_type = "Promise<VrfSecretKey>")]
-    pub fn generate_pruned<'a>(env: &'a Env, first: f64, last: f64) -> Result<Object<'a>> {
-        let parsed = (|| -> Result<(u32, u32)> {
-            Ok((uint32(first, "first")?, uint32(last, "last")?))
-        })();
-        let (first, last) = match parsed {
-            Ok(v) => v,
-            Err(err) => return reject_promise(env, err),
-        };
-        spawn_key(
-            env,
-            move || vrf::SecretKey::generate_pruned(first..=last).map_err(api_error),
-            wrap_vrf,
-        )
-    }
-
     /// Derives a full VRF key from its 32-byte seed.
     #[napi(ts_return_type = "Promise<VrfSecretKey>")]
     pub fn from_seed<'a>(env: &'a Env, seed: Uint8Array) -> Result<Object<'a>> {

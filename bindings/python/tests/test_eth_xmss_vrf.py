@@ -120,18 +120,6 @@ def test_vrf_reproduces_pinned_root_and_cache():
         exv.vrf_verify(VRF_ROOT, 2**64, proof)
 
 
-def test_generate_pruned_xmss_and_vrf():
-    xmss_key = exv.XmssSecretKey.generate_pruned(2)
-    assert xmss_key.leaf_indices == (0, 3)
-    sig = xmss_key.sign(MESSAGE, 1)
-    assert exv.xmss_verify(xmss_key.public_key, MESSAGE, sig) is True
-
-    vrf_key = exv.VrfSecretKey.generate_pruned(10, 15)
-    assert vrf_key.slots == (10, 15)
-    proof = vrf_key.prove(12)
-    assert exv.vrf_verify(vrf_key.public_key, 12, proof) is True
-
-
 def test_exports_versions_and_constants():
     assert isinstance(exv.__version__, str) and len(exv.__version__) > 0
     assert isinstance(exv.PROTOCOL_VERSION, int) and exv.PROTOCOL_VERSION >= 1

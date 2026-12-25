@@ -52,8 +52,6 @@ uint32_t exv_protocol_version(void);
  * leanXMSS
  * ------------------------------------------------------------------------- */
 
-/* The full key (2^32 leaves). Slow: keep its cache. */
-int32_t exv_xmss_secret_key_generate(exv_xmss_secret_key **out);
 /* The full key from its 32-byte seed. Restore a pruned key with from_seed_pruned or from_cache_bytes. */
 int32_t exv_xmss_secret_key_from_bytes(const uint8_t *data, size_t len, exv_xmss_secret_key **out);
 /* A key with leaf indices [0, 2^b - 1] only, for testnets. Never use one seed with two values of b. Fails if b > 32. */
@@ -88,8 +86,6 @@ int32_t exv_xmss_verify(const uint8_t *public_key, size_t public_key_len, const 
  * leanVRF
  * ------------------------------------------------------------------------- */
 
-/* The full VRF key (2^32 slots). Slow: keep its cache. */
-int32_t exv_vrf_secret_key_generate(exv_vrf_secret_key **out);
 /* The full VRF key from its 32-byte seed. */
 int32_t exv_vrf_secret_key_from_bytes(const uint8_t *data, size_t len, exv_vrf_secret_key **out);
 /* A pruned VRF key over inclusive slots [first, last]. Fails if first > last. */

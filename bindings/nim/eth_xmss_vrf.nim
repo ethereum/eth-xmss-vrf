@@ -134,11 +134,6 @@ proc wrapXmssKey(h: ptr ExvXmssSecretKey): Result[XmssSecretKey, string] =
     return err("native operation returned a null XMSS secret-key handle")
   ok(XmssSecretKey(handle: h))
 
-proc generate*(_: type XmssSecretKey): Result[XmssSecretKey, string] =
-  var h: ptr ExvXmssSecretKey
-  ?checkStatus(exvXmssSecretKeyGenerate(addr h))
-  wrapXmssKey(h)
-
 proc fromSeed*(_: type XmssSecretKey, seed: Seed): Result[XmssSecretKey, string] =
   XmssSecretKey.fromBytes(seed)
 
@@ -218,11 +213,6 @@ proc wrapVrfKey(h: ptr ExvVrfSecretKey): Result[VrfSecretKey, string] =
   if h.isNil:
     return err("native operation returned a null VRF secret-key handle")
   ok(VrfSecretKey(handle: h))
-
-proc generate*(_: type VrfSecretKey): Result[VrfSecretKey, string] =
-  var h: ptr ExvVrfSecretKey
-  ?checkStatus(exvVrfSecretKeyGenerate(addr h))
-  wrapVrfKey(h)
 
 proc fromSeed*(_: type VrfSecretKey, seed: Seed): Result[VrfSecretKey, string] =
   VrfSecretKey.fromBytes(seed)

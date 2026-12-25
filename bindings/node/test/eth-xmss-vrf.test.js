@@ -106,19 +106,6 @@ test('VRF reproduces pinned root, proves, verifies, and reloads cache', async ()
   }
 })
 
-test('generatePruned works for XMSS and VRF', async () => {
-  const xmssKey = await exv.XmssSecretKey.generatePruned(2)
-  assert.deepEqual([xmssKey.firstLeafIndex, xmssKey.lastLeafIndex], [0, 3])
-  const msg = new Uint8Array(exv.XMSS_MESSAGE_LEN).fill(0x11)
-  const sig = await xmssKey.sign(msg, 1)
-  assert.equal(exv.xmssVerify(xmssKey.publicKey, msg, sig), true)
-
-  const vrfKey = await exv.VrfSecretKey.generatePruned(10, 15)
-  assert.deepEqual([vrfKey.firstSlot, vrfKey.lastSlot], [10, 15])
-  const proof = await vrfKey.prove(12)
-  assert.equal(exv.vrfVerify(vrfKey.publicKey, 12, proof), true)
-})
-
 test('XMSS known answer verifies and all reject vectors fail', () => {
   const [pkHex, sigHex] = fs.readFileSync(KNOWN_ANSWER, 'utf8').trim().split(/\s+/)
   const pk = Buffer.from(pkHex, 'hex')

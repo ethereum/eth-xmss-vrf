@@ -54,12 +54,6 @@ pub const SlotRange = struct { first: u32, last: u32 };
 pub const XmssSecretKey = struct {
     handle: *c.exv_xmss_secret_key,
 
-    pub fn generate() Error!XmssSecretKey {
-        var output: ?*c.exv_xmss_secret_key = null;
-        try checkStatus(c.exv_xmss_secret_key_generate(&output));
-        return .{ .handle = output orelse return error.InvalidNativeEncoding };
-    }
-
     pub fn fromSeed(seed: Seed) Error!XmssSecretKey {
         return fromBytes(&seed);
     }
@@ -125,12 +119,6 @@ pub fn xmssVerify(public_key: XmssPublicKey, message: XmssMessage, signature: *c
 
 pub const VrfSecretKey = struct {
     handle: *c.exv_vrf_secret_key,
-
-    pub fn generate() Error!VrfSecretKey {
-        var output: ?*c.exv_vrf_secret_key = null;
-        try checkStatus(c.exv_vrf_secret_key_generate(&output));
-        return .{ .handle = output orelse return error.InvalidNativeEncoding };
-    }
 
     pub fn fromSeed(seed: Seed) Error!VrfSecretKey {
         return fromBytes(&seed);

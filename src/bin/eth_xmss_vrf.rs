@@ -204,6 +204,13 @@ fn read_seed(path: &Path) -> Result<ZeroizingSeed, String> {
         .map_err(|_| format!("seed file {} must be {SEED_LEN} bytes, got {len}", path.display()))
 }
 
+fn random_seed() -> Result<ZeroizingSeed, String> {
+    let mut seed = ZeroizingSeed([0u8; SEED_LEN]);
+    getrandom::fill(&mut seed.0)
+        .map_err(|e| format!("operating system failed to provide randomness: {e}"))?;
+    Ok(seed)
+}
+
 fn hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for &b in bytes {
@@ -236,7 +243,7 @@ fn prepare_out_dir(out_dir: &Path, force: bool) -> Result<(PathBuf, PathBuf, Pat
 
 fn generate_xmss_key(
     args: &XmssKeygenArgs,
-    seed: Option<ZeroizingSeed>,
+    seed: ZeroizingSeed,
 ) -> Result<xmss::SecretKey, String> {
     if args.gpu {
         #[cfg(feature = "gpu")]
@@ -249,11 +256,7 @@ fn generate_xmss_key(
                 gpu.adapter_name(),
                 gpu.backend_name()
             );
-            let res = match seed {
-                Some(s) => xmss::SecretKey::from_seed_pruned_gpu(&gpu, s.0, args.b),
-                None => xmss::SecretKey::generate_pruned_gpu(&gpu, args.b),
-            };
-            res.map_err(|e| e.to_string())
+            xmss::SecretKey::from_seed_pruned_gpu(&gpu, seed.0, args.b).map_err(|e| e.to_string())
         }
         #[cfg(not(feature = "gpu"))]
         {
@@ -269,11 +272,7 @@ fn generate_xmss_key(
             "Generating leanXMSS key (b={}, 2^{} leaves) on CPU ({threads} threads)...",
             args.b, args.b
         );
-        let res = match seed {
-            Some(s) => xmss::SecretKey::from_seed_pruned(s.0, args.b),
-            None => xmss::SecretKey::generate_pruned(args.b),
-        };
-        res.map_err(|e| e.to_string())
+        xmss::SecretKey::from_seed_pruned(seed.0, args.b).map_err(|e| e.to_string())
     }
 }
 
@@ -288,8 +287,8 @@ fn run_xmss_keygen(args: XmssKeygenArgs) -> Result<(), String> {
 
     let (seed_path, pk_path, cache_path) = prepare_out_dir(&args.out_dir, args.force)?;
     let seed = match &args.seed_file {
-        Some(path) => Some(read_seed(path)?),
-        None => None,
+        Some(path) => read_seed(path)?,
+        None => random_seed()?,
     };
 
     let start = Instant::now();
@@ -317,8 +316,8 @@ fn run_xmss_keygen(args: XmssKeygenArgs) -> Result<(), String> {
 fn run_vrf_keygen(args: VrfKeygenArgs) -> Result<(), String> {
     let (seed_path, pk_path, cache_path) = prepare_out_dir(&args.out_dir, args.force)?;
     let seed = match &args.seed_file {
-        Some(path) => Some(read_seed(path)?),
-        None => None,
+        Some(path) => read_seed(path)?,
+        None => random_seed()?,
     };
 
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
@@ -328,11 +327,8 @@ fn run_vrf_keygen(args: VrfKeygenArgs) -> Result<(), String> {
     );
 
     let start = Instant::now();
-    let key = match seed {
-        Some(s) => vrf::SecretKey::from_seed_pruned(s.0, args.first..=args.last),
-        None => vrf::SecretKey::generate_pruned(args.first..=args.last),
-    }
-    .map_err(|e| e.to_string())?;
+    let key = vrf::SecretKey::from_seed_pruned(seed.0, args.first..=args.last)
+        .map_err(|e| e.to_string())?;
     let elapsed = start.elapsed();
 
     let key_seed = ZeroizingSeed(key.to_bytes());

@@ -68,41 +68,10 @@ impl SecretKey {
         key
     }
 
-    /// Generates a full key (`b = 32`, `2^32` leaves) from the operating system's CSPRNG.
+    /// Derives a full key (`b = 32`, `2^32` leaves) deterministically from its 32-byte seed.
     ///
     /// Building the full tree hashes all `2^32` one-time keys: save its cache via
     /// [`Self::cache_to_bytes`] and reload it with [`Self::from_cache_bytes`].
-    ///
-    /// # Panics
-    ///
-    /// Panics if the operating system cannot supply randomness.
-    #[must_use]
-    pub fn generate() -> Self {
-        Self::generate_pruned(LOG_LIFETIME as u32).expect("b = 32")
-    }
-
-    /// Generates a pruned key over leaf indices `0..2^b` (`b <= 32`) from the operating system's
-    /// CSPRNG.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`Error::InvalidPruning`] when `b > 32`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the operating system cannot supply randomness.
-    pub fn generate_pruned(b: u32) -> Result<Self, Error> {
-        if b > LOG_LIFETIME as u32 {
-            return Err(Error::InvalidPruning { b });
-        }
-        let mut seed = [0u8; SEED_LEN];
-        getrandom::fill(&mut seed).expect("operating system failed to provide randomness");
-        let key = Self::from_seed_pruned(seed, b);
-        wipe(&mut seed);
-        key
-    }
-
-    /// Derives a full key (`b = 32`, `2^32` leaves) deterministically from its 32-byte seed.
     #[must_use]
     pub fn from_seed(mut seed: Seed) -> Self {
         let key = Self::new(&seed, LOG_LIFETIME as u32, None).expect("b = 32");
@@ -137,43 +106,6 @@ impl SecretKey {
         let key = Self::from_seed(seed);
         wipe(&mut seed);
         Ok(key)
-    }
-
-    /// Generates a full key (`b = 32`) from OS randomness using the GPU.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`Error::Gpu`] if GPU execution fails.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the operating system cannot supply randomness.
-    #[cfg(feature = "gpu")]
-    pub fn generate_gpu(gpu: &super::gpu::GpuKeygen) -> Result<Self, Error> {
-        Self::generate_pruned_gpu(gpu, LOG_LIFETIME as u32)
-    }
-
-    /// Generates a pruned key over leaf indices `0..2^b` (`b <= 32`) from OS randomness using the
-    /// GPU.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`Error::InvalidPruning`] when `b > 32`, or [`Error::Gpu`] if GPU execution
-    /// fails.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the operating system cannot supply randomness.
-    #[cfg(feature = "gpu")]
-    pub fn generate_pruned_gpu(gpu: &super::gpu::GpuKeygen, b: u32) -> Result<Self, Error> {
-        if b > LOG_LIFETIME as u32 {
-            return Err(Error::InvalidPruning { b });
-        }
-        let mut seed = [0u8; SEED_LEN];
-        getrandom::fill(&mut seed).expect("operating system failed to provide randomness");
-        let key = Self::from_seed_pruned_gpu(gpu, seed, b);
-        wipe(&mut seed);
-        key
     }
 
     /// Derives a full key (`b = 32`) from `seed` using the GPU.
