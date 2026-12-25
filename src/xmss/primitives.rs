@@ -17,17 +17,17 @@ use crate::keccak_hash::{Hash, RATE, hash, hash_parts};
 // ---------------------------------------------------------------------------
 
 /// Address type for WOTS+ chain steps.
-pub const ADRS_CHAIN: u8 = 0;
+pub(super) const ADRS_CHAIN: u8 = 0;
 /// Address type for WOTS+ public key compression.
-pub const ADRS_WOTS_PK: u8 = 1;
+const ADRS_WOTS_PK: u8 = 1;
 /// Address type for Merkle tree internal nodes.
-pub const ADRS_TREE: u8 = 2;
+const ADRS_TREE: u8 = 2;
 /// Address type for WOTS+ secret key derivation.
-pub const ADRS_WOTS_PRF: u8 = 5;
+pub(super) const ADRS_WOTS_PRF: u8 = 5;
 /// Address type for surrogate nodes of pruned keys.
-pub const ADRS_SURROGATE: u8 = 8;
+pub(super) const ADRS_SURROGATE: u8 = 8;
 /// Address type for root key derivation (`P | SK.prf`).
-pub const ADRS_KEYS: u8 = 9;
+pub(super) const ADRS_KEYS: u8 = 9;
 
 /// FIPS 205 compressed address at layer 0, tree 0:
 /// `0u8 (layer) | 0u64 (tree) | typ | BE32(keypair) | BE32(word2) | BE32(word3)`.
@@ -41,12 +41,12 @@ pub fn adrs(typ: u8, keypair: u32, word2: u32, word3: u32) -> Adrs {
 }
 
 /// First `N` bytes of a 32-byte Keccak-256 digest.
-pub fn truncate(digest: Hash) -> Digest {
+pub(super) fn truncate(digest: Hash) -> Digest {
     digest[..N].try_into().unwrap()
 }
 
 /// FIPS 205 pure-mode context framing: `0x00 | len(context) | context`.
-pub const fn frame<const F: usize>(context: &[u8]) -> [u8; F] {
+const fn frame<const F: usize>(context: &[u8]) -> [u8; F] {
     assert!(context.len() <= u8::MAX as usize);
     assert!(F == context.len() + 2);
     let mut out = [0u8; F];
@@ -60,12 +60,12 @@ pub const fn frame<const F: usize>(context: &[u8]) -> [u8; F] {
 }
 
 /// Tweakable hash `Th(P, A, x) = Truncate_n(Keccak256(P | A | x))`.
-pub fn th(pp: &PublicParam, a: &Adrs, x: &[u8]) -> Digest {
+fn th(pp: &PublicParam, a: &Adrs, x: &[u8]) -> Digest {
     truncate(hash_parts(&[pp, a, x]))
 }
 
 /// Tweakable hash over `K` concatenated `N`-byte digests.
-pub fn th_digests<const K: usize>(pp: &PublicParam, a: &Adrs, values: &[Digest; K]) -> Digest {
+pub(super) fn th_digests<const K: usize>(pp: &PublicParam, a: &Adrs, values: &[Digest; K]) -> Digest {
     th(pp, a, values.as_flattened())
 }
 
@@ -74,11 +74,11 @@ pub fn th_digests<const K: usize>(pp: &PublicParam, a: &Adrs, values: &[Digest; 
 // ---------------------------------------------------------------------------
 
 /// Domain context string: `leanXMSS:160-v1` padded with 3 zero bytes (18 bytes).
-pub const CONTEXT: [u8; 18] = *b"leanXMSS:160-v1\0\0\0";
+const CONTEXT: [u8; 18] = *b"leanXMSS:160-v1\0\0\0";
 /// FIPS 205 pure-mode framing: `0x00 | len(CONTEXT) | CONTEXT`.
-pub const FRAME: [u8; CONTEXT.len() + 2] = frame(&CONTEXT);
+pub(super) const FRAME: [u8; CONTEXT.len() + 2] = frame(&CONTEXT);
 /// Byte length of the message digest input `R | P | root | FRAME | M | BE32(e)` (124 bytes < 136).
-pub const DIGEST_INPUT_LEN: usize =
+pub(super) const DIGEST_INPUT_LEN: usize =
     RANDOMIZER_LEN + PUBLIC_PARAM_LEN + N + FRAME.len() + MESSAGE_LEN + LEAF_INDEX_SIZE;
 const _: () = assert!(DIGEST_INPUT_LEN == 124 && DIGEST_INPUT_LEN < RATE);
 
@@ -104,12 +104,12 @@ pub fn chain(
 }
 
 /// Address of chain `i`, step `j` for leaf `e`.
-pub fn chain_adrs(e: LeafIndex, i: usize, j: usize) -> Adrs {
+pub(super) fn chain_adrs(e: LeafIndex, i: usize, j: usize) -> Adrs {
     adrs(ADRS_CHAIN, e, i as u32, j as u32)
 }
 
 /// Address of leaf `e`'s WOTS public key compression.
-pub fn wots_pk_adrs(e: LeafIndex) -> Adrs {
+pub(super) fn wots_pk_adrs(e: LeafIndex) -> Adrs {
     adrs(ADRS_WOTS_PK, e, 0, 0)
 }
 
@@ -119,7 +119,7 @@ pub fn wots_pk(pp: &PublicParam, e: LeafIndex, ends: &[Digest; V]) -> Digest {
 }
 
 /// Builds the 124-byte message digest input `R | P | root | FRAME | M | BE32(e)`.
-pub fn digest_input(
+pub(super) fn digest_input(
     randomizer: &Randomizer,
     pp: &PublicParam,
     root: &Digest,
@@ -170,6 +170,6 @@ pub fn node(pp: &PublicParam, level: usize, j: u32, children: &[Digest; 2]) -> D
 }
 
 /// Address of Merkle node `j` at `level`.
-pub fn node_adrs(level: usize, j: u32) -> Adrs {
+pub(super) fn node_adrs(level: usize, j: u32) -> Adrs {
     adrs(ADRS_TREE, 0, level as u32, j)
 }

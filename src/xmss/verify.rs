@@ -190,7 +190,7 @@ fn take<const L: usize>(rest: &mut &[u8]) -> [u8; L] {
 // ---------------------------------------------------------------------------
 
 /// `Ots.leaf`: recovers the WOTS Merkle leaf from a signature, or `None` if not a codeword.
-pub fn wots_leaf(
+pub(super) fn wots_leaf(
     pp: &PublicParam,
     root: &Digest,
     e: LeafIndex,
@@ -204,7 +204,7 @@ pub fn wots_leaf(
 
 /// Completes each WOTS chain from position `x[i]` to the end (`CHAIN_LEN - 1`), batching active
 /// chains on the stack so verification runs with SIMD parallelism and zero heap allocation.
-pub fn chain_ends(
+pub(super) fn chain_ends(
     pp: &PublicParam,
     e: LeafIndex,
     x: &[u8; V],
@@ -281,21 +281,21 @@ pub(super) mod tests {
     use super::super::{MESSAGE_LEN, Seed, TARGET_SUM};
     use super::*;
 
-    pub(crate) const KNOWN_LEAF_INDEX: LeafIndex = 0xA5C3_7E19;
+    pub(in super::super) const KNOWN_LEAF_INDEX: LeafIndex = 0xA5C3_7E19;
 
     fn unhex(hex: &str) -> Vec<u8> {
         let byte = |i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap();
         (0..hex.len()).step_by(2).map(byte).collect()
     }
 
-    pub(crate) fn known_seed_and_message() -> (Seed, Message) {
+    pub(in super::super) fn known_seed_and_message() -> (Seed, Message) {
         (
             core::array::from_fn(|i| (37 * i + 11) as u8),
             core::array::from_fn(|i| (7 * i + 3) as u8),
         )
     }
 
-    pub(crate) fn known_answer() -> (Seed, Message, PublicKey, Signature) {
+    pub(in super::super) fn known_answer() -> (Seed, Message, PublicKey, Signature) {
         let mut lines = include_str!("../../tests/lean_xmss/known_answer.hex")
             .lines()
             .map(unhex);

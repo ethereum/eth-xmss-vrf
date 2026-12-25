@@ -27,6 +27,7 @@ mod sign;
 mod verify;
 
 use crate::keccak_hash::RATE;
+use internals::{Digest, N, PublicParam, RANDOMIZER_LEN, Randomizer, V};
 use primitives::DIGEST_INPUT_LEN;
 
 #[cfg(feature = "gpu")]
@@ -37,14 +38,6 @@ pub use verify::{PublicKey, Signature};
 
 pub use crate::{PROTOCOL_VERSION, SEED_LEN, Seed};
 
-pub(crate) use internals::{
-    ADRS_LEN, Adrs, CHAIN_LEN, Digest, N, PREFIX_LEN, PUBLIC_PARAM_LEN, PublicParam,
-    RANDOMIZER_LEN, Randomizer, TARGET_SUM, V, W,
-};
-
-/// Domain prefix for root key derivation (`key_values`).
-pub(crate) const SEED_TAG: &[u8] = b"leanXMSS";
-
 /// Byte length of a [`Message`] signed by leanXMSS.
 pub const MESSAGE_LEN: usize = 40;
 /// 40-byte message signed by leanXMSS.
@@ -52,61 +45,63 @@ pub type Message = [u8; MESSAGE_LEN];
 
 /// Position of the one-time key a signature uses: a leaf of the tree.
 pub type LeafIndex = u32;
-pub(crate) const LEAF_INDEX_SIZE: usize = size_of::<LeafIndex>();
 
 /// Height of the Merkle tree (`2^LOG_LIFETIME` leaves).
 pub const LOG_LIFETIME: usize = 32;
-
-/// Chain steps walked during verification.
-pub(crate) const CHAIN_HASHES: usize = V * (CHAIN_LEN - 1) - TARGET_SUM;
-/// Maximum randomizer trials per signature.
-pub(crate) const MAX_RANDOMIZER_TRIALS: u64 = 1 << 32;
 
 /// Byte length of an encoded [`PublicKey`]: `P | root` (40 bytes).
 pub const PUBLIC_KEY_LEN: usize = PUBLIC_PARAM_LEN + N;
 /// Byte length of an encoded [`Signature`]: `BE32(leaf_index) | R | chain_values | path` (2,264 B).
 pub const SIGNATURE_LEN: usize = LEAF_INDEX_SIZE + RANDOMIZER_LEN + V * N + LOG_LIFETIME * N;
 
-/// Internal parameters and building blocks exposed for tests and bindings.
+/// Domain prefix for root key derivation (`key_values`).
+const SEED_TAG: &[u8] = b"leanXMSS";
+const LEAF_INDEX_SIZE: usize = size_of::<LeafIndex>();
+
+/// Byte length of the public parameter `P`.
+const PUBLIC_PARAM_LEN: usize = N;
+/// Byte length of a FIPS 205 compressed address `ADRS^c`.
+const ADRS_LEN: usize = 22;
+/// A 22-byte FIPS 205 compressed address (layer 0, tree 0).
+type Adrs = [u8; ADRS_LEN];
+/// Byte length of `P | A`, where the tweakable hash payload begins.
+const PREFIX_LEN: usize = PUBLIC_PARAM_LEN + ADRS_LEN;
+
+/// Bits per WOTS+C digit (`w = 2^W = 4`).
+const W: usize = 2;
+/// Number of positions per WOTS+C hash chain (`w = 4`).
+const CHAIN_LEN: usize = 1 << W;
+/// Required sum of all `v` digits for a valid codeword (`T = 160`).
+const TARGET_SUM: usize = 160;
+
+/// Chain steps walked during verification.
+const CHAIN_HASHES: usize = V * (CHAIN_LEN - 1) - TARGET_SUM;
+/// Maximum randomizer trials per signature.
+const MAX_RANDOMIZER_TRIALS: u64 = 1 << 32;
+
+/// Internal parameters and building blocks exposed for integration tests.
 #[doc(hidden)]
 pub mod internals {
     #[cfg(feature = "std")]
-    pub use super::keygen::{SkPrf, key_values};
-    pub use super::primitives::*;
+    pub use super::keygen::key_values;
+    pub use super::primitives::{
+        adrs, chain, chain_step, codeword, digits, message_digest, node, wots_pk,
+    };
     #[cfg(feature = "std")]
     pub use super::sign::wots_sign;
-    pub use super::verify::{chain_ends, wots_leaf};
 
     /// `n`: truncated hash digest and Merkle node length, in bytes (160 bits).
     pub const N: usize = 20;
     /// A 20-byte truncated Keccak-256 digest / Merkle node.
     pub type Digest = [u8; N];
-
-    /// Byte length of the public parameter `P`.
-    pub const PUBLIC_PARAM_LEN: usize = N;
     /// Public parameter `P`, unique per key.
-    pub type PublicParam = [u8; PUBLIC_PARAM_LEN];
-
-    /// Byte length of a FIPS 205 compressed address `ADRS^c`.
-    pub const ADRS_LEN: usize = 22;
-    /// A 22-byte FIPS 205 compressed address (layer 0, tree 0).
-    pub type Adrs = [u8; ADRS_LEN];
-
-    /// Byte length of `P | A`, where the tweakable hash payload begins.
-    pub const PREFIX_LEN: usize = PUBLIC_PARAM_LEN + ADRS_LEN;
-
+    pub type PublicParam = [u8; super::PUBLIC_PARAM_LEN];
     /// Byte length of a signature randomizer.
     pub const RANDOMIZER_LEN: usize = N;
     /// 20-byte randomizer of a signature's message digest.
     pub type Randomizer = [u8; RANDOMIZER_LEN];
-    /// Bits per WOTS+C digit (`w = 2^W = 4`).
-    pub const W: usize = 2;
-    /// Number of positions per WOTS+C hash chain (`w = 4`).
-    pub const CHAIN_LEN: usize = 1 << W;
     /// Number of WOTS+C chains per one-time key (`v = 80`).
-    pub const V: usize = 8 * N / W;
-    /// Required sum of all `v` digits for a valid codeword (`T = 160`).
-    pub const TARGET_SUM: usize = 160;
+    pub const V: usize = 8 * N / super::W;
 }
 
 /// Number of Keccak-f\[1600\] permutations required to absorb `len` bytes.
@@ -115,9 +110,9 @@ const fn permutations(len: usize) -> usize {
 }
 
 /// Keccak-256 calls in one verification (digest + chains + WOTS leaf + Merkle path).
-pub(crate) const VERIFY_CALLS: usize = 1 + CHAIN_HASHES + 1 + LOG_LIFETIME;
+const VERIFY_CALLS: usize = 1 + CHAIN_HASHES + 1 + LOG_LIFETIME;
 /// Keccak-f\[1600\] permutations in one verification.
-pub(crate) const VERIFY_PERMUTATIONS: usize = permutations(DIGEST_INPUT_LEN)
+const VERIFY_PERMUTATIONS: usize = permutations(DIGEST_INPUT_LEN)
     + CHAIN_HASHES * permutations(PREFIX_LEN + N)
     + permutations(PREFIX_LEN + V * N)
     + LOG_LIFETIME * permutations(PREFIX_LEN + 2 * N);

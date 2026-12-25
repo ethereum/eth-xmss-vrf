@@ -142,7 +142,7 @@ fn wots_open(pp: &PublicParam, seed: &Seed, e: LeafIndex, x: &[u8; V]) -> [Diges
 
 impl Tree {
     /// Authentication path for `leaf` (32 siblings, bottom-up).
-    pub(super) fn path(
+    fn path(
         &self,
         pp: &PublicParam,
         seed: &Seed,

@@ -323,7 +323,7 @@ pub(super) struct Tree {
 }
 
 impl Tree {
-    pub(super) fn build(pp: &PublicParam, seed: &Seed, b: u32) -> Self {
+    fn build(pp: &PublicParam, seed: &Seed, b: u32) -> Self {
         let count = cached_nodes(b);
         let threads = std::thread::available_parallelism()
             .map_or(1, usize::from)
@@ -351,7 +351,7 @@ impl Tree {
     }
 
     #[cfg(feature = "gpu")]
-    pub(super) fn build_gpu(
+    fn build_gpu(
         gpu: &super::gpu::GpuKeygen,
         pp: &PublicParam,
         seed: &Seed,
@@ -377,7 +377,7 @@ impl Tree {
             .then(|| Self::from_cached_level(pp, seed, b, cached.to_vec()))
     }
 
-    pub(super) fn cached(&self) -> &[Digest] {
+    fn cached(&self) -> &[Digest] {
         &self.upper[0]
     }
 
@@ -462,7 +462,7 @@ fn surrogate(pp: &PublicParam, seed: &Seed, level: usize, j: u32) -> Digest {
 
 /// Computes `n` consecutive WOTS Merkle leaves starting at `first`, batching secret derivation,
 /// chain steps, and public key compression across all `n` leaves.
-pub(super) fn wots_public_leaves(
+fn wots_public_leaves(
     pp: &PublicParam,
     seed: &Seed,
     first: LeafIndex,
@@ -515,7 +515,7 @@ pub(super) fn wots_secrets(pp: &PublicParam, seed: &Seed, e: LeafIndex, out: &mu
 // ---------------------------------------------------------------------------
 
 /// Secret PRF key `SK.prf` used to derive the initial signature randomizer.
-pub type SkPrf = [u8; 32];
+pub(super) type SkPrf = [u8; 32];
 
 /// Derives `(P, SK.prf)` from `seed` and leaf range `leaves`:
 /// `P | SK.prf = SHAKE256("leanXMSS" | 0^4 | BE32(first) | BE32(last) | ADRSc(KEYS) | S)`.
@@ -535,13 +535,13 @@ pub fn key_values(seed: &Seed, leaves: &RangeInclusive<LeafIndex>) -> (PublicPar
 const _: () = assert!(SEED_TAG.len() + 4 == 12 && PUBLIC_PARAM_LEN == 20);
 
 /// Derives secret digests via one SHAKE256 call on `P | A | S`.
-pub(super) fn secrets(pp: &PublicParam, seed: &Seed, a: &Adrs, out: &mut [Digest]) {
+fn secrets(pp: &PublicParam, seed: &Seed, a: &Adrs, out: &mut [Digest]) {
     shake256(&[pp, a, seed], out.as_flattened_mut());
 }
 
 /// Batched `th_digests` over many equal-sized inputs (`K` digests each), wiping all intermediate
 /// input/output buffers before returning.
-pub(super) fn th_many<const K: usize>(
+fn th_many<const K: usize>(
     pp: &PublicParam,
     inputs: impl ExactSizeIterator<Item = (Adrs, [Digest; K])>,
 ) -> Vec<Digest> {
