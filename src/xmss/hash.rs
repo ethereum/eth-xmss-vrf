@@ -2,14 +2,17 @@
 //! `Th(P, A, x) = Truncate_n(Keccak256(P | A | x))` ([`th`], [`th_many`]), key derivation
 //! ([`key_values`], [`secrets`]), and `PRF_msg` ([`first_randomizer`]).
 
+#[cfg(feature = "std")]
 use core::ops::RangeInclusive;
 
+#[cfg(feature = "std")]
 use super::wots::FRAME;
+#[cfg(feature = "std")]
 use super::{LEAF_INDEX_SIZE, LeafIndex, MESSAGE_LEN, Message, Randomizer, SEED_TAG, Seed};
-use crate::keccak_hash::{Hash, hash_parts, shake256, wipe};
+use crate::keccak_hash::{Hash, hash_parts};
 
 #[cfg(feature = "std")]
-use crate::keccak_hash::{OUT_LEN, hash_many};
+use crate::keccak_hash::{OUT_LEN, hash_many, shake256, wipe};
 
 /// `n`: truncated hash digest and Merkle node length, in bytes (160 bits).
 pub const N: usize = 20;
@@ -106,10 +109,12 @@ pub(crate) fn th_many<const K: usize>(
 }
 
 /// Secret PRF key `SK.prf` used to derive the initial signature randomizer.
+#[cfg(feature = "std")]
 pub type SkPrf = [u8; 32];
 
 /// Derives `(P, SK.prf)` from `seed` and leaf range `leaves`:
 /// `P | SK.prf = SHAKE256("leanXMSS" | 0^4 | BE32(first) | BE32(last) | ADRSc(KEYS) | S)`.
+#[cfg(feature = "std")]
 pub fn key_values(seed: &Seed, leaves: &RangeInclusive<LeafIndex>) -> (PublicParam, SkPrf) {
     let mut prefix = [0u8; PUBLIC_PARAM_LEN];
     prefix[..SEED_TAG.len()].copy_from_slice(SEED_TAG);
@@ -123,15 +128,18 @@ pub fn key_values(seed: &Seed, leaves: &RangeInclusive<LeafIndex>) -> (PublicPar
     wipe(&mut out);
     values
 }
+#[cfg(feature = "std")]
 const _: () = assert!(SEED_TAG.len() + 4 == 12 && PUBLIC_PARAM_LEN == 20);
 
 /// Derives secret digests via one SHAKE256 call on `P | A | S`.
+#[cfg(feature = "std")]
 pub(crate) fn secrets(pp: &PublicParam, seed: &Seed, a: &Adrs, out: &mut [Digest]) {
     shake256(&[pp, a, seed], out.as_flattened_mut());
 }
 
 /// `PRF_msg`: initial signature randomizer
 /// `Truncate_n(Keccak256(SK.prf | P | FRAME | M | BE32(e)))`.
+#[cfg(feature = "std")]
 pub(crate) fn first_randomizer(
     sk_prf: &SkPrf,
     pp: &PublicParam,
@@ -146,6 +154,7 @@ pub(crate) fn first_randomizer(
         &e.to_be_bytes(),
     ]))
 }
+#[cfg(feature = "std")]
 const _: () = assert!(32 + PUBLIC_PARAM_LEN + FRAME.len() + MESSAGE_LEN + LEAF_INDEX_SIZE == 116);
 
 #[cfg(all(test, feature = "std"))]

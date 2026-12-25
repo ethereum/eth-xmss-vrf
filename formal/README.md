@@ -49,7 +49,10 @@ other dependencies):
   `{X64,BinaryX64,Arm,BinaryArm}.lean`).
 - **`EthXmss/Proofs/`** — all proofs (`SpecEquiv.lean`, `XmssAsm/`, `Elf/`, `Fast/`, `Native*`,
   and verification CLIs in `Cli/`).
-- **`verified_asm/`** — pinned rustc 1.99.1 assembly artifacts (`SHA256SUMS`).
+- **`verified_asm/`** — pinned rustc 1.99.1 assembly artifacts (`SHA256SUMS`), plus
+  [`verified_asm/entry.rs`](verified_asm/entry.rs) and [`scripts/gen-asm.sh`](scripts/gen-asm.sh)
+  to emit clean scalar x86-64 and AArch64 assembly directly from `eth-xmss-vrf` in zero-dependency
+  `no_std` mode (does not overwrite the pinned `.s` files until proofs are ported).
 
 ### `EthVRF/`
 

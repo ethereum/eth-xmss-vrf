@@ -13,6 +13,8 @@
 
 mod error;
 mod keccak_hash;
+#[cfg(any(not(feature = "std"), test))]
+mod keccak_scalar;
 pub mod vrf;
 pub mod xmss;
 

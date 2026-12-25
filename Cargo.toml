@@ -16,7 +16,7 @@ path = "src/lib.rs"
 
 [features]
 default = ["std"]
-std = ["dep:getrandom"]
+std = ["dep:getrandom", "dep:keccak", "dep:sha3", "dep:zeroize"]
 gpu = ["std", "dep:wgpu", "dep:pollster"]
 
 [lints.rust]
@@ -28,11 +28,11 @@ too_many_arguments = "allow"
 
 [dependencies]
 getrandom = { version = "0.3", optional = true }
-keccak = { version = "0.2", default-features = false, features = ["parallel"] }
+keccak = { version = "0.2", default-features = false, features = ["parallel"], optional = true }
 pollster = { version = "1", optional = true }
-sha3 = { version = "0.11", default-features = false, features = ["zeroize"] }
+sha3 = { version = "0.11", default-features = false, features = ["zeroize"], optional = true }
 wgpu = { version = "31", default-features = false, features = ["std", "vulkan", "metal", "dx12", "wgsl"], optional = true }
-zeroize = { version = "1.8", default-features = false }
+zeroize = { version = "1.8", default-features = false, optional = true }
 
 [dev-dependencies]
 proptest = { version = "1.12", default-features = false, features = ["std"] }

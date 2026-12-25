@@ -1,10 +1,17 @@
-//! Shared Ethereum Keccak-256 and FIPS 202 SHAKE256 primitives backed by RustCrypto
-//! (`sha3`, `keccak`, `zeroize`), with parallel SIMD batching ([`hash_many`], [`shake256_many`])
-//! via runtime-detected AVX-512, AVX2, or AArch64 SHA3 backends.
+//! Shared Ethereum Keccak-256 and FIPS 202 SHAKE256 primitives.
+//!
+//! Under `std`, backed by RustCrypto (`sha3`, `keccak`, `zeroize`) with parallel SIMD batching
+//! ([`hash_many`], [`shake256_many`]) via runtime-detected AVX-512, AVX2, or AArch64 SHA3
+//! backends. Under `no_std` (`--no-default-features`), backed by the zero-dependency scalar
+//! implementation in [`crate::keccak_scalar`].
 
+#[cfg(feature = "std")]
 use keccak::{Backend, BackendClosure, Keccak, ParState1600, State1600};
+#[cfg(feature = "std")]
 use sha3::digest::{ExtendableOutput, Update, XofReader};
+#[cfg(feature = "std")]
 use sha3::{Digest as Sha3Digest, Keccak256, Shake256};
+#[cfg(feature = "std")]
 use zeroize::Zeroize;
 
 /// Full Keccak-256 digest length in bytes.
@@ -13,17 +20,23 @@ pub const OUT_LEN: usize = 32;
 pub type Hash = [u8; OUT_LEN];
 /// Sponge rate in bytes for both Keccak-256 and SHAKE256: `(1600 - 2 * 256) / 8`.
 pub const RATE: usize = 136;
+
+#[cfg(feature = "std")]
 const RATE_LANES: usize = RATE / 8;
 
 /// Domain separation byte for Ethereum's original Keccak-256 (not NIST SHA3-256's `0x06`).
+#[cfg(feature = "std")]
 const KECCAK_PAD: u8 = 0x01;
 /// Domain separation byte for FIPS 202 SHAKE256.
+#[cfg(feature = "std")]
 const SHAKE_PAD: u8 = 0x1F;
 /// Closing padding bit of both Keccak-256 and SHAKE256.
+#[cfg(feature = "std")]
 const PAD_LAST: u8 = 0x80;
 
 /// Dispatches parallel Keccak-f\[1600\] operations to the runtime-selected RustCrypto backend
 /// (`AVX-512`, `AVX2`, `AArch64 SHA3`, or scalar), monomorphized per backend.
+#[cfg(feature = "std")]
 enum ParOp<'a> {
     Width(&'a mut usize),
     Hash {
@@ -39,6 +52,7 @@ enum ParOp<'a> {
     },
 }
 
+#[cfg(feature = "std")]
 impl BackendClosure for ParOp<'_> {
     fn call_once<B: Backend>(self) {
         match self {
@@ -55,6 +69,7 @@ impl BackendClosure for ParOp<'_> {
 }
 
 /// Number of Keccak-f\[1600\] states processed in parallel by the active RustCrypto backend.
+#[cfg(feature = "std")]
 pub fn lanes() -> usize {
     let mut width = 1;
     Keccak::new().with_backend(ParOp::Width(&mut width));
@@ -62,6 +77,7 @@ pub fn lanes() -> usize {
 }
 
 /// Zeroes `items`, best effort, using `zeroize`.
+#[cfg(feature = "std")]
 pub fn wipe<T: Zeroize>(items: &mut [T]) {
     for item in items {
         item.zeroize();
@@ -70,29 +86,55 @@ pub fn wipe<T: Zeroize>(items: &mut [T]) {
 
 /// Keccak-256 of `data`.
 pub fn hash(data: &[u8]) -> Hash {
-    Keccak256::digest(data).into()
+    #[cfg(feature = "std")]
+    {
+        Keccak256::digest(data).into()
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        crate::keccak_scalar::hash(data)
+    }
 }
 
-/// Keccak-256 of `parts` concatenated. With `sha3`'s `zeroize` feature, the internal sponge state
-/// is wiped on drop.
+/// Keccak-256 of `parts` concatenated. With `std` (`sha3`'s `zeroize` feature), the internal
+/// sponge state is wiped on drop.
 pub fn hash_parts(parts: &[&[u8]]) -> Hash {
-    let mut hasher = Keccak256::new();
-    for part in parts {
-        Sha3Digest::update(&mut hasher, part);
+    #[cfg(feature = "std")]
+    {
+        let mut hasher = Keccak256::new();
+        for part in parts {
+            Sha3Digest::update(&mut hasher, part);
+        }
+        hasher.finalize().into()
     }
-    hasher.finalize().into()
+    #[cfg(not(feature = "std"))]
+    {
+        let mut hasher = crate::keccak_scalar::Hasher::new();
+        for part in parts {
+            hasher.update(part);
+        }
+        hasher.finalize()
+    }
 }
 
 /// FIPS 202 SHAKE256 of `parts` concatenated, squeezed into `out`.
-/// With `sha3`'s `zeroize` feature, the internal sponge state is wiped on drop.
+/// With `std` (`sha3`'s `zeroize` feature), the internal sponge state is wiped on drop.
 pub fn shake256(parts: &[&[u8]], out: &mut [u8]) {
-    let mut hasher = Shake256::default();
-    for part in parts {
-        Update::update(&mut hasher, part);
+    #[cfg(feature = "std")]
+    {
+        let mut hasher = Shake256::default();
+        for part in parts {
+            Update::update(&mut hasher, part);
+        }
+        hasher.finalize_xof().read(out);
     }
-    hasher.finalize_xof().read(out);
+    #[cfg(not(feature = "std"))]
+    {
+        crate::keccak_scalar::shake256(parts, out);
+    }
 }
 
+#[cfg(feature = "std")]
 #[inline]
 fn xor_full_block(state: &mut State1600, block: &[u8]) {
     for (lane, &chunk) in state[..RATE_LANES].iter_mut().zip(block.as_chunks::<8>().0) {
@@ -100,6 +142,7 @@ fn xor_full_block(state: &mut State1600, block: &[u8]) {
     }
 }
 
+#[cfg(feature = "std")]
 #[inline]
 fn xor_padded_tail(state: &mut State1600, tail: &[u8], pad_first: u8) {
     let mut block = [0u8; RATE];
@@ -110,6 +153,7 @@ fn xor_padded_tail(state: &mut State1600, tail: &[u8], pad_first: u8) {
     block.zeroize();
 }
 
+#[cfg(feature = "std")]
 #[inline]
 fn read_bytes(state: &State1600, dst: &mut [u8]) {
     let (full, rem) = dst.as_chunks_mut::<8>();
@@ -123,6 +167,7 @@ fn read_bytes(state: &State1600, dst: &mut [u8]) {
 
 /// Batched Keccak-256 of `n = data.len() / len` equal-length inputs (`len` bytes each), writing
 /// `n * OUT_LEN` bytes to `out` using RustCrypto's parallel SIMD `keccak` backend.
+#[cfg(feature = "std")]
 pub fn hash_many(data: &[u8], len: usize, out: &mut [u8]) {
     assert!(len > 0, "hash_many requires non-zero input length");
     let count = data.len() / len;
@@ -131,6 +176,7 @@ pub fn hash_many(data: &[u8], len: usize, out: &mut [u8]) {
     Keccak::new().with_backend(ParOp::Hash { data, len, out });
 }
 
+#[cfg(feature = "std")]
 fn hash_many_with<B: Backend>(data: &[u8], len: usize, out: &mut [u8]) {
     let par_f1600 = B::get_par_f1600();
     let mut states = ParState1600::<B>::default();
@@ -177,6 +223,7 @@ fn hash_many_with<B: Backend>(data: &[u8], len: usize, out: &mut [u8]) {
 /// Batched FIPS 202 SHAKE256 of `n = data.len() / len` equal-length one-block inputs
 /// (`0 < len < RATE`), squeezing `out_len` bytes per input into `out` and wiping all intermediate
 /// sponge states.
+#[cfg(feature = "std")]
 pub fn shake256_many(data: &[u8], len: usize, out: &mut [u8], out_len: usize) {
     assert!(len > 0 && len < RATE, "shake256_many expects one-block inputs");
     let count = data.len() / len;
@@ -190,6 +237,7 @@ pub fn shake256_many(data: &[u8], len: usize, out: &mut [u8], out_len: usize) {
     });
 }
 
+#[cfg(feature = "std")]
 fn shake256_many_with<B: Backend>(data: &[u8], len: usize, out: &mut [u8], out_len: usize) {
     let par_f1600 = B::get_par_f1600();
     let mut states = ParState1600::<B>::default();

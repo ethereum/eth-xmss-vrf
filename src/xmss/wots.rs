@@ -6,14 +6,20 @@
 //! digits sum to `T = 160`. Signing grinds `R = R_0 + c` until a codeword is found.
 
 use super::hash::{
-    ADRS_CHAIN, ADRS_WOTS_PK, ADRS_WOTS_PRF, Adrs, Digest, N, PREFIX_LEN, PUBLIC_PARAM_LEN,
-    PublicParam, adrs, frame, secrets, th, th_digests, truncate,
+    ADRS_CHAIN, ADRS_WOTS_PK, Adrs, Digest, N, PUBLIC_PARAM_LEN, PublicParam, adrs, frame, th,
+    th_digests,
 };
+#[cfg(feature = "std")]
+use super::hash::{ADRS_WOTS_PRF, PREFIX_LEN, secrets, truncate};
 use super::{
-    CHAIN_LEN, LEAF_INDEX_SIZE, LeafIndex, MESSAGE_LEN, Message, RANDOMIZER_LEN, Randomizer, Seed,
+    CHAIN_LEN, LEAF_INDEX_SIZE, LeafIndex, MESSAGE_LEN, Message, RANDOMIZER_LEN, Randomizer,
     TARGET_SUM, V, W,
 };
-use crate::keccak_hash::{Hash, OUT_LEN, RATE, hash, hash_many};
+#[cfg(feature = "std")]
+use super::Seed;
+use crate::keccak_hash::{Hash, RATE, hash};
+#[cfg(feature = "std")]
+use crate::keccak_hash::{OUT_LEN, hash_many};
 
 /// Domain context string: `leanXMSS:160-v1` padded with 3 zero bytes (18 bytes).
 pub const CONTEXT: [u8; 18] = *b"leanXMSS:160-v1\0\0\0";
@@ -25,6 +31,7 @@ pub const DIGEST_INPUT_LEN: usize =
 const _: () = assert!(DIGEST_INPUT_LEN == 124 && DIGEST_INPUT_LEN < RATE);
 
 /// Derives the `v` WOTS chain secrets for leaf `e` directly into `out` (caller wipes `out`).
+#[cfg(feature = "std")]
 pub(crate) fn wots_secrets(pp: &PublicParam, seed: &Seed, e: LeafIndex, out: &mut [Digest; V]) {
     secrets(pp, seed, &adrs(ADRS_WOTS_PRF, e, 0, 0), out);
 }
@@ -134,42 +141,55 @@ pub fn wots_leaf(
     Some(wots_pk(pp, e, &chain_ends(pp, e, &x, values)))
 }
 
-/// Completes each WOTS chain from position `x[i]` to the end (`CHAIN_LEN - 1`), batching active
-/// chains on the stack so verification runs with SIMD parallelism and zero heap allocation.
+/// Completes each WOTS chain from position `x[i]` to the end (`CHAIN_LEN - 1`).
+///
+/// Under `std`, batches active chains on the stack through SIMD `hash_many` with zero heap
+/// allocation; under `no_std`, walks each chain with the scalar [`chain`] loop.
 pub fn chain_ends(
     pp: &PublicParam,
     e: LeafIndex,
     x: &[u8; V],
     values: &[Digest; V],
 ) -> [Digest; V] {
-    const INPUT_LEN: usize = PREFIX_LEN + N;
-    let mut ends = *values;
-    let mut active = [0usize; V];
-    let mut inputs = [[0u8; INPUT_LEN]; V];
-    let mut digests = [[0u8; OUT_LEN]; V];
+    #[cfg(feature = "std")]
+    {
+        const INPUT_LEN: usize = PREFIX_LEN + N;
+        let mut ends = *values;
+        let mut active = [0usize; V];
+        let mut inputs = [[0u8; INPUT_LEN]; V];
+        let mut digests = [[0u8; OUT_LEN]; V];
 
-    for step in 0..CHAIN_LEN - 1 {
-        let mut count = 0;
-        for i in 0..V {
-            if usize::from(x[i]) <= step {
-                active[count] = i;
-                let buf = &mut inputs[count];
-                buf[..PUBLIC_PARAM_LEN].copy_from_slice(pp);
-                buf[PUBLIC_PARAM_LEN..PREFIX_LEN].copy_from_slice(&chain_adrs(e, i, step));
-                buf[PREFIX_LEN..].copy_from_slice(&ends[i]);
-                count += 1;
+        for step in 0..CHAIN_LEN - 1 {
+            let mut count = 0;
+            for i in 0..V {
+                if usize::from(x[i]) <= step {
+                    active[count] = i;
+                    let buf = &mut inputs[count];
+                    buf[..PUBLIC_PARAM_LEN].copy_from_slice(pp);
+                    buf[PUBLIC_PARAM_LEN..PREFIX_LEN].copy_from_slice(&chain_adrs(e, i, step));
+                    buf[PREFIX_LEN..].copy_from_slice(&ends[i]);
+                    count += 1;
+                }
+            }
+            hash_many(
+                inputs[..count].as_flattened(),
+                INPUT_LEN,
+                digests[..count].as_flattened_mut(),
+            );
+            for k in 0..count {
+                ends[active[k]] = truncate(digests[k]);
             }
         }
-        hash_many(
-            inputs[..count].as_flattened(),
-            INPUT_LEN,
-            digests[..count].as_flattened_mut(),
-        );
-        for k in 0..count {
-            ends[active[k]] = truncate(digests[k]);
-        }
+        ends
     }
-    ends
+    #[cfg(not(feature = "std"))]
+    {
+        core::array::from_fn(|i| {
+            let start = usize::from(x[i]);
+            let steps = (CHAIN_LEN - 1).saturating_sub(start);
+            chain(pp, e, i, start, steps, values[i])
+        })
+    }
 }
 
 #[cfg(feature = "std")]
