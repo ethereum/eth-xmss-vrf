@@ -1,8 +1,8 @@
-name: Pages (Go Module Proxy)
+name: Pages (Go Proxy & Maven Repo)
 
-# Publishes doc/site/ and the static GOPROXY for ethereum.github.io/eth-xmss-vrf/go to GitHub Pages.
-# Every deploy rebuilds the GOPROXY index from go-module-* assets attached to all v* GitHub Releases,
-# so prebuilt static archives never enter git.
+# Publishes doc/site/, the static GOPROXY for ethereum.github.io/eth-xmss-vrf/go, and the static
+# Maven repository for org.ethereum:eth-xmss-vrf to GitHub Pages. Every deploy rebuilds both from
+# release assets attached to all v* GitHub Releases, so prebuilt binaries never enter git.
 
 on:
   push:
@@ -48,6 +48,52 @@ jobs:
           )
           touch "$versions/list"
           cat "$versions/list"
+
+      - name: Assemble static Maven repository from release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          maven_root=doc/site/maven
+          artifact_dir="$maven_root/org/ethereum/eth-xmss-vrf"
+          mkdir -p "$artifact_dir"
+          versions=()
+          while read -r tag; do
+            [ -n "$tag" ] || continue
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/java-$tag" --pattern "java-maven-${tag}.tar.gz"
+            tar -C "$maven_root" -xzf "$RUNNER_TEMP/java-$tag/java-maven-${tag}.tar.gz"
+            versions+=("${tag#v}")
+          done < <(
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq '.[] | select(.draft == false and .prerelease == false) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")) | . as $r | select(([$r.assets[].name] | index("java-maven-\($r.tag_name).tar.gz")) != null) | .tag_name'
+          )
+
+          if [ "${#versions[@]}" -gt 0 ]; then
+            latest="${versions[0]}"
+            updated=$(date -u +%Y%m%d%H%M%S)
+            {
+              echo '<?xml version="1.0" encoding="UTF-8"?>'
+              echo '<metadata>'
+              echo '  <groupId>org.ethereum</groupId>'
+              echo '  <artifactId>eth-xmss-vrf</artifactId>'
+              echo '  <versioning>'
+              echo "    <latest>${latest}</latest>"
+              echo "    <release>${latest}</release>"
+              echo '    <versions>'
+              for v in "${versions[@]}"; do
+                echo "      <version>${v}</version>"
+              done
+              echo '    </versions>'
+              echo "    <lastUpdated>${updated}</lastUpdated>"
+              echo '  </versioning>'
+              echo '</metadata>'
+            } > "$artifact_dir/maven-metadata.xml"
+            md5sum "$artifact_dir/maven-metadata.xml" | awk '{print $1}' > "$artifact_dir/maven-metadata.xml.md5"
+            sha1sum "$artifact_dir/maven-metadata.xml" | awk '{print $1}' > "$artifact_dir/maven-metadata.xml.sha1"
+            sha256sum "$artifact_dir/maven-metadata.xml" | awk '{print $1}' > "$artifact_dir/maven-metadata.xml.sha256"
+            sha512sum "$artifact_dir/maven-metadata.xml" | awk '{print $1}' > "$artifact_dir/maven-metadata.xml.sha512"
+            cat "$artifact_dir/maven-metadata.xml"
+          fi
 
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -45,7 +45,12 @@ npm i <TODO>
 Requires Java 25 ([docs](bindings/java/README.md)):
 
 ```kotlin
-<TODO>
+repositories {
+    maven("https://ethereum.github.io/eth-xmss-vrf/maven")
+}
+dependencies {
+    implementation("org.ethereum:eth-xmss-vrf:0.1.0")
+}
 ```
 
 ### Go

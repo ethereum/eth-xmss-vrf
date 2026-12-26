@@ -2,6 +2,7 @@ import java.io.File
 
 plugins {
     `java-library`
+    `maven-publish`
 }
 
 group = "org.ethereum"
@@ -16,6 +17,7 @@ java {
         languageVersion = JavaLanguageVersion.of(25)
     }
     modularity.inferModulePath = true
+    withSourcesJar()
 }
 
 dependencies {
@@ -78,5 +80,34 @@ tasks.jar {
             "eth-xmss-vrf bundles no native library for $osName $hostArch; pass -PethXmssVrfNativeDir")
         dependsOn(buildNative)
         from(nativeLibrary) { into("org/ethereum/ethxmssvrf/native/$platform") }
+    }
+}
+
+publishing {
+    publications {
+        create<MavenPublication>("mavenJava") {
+            from(components["java"])
+            pom {
+                name.set("eth-xmss-vrf")
+                description.set("Java bindings for Ethereum post-quantum leanXMSS signatures and leanVRF")
+                url.set("https://github.com/ethereum/eth-xmss-vrf")
+                licenses {
+                    license {
+                        name.set("MIT License")
+                        url.set("https://opensource.org/licenses/MIT")
+                    }
+                    license {
+                        name.set("Apache License, Version 2.0")
+                        url.set("https://www.apache.org/licenses/LICENSE-2.0")
+                    }
+                }
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = "localRepo"
+            url = uri(layout.buildDirectory.dir("maven-repo"))
+        }
     }
 }
