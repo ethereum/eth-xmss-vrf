@@ -29,7 +29,7 @@ Building from source on Linux requires `clang` and Rust's `llvm-tools` component
 ## Releases
 
 <!-- x-release-please-start-version -->
-Current release version: `0.1.0` (tag `v0.1.0`).
+Current release version: `0.2.0` (tag `v0.1.0`).
 <!-- x-release-please-end -->
 
 Merging the pull request maintained by [release-please](../release-please-config.json) bumps the

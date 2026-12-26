@@ -1,6 +1,6 @@
 {
   "name": "@ethereum/eth-xmss-vrf",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Node.js bindings for Ethereum post-quantum leanXMSS signatures and leanVRF",
   "license": "MIT OR Apache-2.0",
   "repository": {

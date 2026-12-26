@@ -25,13 +25,13 @@ These XMSS assembly verifiers are used in the multi-language bindings.
 ### Rust
 
 ```toml
-eth-xmss-vrf = { git = "https://github.com/ethereum/eth-xmss-vrf.git", tag = "v0.1.0" }
+eth-xmss-vrf = { git = "https://github.com/ethereum/eth-xmss-vrf.git", tag = "v0.2.0" }
 ```
 
 ### Python
 
 ```sh
-pip install "git+https://github.com/ethereum/eth-xmss-vrf.git@v0.1.0#subdirectory=bindings/python"
+pip install "git+https://github.com/ethereum/eth-xmss-vrf.git@v0.2.0#subdirectory=bindings/python"
 ```
 
 ### Node
@@ -53,15 +53,15 @@ Requires Java 25 ([docs](bindings/java/README.md)):
 Requires Go 1.24+ with cgo and `CGO_LDFLAGS=-Wl,--no-relax` on Linux ([docs](bindings/go/README.md)):
 
 ```sh
-go get github.com/ethereum/eth-xmss-vrf/bindings/go@v0.1.0
+go get github.com/ethereum/eth-xmss-vrf/bindings/go@v0.2.0
 ```
 
 ### Nim
 
-Requires Nim 2.4.4+ ([docs](bindings/nim/README.md)):
+Requires Nim 0.2.0+ ([docs](bindings/nim/README.md)):
 
 ```nim
-requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#v0.1.0"
+requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#v0.2.0"
 ```
 
 ### Zig
@@ -69,7 +69,7 @@ requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#v0.1.0"
 Requires Zig 0.16+ ([docs](bindings/zig/README.md)):
 
 ```sh
-zig fetch --save=eth_xmss_vrf "https://github.com/ethereum/eth-xmss-vrf/archive/refs/tags/v0.1.0.tar.gz"
+zig fetch --save=eth_xmss_vrf "https://github.com/ethereum/eth-xmss-vrf/archive/refs/tags/v0.2.0.tar.gz"
 ```
 
 <!-- x-release-please-end -->
