@@ -17,8 +17,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 status=0
 for spec in \
-  "xmss:xmss_verify:signatures:" \
-  "xmss_wrapper_checked:xmss_verify_checked:xmss-wrapper:--allow-extern=xmss_verify" \
+  "xmss:xmss_verify_unchecked:signatures:" \
+  "xmss_wrapper_checked:xmss_verify:xmss-wrapper:--allow-extern=xmss_verify_unchecked" \
   "common::signatures:"; do
   IFS=: read -r mode entry prefix extra <<<"$spec"
   for arch in arm x64; do
@@ -54,7 +54,7 @@ for arch in arm x64; do
   "$printer" "$tmp/vrf-$arch-ingested.s"
   clang --target="$target" "${as_flags[@]}" -c "$tmp/vrf-$arch-ingested.s" -o "$tmp/vrf-$arch-ingested.o"
   clang --target="$target" "${as_flags[@]}" -c "$rustc" -o "$tmp/vrf-$arch-rustc.o"
-  python3 "$here/compare.py" --entry vrf_verify --entry vrf_verify_checked \
+  python3 "$here/compare.py" --entry vrf_verify_unchecked --entry vrf_verify \
     "$tmp/vrf-$arch-rustc.o" "$tmp/vrf-$arch-ingested.o" || status=1
 done
 exit $status

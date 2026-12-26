@@ -374,7 +374,7 @@ def shortName (sym : String) : Option String :=
   else if sym.endsWith "9panicking9panic_fmt" then some "PanicFmt"
   else if sym.endsWith "5index16slice_index_fail" then some "SliceIndexFail"
   else if sym.endsWith "6option13unwrap_failed" then some "UnwrapFailed"
-  else if sym == "xmss_verify" then some "XmssVerify"
+  else if sym == "xmss_verify_unchecked" then some "XmssVerify"
   else if sym == "sphincs_verify" then some "SphincsVerify"
   else if sym.endsWith "9keccak2568keccak_f" then some "KeccakF"
   else if sym.endsWith "6Hasher6update" then some "Update"
@@ -384,8 +384,9 @@ def shortName (sym : String) : Option String :=
   else if sym.endsWith "6scheme9tree_fold" then some "TreeFold"
   else none
 
-/-- A scheme's entry: `<scheme>_verify`. -/
-def entryOf (scheme : String) : String := s!"{scheme}_verify"
+/-- A scheme's core verifier entry symbol. -/
+def entryOf (scheme : String) : String :=
+  if scheme == "xmss" then "xmss_verify_unchecked" else s!"{scheme}_verify"
 
 /-- `Xmss` for `xmss`. -/
 def capitalize (s : String) : String :=

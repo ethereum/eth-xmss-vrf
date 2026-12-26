@@ -28,8 +28,8 @@ pub enum RawVerifyResult {
 
 #[cfg(proved_asm)]
 unsafe extern "C" {
-    #[link_name = "__eth_vrf_proved_vrf_verify_checked"]
-    fn vrf_verify_checked(
+    #[link_name = "__eth_vrf_proved_vrf_verify"]
+    fn vrf_verify(
         pk: *const u8,
         pk_len: usize,
         slot: u64,
@@ -40,20 +40,20 @@ unsafe extern "C" {
 
 /// Verifies a leanVRF proof over raw public key bytes, a 64-bit slot, and raw proof bytes.
 ///
-/// On Linux (`x86_64` and `aarch64`), this calls the formally verified `vrf_verify_checked`
-/// wrapper, which requires at least `2576` bytes of stack below the entry stack pointer on
-/// x86-64 (`16 + 2560`) and `2160` bytes on `AArch64` (`16 + 2144`).
+/// On Linux (`x86_64` and `aarch64`), this calls the formally verified `vrf_verify`
+/// C-ABI entry point, which requires at least `2576` bytes of stack below the entry stack pointer
+/// on x86-64 (`16 + 2560`) and `2160` bytes on `AArch64` (`16 + 2144`).
 #[must_use]
 pub fn verify_bytes(pk: &[u8; PUBLIC_KEY_LEN], slot: u64, proof: &[u8; PROOF_LEN]) -> bool {
     #[cfg(proved_asm)]
     {
         // SAFETY: `pk` and `proof` are non-null pointers to 40 and 1320 readable bytes
-        // respectively. `vrf_verify_checked` requires at least 2576 bytes of stack on x86-64
+        // respectively. `vrf_verify` requires at least 2576 bytes of stack on x86-64
         // (`16 + 2560`) and 2160 bytes on AArch64 (`16 + 2144`); standard OS thread stacks
         // provide megabytes with a guard page (callers on tiny custom stacks without a guard page
-        // must reserve that much). `vrf_verify_checked` returns `0` on valid proofs and `1` on
+        // must reserve that much). `vrf_verify` returns `0` on valid proofs and `1` on
         // invalid ones.
-        unsafe { vrf_verify_checked(pk.as_ptr(), PUBLIC_KEY_LEN, slot, proof.as_ptr(), PROOF_LEN) == 0 }
+        unsafe { vrf_verify(pk.as_ptr(), PUBLIC_KEY_LEN, slot, proof.as_ptr(), PROOF_LEN) == 0 }
     }
     #[cfg(not(proved_asm))]
     {
@@ -76,7 +76,7 @@ pub fn verify(public_key: &PublicKey, slot: u64, proof: &Proof) -> Result<Output
 }
 
 /// Checks raw C-ABI pointer/length arguments and verifies a leanVRF proof via the
-/// formally verified `vrf_verify_checked` wrapper on Linux (`x86_64` and `aarch64`).
+/// formally verified `vrf_verify` C-ABI entry point on Linux (`x86_64` and `aarch64`).
 ///
 /// # Safety
 /// When `pk_len == 40`, `proof_len == 1320`, and both pointers are non-null, `pk` and `proof`
@@ -99,11 +99,11 @@ pub unsafe fn verify_raw(
 ) -> RawVerifyResult {
     #[cfg(proved_asm)]
     {
-        // SAFETY: `vrf_verify_checked` dereferences the pointers only after its own null and
+        // SAFETY: `vrf_verify` dereferences the pointers only after its own null and
         // length checks pass; then the `# Safety` contract of this function makes them point
         // to readable buffers of those lengths that stay unchanged, provides the stack it
         // needs and upholds the two other premises of its proof.
-        RawVerifyResult::from_code(unsafe { vrf_verify_checked(pk, pk_len, slot, proof, proof_len) })
+        RawVerifyResult::from_code(unsafe { vrf_verify(pk, pk_len, slot, proof, proof_len) })
     }
     #[cfg(not(proved_asm))]
     {
@@ -122,7 +122,7 @@ impl RawVerifyResult {
             3 => Self::PkLen,
             4 => Self::ProofNull,
             5 => Self::ProofLen,
-            other => panic!("unexpected vrf_verify_checked status code: {other}"),
+            other => panic!("unexpected vrf_verify status code: {other}"),
         }
     }
 }

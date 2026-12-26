@@ -1,9 +1,9 @@
 //! Thin `no_std` FFI entry shim compiled by `formal/scripts/gen-asm.sh` for leanVRF.
 //!
 //! Calls `eth_xmss_vrf::vrf::verify_bytes` directly (compiled in zero-dependency `no_std`
-//! mode using `src/keccak/scalar.rs`) and wraps it with the C-ABI entrypoints (`vrf_verify`,
-//! `vrf_verify_checked`) and standalone scalar `memcpy`/`memset`/`memcmp` (from `runtime.rs`)
-//! so `src/` keeps `#![forbid(unsafe_code)]`.
+//! mode using `src/keccak/scalar.rs`) and wraps it with the checked C-ABI entrypoint
+//! (`vrf_verify`), private unchecked core helper (`vrf_verify_unchecked`), and standalone
+//! scalar `memcpy`/`memset`/`memcmp` (from `runtime.rs`) so `src/` keeps `#![forbid(unsafe_code)]`.
 //!
 //! NOTE: The currently pinned `vrf-verify-{x86_64,aarch64}.s` files in this directory are
 //! `rustc 1.99.1` proved artifacts (hash-pinned in `SHA256SUMS`) and are NOT yet regenerated
@@ -18,13 +18,12 @@ mod runtime;
 
 use eth_xmss_vrf::vrf::{PROOF_LEN, PUBLIC_KEY_LEN, verify_bytes};
 
-/// Core C-ABI verifier: returns `1` if valid, `0` if invalid.
+/// Private unchecked core verifier: returns `1` if valid, `0` if invalid.
 ///
 /// # Safety
 /// `pk` and `proof` must point to 40 and 1320 readable bytes respectively.
 #[inline(never)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn vrf_verify(pk: *const u8, slot: u64, proof: *const u8) -> u64 {
+unsafe fn vrf_verify_unchecked(pk: *const u8, slot: u64, proof: *const u8) -> u64 {
     let pk = unsafe { &*pk.cast::<[u8; PUBLIC_KEY_LEN]>() };
     let proof = unsafe { &*proof.cast::<[u8; PROOF_LEN]>() };
     u64::from(verify_bytes(pk, slot, proof).is_ok())
@@ -43,7 +42,7 @@ pub unsafe extern "C" fn vrf_verify(pk: *const u8, slot: u64, proof: *const u8) 
 /// must point to readable buffers of those lengths. Otherwise no pointer is dereferenced.
 #[inline(never)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vrf_verify_checked(
+pub unsafe extern "C" fn vrf_verify(
     pk: *const u8,
     pk_len: usize,
     slot: u64,
@@ -68,7 +67,7 @@ pub unsafe extern "C" fn vrf_verify_checked(
     if proof_len != PROOF_LEN {
         return 5;
     }
-    if unsafe { vrf_verify(pk, slot, proof) } == 1 {
+    if unsafe { vrf_verify_unchecked(pk, slot, proof) } == 1 {
         0
     } else {
         1

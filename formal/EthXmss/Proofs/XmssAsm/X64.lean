@@ -10,8 +10,8 @@ public import EthXmss.Proofs.Elf.X64.Frame
 /-!
 # Root theorem witness for the x86-64 leanXMSS verifier
 
-Proves `xmss_verify`, `xmss_verify_checked`, and `linked_elf_verify_confined` under Lean's three
-standard axioms.
+Proves `xmss_verify` (the C-ABI checked entry point) and `linked_elf_verify_confined` under Lean's
+three standard axioms (keeping `xmss_verify_unchecked` as an internal proof lemma).
 -/
 
 public section
@@ -62,8 +62,8 @@ private theorem frame_dmemUnchanged {initDmem d₂ : Mem 64} {regs : List (BitVe
   | some b =>
     rw [hframe.sub p b hd0, NativeRustc.restrictMemory_sub initDmem regs p b hd0]
 
-/-- **Confinement and full-memory correctness of x86-64 `xmss_verify`.** -/
-theorem xmss_verify : VerifyConfined ∧ VerifyCorrect := by
+/-- Internal lemma: confinement and full-memory correctness of x86-64 `xmss_verify_unchecked`. -/
+private theorem xmss_verify_unchecked : VerifyConfined ∧ VerifyCorrect := by
   refine ⟨?_, ?_⟩
   · intro _ ⟨⟨_, hVerify⟩, ⟨_, hMemcpy⟩, ⟨_, hMemset⟩, ⟨_, hKeccakF⟩, ⟨_, hUpdate⟩, ⟨_, hFinalize⟩, ⟨_, hHash⟩⟩
       pkBytes msgBytes sigBytes initState retAddr
@@ -78,8 +78,8 @@ theorem xmss_verify : VerifyConfined ∧ VerifyCorrect := by
       pkBytes msgBytes sigBytes initState retAddr hStackOk hRetAddr hRoundConsts hPkBuf hMsgBuf
       hSigBuf hGotSlots
 
-/-- **Confinement and full-memory correctness of x86-64 `xmss_verify_checked` (invalid and valid inputs).** -/
-theorem xmss_verify_checked :
+/-- **Confinement and full-memory correctness of x86-64 `xmss_verify` (invalid and valid inputs).** -/
+theorem xmss_verify :
     VerifyCheckedInvalid ∧ VerifyCheckedInvalidCorrect ∧
     VerifyCheckedValidConfined ∧ VerifyCheckedValidCorrect := by
   refine ⟨?_, ?_, ?_, ?_⟩
@@ -116,7 +116,7 @@ theorem xmss_verify_checked :
 
 /-- **Linked-ELF binary end theorem (x86-64)**: any raw ELF64 byte array that `verifyX64Elf`
 accepts against `xmssX64ElfSpec` satisfies, on `mkX64Host`, the confined verification theorems for
-`xmss_verify` and `xmss_verify_checked`. -/
+`xmss_verify` (and its internal `xmss_verify_unchecked` helper). -/
 theorem linked_elf_verify_confined : LinkedElfVerifyConfined := by
   intro elfBytes lay hok
   have ⟨hPlaced, hRodata, _⟩ := verifyX64Elf_layout _ elfBytes lay hok
@@ -131,19 +131,15 @@ theorem linked_elf_verify_confined : LinkedElfVerifyConfined := by
       hash     := hPlaced 6 (by decide) }
   have hChecked := hPlaced 7 (by decide)
   have hRc := congrArg Int64.toBitVec (hRodata 0 (show 0 < 1 by decide))
-  exact ⟨hRc, xmss_verify.1 hCore,
-    xmss_verify_checked.1 hChecked,
-    xmss_verify_checked.2.2.1 hChecked hCore⟩
+  exact ⟨hRc, xmss_verify_unchecked.1 hCore,
+    xmss_verify.1 hChecked,
+    xmss_verify.2.2.1 hChecked hCore⟩
 
 end XmssAsm.X64
 
 /-- info: 'XmssAsm.X64.xmss_verify' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms XmssAsm.X64.xmss_verify
-
-/-- info: 'XmssAsm.X64.xmss_verify_checked' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms XmssAsm.X64.xmss_verify_checked
 
 /-- info: 'XmssAsm.X64.linked_elf_verify_confined' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in

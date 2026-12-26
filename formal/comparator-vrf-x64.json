@@ -3,7 +3,6 @@
   "solution_module": "EthVRF.Proofs.VrfAsm.X64",
   "theorem_names": [
     "VrfAsm.X64.vrf_verify",
-    "VrfAsm.X64.vrf_verify_checked",
     "VrfAsm.X64.linked_elf_verify_confined"
   ],
   "permitted_axioms": [

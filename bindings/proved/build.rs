@@ -2,13 +2,14 @@
 //! on Linux.
 //!
 //! Three objects are archived into `libproved.a`:
-//! - `proved_xmss_asm.o` (`signatures-*.s`): leanXMSS verifier and shared primitives, exposing
-//!   only `__eth_xmss_proved_xmss_verify` (global, hidden) for the wrapper.
-//! - `proved_xmss_wrapper.o` (`xmss-wrapper-*.s`): leanXMSS checked C-ABI wrapper, exposing only
-//!   `__eth_xmss_proved_xmss_verify_checked` (global, hidden).
-//! - `proved_vrf_asm.o` (`vrf-verify-*.s`): leanVRF verifier, checked C-ABI wrapper, and
-//!   self-contained SHAKE256/memory primitives, exposing only
-//!   `__eth_vrf_proved_vrf_verify_checked` (global, hidden).
+//! - `proved_xmss_asm.o` (`signatures-*.s`): internal `xmss_verify_unchecked` core verifier and
+//!   shared primitives, exposing only `__eth_xmss_proved_xmss_verify_unchecked` (global, hidden)
+//!   for the wrapper.
+//! - `proved_xmss_wrapper.o` (`xmss-wrapper-*.s`): leanXMSS checked C-ABI entry point, exposing
+//!   only `__eth_xmss_proved_xmss_verify` (global, hidden).
+//! - `proved_vrf_asm.o` (`vrf-verify-*.s`): leanVRF checked C-ABI entry point, internal
+//!   `vrf_verify_unchecked` core helper, and self-contained SHAKE256/memory primitives, exposing
+//!   only `__eth_vrf_proved_vrf_verify` (global, hidden).
 //!
 //! Platform notes for Linux `AArch64` consumers:
 //! - The proved `AArch64` assembly files do not emit `bti c` landing pads or
@@ -124,31 +125,31 @@ fn main() {
 
     run(
         Command::new(&llvm_objcopy)
-            .arg("--redefine-sym=xmss_verify=__eth_xmss_proved_xmss_verify")
+            .arg("--redefine-sym=xmss_verify_unchecked=__eth_xmss_proved_xmss_verify_unchecked")
             .arg(&xmss_obj_path),
-        "rename entry symbol in proved_xmss_asm.o",
+        "rename internal core symbol in proved_xmss_asm.o",
     );
 
     run(
         Command::new(&llvm_objcopy)
-            .arg("--keep-global-symbol=__eth_xmss_proved_xmss_verify")
-            .arg("--set-symbol-visibility=__eth_xmss_proved_xmss_verify=hidden")
+            .arg("--keep-global-symbol=__eth_xmss_proved_xmss_verify_unchecked")
+            .arg("--set-symbol-visibility=__eth_xmss_proved_xmss_verify_unchecked=hidden")
             .arg(&xmss_obj_path),
         "localize non-entry symbols in proved_xmss_asm.o",
     );
 
     run(
         Command::new(&llvm_objcopy)
+            .arg("--redefine-sym=xmss_verify_unchecked=__eth_xmss_proved_xmss_verify_unchecked")
             .arg("--redefine-sym=xmss_verify=__eth_xmss_proved_xmss_verify")
-            .arg("--redefine-sym=xmss_verify_checked=__eth_xmss_proved_xmss_verify_checked")
             .arg(&xmss_wrapper_obj_path),
         "rename entry and callee symbols in proved_xmss_wrapper.o",
     );
 
     run(
         Command::new(&llvm_objcopy)
-            .arg("--keep-global-symbol=__eth_xmss_proved_xmss_verify_checked")
-            .arg("--set-symbol-visibility=__eth_xmss_proved_xmss_verify_checked=hidden")
+            .arg("--keep-global-symbol=__eth_xmss_proved_xmss_verify")
+            .arg("--set-symbol-visibility=__eth_xmss_proved_xmss_verify=hidden")
             .arg(&xmss_wrapper_obj_path),
         "hide wrapper entry symbol in proved_xmss_wrapper.o",
     );
@@ -156,15 +157,14 @@ fn main() {
     run(
         Command::new(&llvm_objcopy)
             .arg("--redefine-sym=vrf_verify=__eth_vrf_proved_vrf_verify")
-            .arg("--redefine-sym=vrf_verify_checked=__eth_vrf_proved_vrf_verify_checked")
             .arg(&vrf_obj_path),
-        "rename entry symbols in proved_vrf_asm.o",
+        "rename entry symbol in proved_vrf_asm.o",
     );
 
     run(
         Command::new(&llvm_objcopy)
-            .arg("--keep-global-symbol=__eth_vrf_proved_vrf_verify_checked")
-            .arg("--set-symbol-visibility=__eth_vrf_proved_vrf_verify_checked=hidden")
+            .arg("--keep-global-symbol=__eth_vrf_proved_vrf_verify")
+            .arg("--set-symbol-visibility=__eth_vrf_proved_vrf_verify=hidden")
             .arg(&vrf_obj_path),
         "localize non-entry symbols in proved_vrf_asm.o",
     );

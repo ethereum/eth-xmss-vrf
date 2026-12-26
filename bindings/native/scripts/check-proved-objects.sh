@@ -42,31 +42,30 @@ trap 'rm -rf "$tmp"' EXIT
 
 "$clang" --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/signatures-${arch}.s" -o "$tmp/ref_asm.o"
 "$llvm_objcopy" \
-    --redefine-sym=xmss_verify=__eth_xmss_proved_xmss_verify \
+    --redefine-sym=xmss_verify_unchecked=__eth_xmss_proved_xmss_verify_unchecked \
     "$tmp/ref_asm.o"
 "$llvm_objcopy" \
-    --keep-global-symbol=__eth_xmss_proved_xmss_verify \
-    --set-symbol-visibility=__eth_xmss_proved_xmss_verify=hidden \
+    --keep-global-symbol=__eth_xmss_proved_xmss_verify_unchecked \
+    --set-symbol-visibility=__eth_xmss_proved_xmss_verify_unchecked=hidden \
     "$tmp/ref_asm.o"
 
 "$clang" --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/xmss-wrapper-${arch}.s" -o "$tmp/ref_xmss_wrapper.o"
 "$llvm_objcopy" \
+    --redefine-sym=xmss_verify_unchecked=__eth_xmss_proved_xmss_verify_unchecked \
     --redefine-sym=xmss_verify=__eth_xmss_proved_xmss_verify \
-    --redefine-sym=xmss_verify_checked=__eth_xmss_proved_xmss_verify_checked \
     "$tmp/ref_xmss_wrapper.o"
 "$llvm_objcopy" \
-    --keep-global-symbol=__eth_xmss_proved_xmss_verify_checked \
-    --set-symbol-visibility=__eth_xmss_proved_xmss_verify_checked=hidden \
+    --keep-global-symbol=__eth_xmss_proved_xmss_verify \
+    --set-symbol-visibility=__eth_xmss_proved_xmss_verify=hidden \
     "$tmp/ref_xmss_wrapper.o"
 
 "$clang" --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/vrf-verify-${arch}.s" -o "$tmp/ref_vrf_asm.o"
 "$llvm_objcopy" \
     --redefine-sym=vrf_verify=__eth_vrf_proved_vrf_verify \
-    --redefine-sym=vrf_verify_checked=__eth_vrf_proved_vrf_verify_checked \
     "$tmp/ref_vrf_asm.o"
 "$llvm_objcopy" \
-    --keep-global-symbol=__eth_vrf_proved_vrf_verify_checked \
-    --set-symbol-visibility=__eth_vrf_proved_vrf_verify_checked=hidden \
+    --keep-global-symbol=__eth_vrf_proved_vrf_verify \
+    --set-symbol-visibility=__eth_vrf_proved_vrf_verify=hidden \
     "$tmp/ref_vrf_asm.o"
 
 if [ -n "$reference" ]; then

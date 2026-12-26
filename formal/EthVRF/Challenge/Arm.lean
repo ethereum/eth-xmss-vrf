@@ -16,20 +16,16 @@ namespace VrfAsm.Arm
 
 open VrfAsm.Statement VrfAsm.Statement.Arm VrfAsm.Statement.BinaryArm
 
-/-- Core verifier: returns `LeanVrf.verify` under AAPCS64, never reads outside declared
-inputs/stack/rodata (`VerifyConfined`), and never writes outside its stack (`VerifyCorrect`). -/
-theorem vrf_verify : VerifyConfined ∧ VerifyCorrect :=
-  sorry
-
 /-- C-ABI entry point called by all bindings: rejects null pointers / wrong lengths without
-reading any data memory, and verifies valid inputs identically to `LeanVrf.verify`. -/
-theorem vrf_verify_checked :
+reading any data memory, and verifies valid inputs identically to `LeanVrf.verify` under AAPCS64
+(memory-confined and full-memory). -/
+theorem vrf_verify :
     VerifyCheckedInvalid ∧ VerifyCheckedInvalidCorrect ∧
     VerifyCheckedValidConfined ∧ VerifyCheckedValidCorrect :=
   sorry
 
 /-- End-to-end linked-ELF theorem: any ELF64 binary accepted by `verifyArmElf` satisfies the
-confined correctness theorems for `vrf_verify` and `vrf_verify_checked`. -/
+confined correctness theorems for `vrf_verify` (and its internal `vrf_verify_unchecked` helper). -/
 theorem linked_elf_verify_confined : LinkedElfVerifyConfined :=
   sorry
 

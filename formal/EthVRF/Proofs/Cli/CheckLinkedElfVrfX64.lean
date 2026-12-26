@@ -22,13 +22,13 @@ open EthVRF.Proofs.Common.CliArgs
 def usage : String :=
   "usage: check-linked-elf-vrf-x64 [--no-require-caller] [--entry-hint NAME=ADDR] ELF...\n\
    The caller check (on by default) requires a call or jump from outside the proved code to\n\
-   `vrf_verify_checked`; it is an accident gate, not a proof."
+   `vrf_verify`; it is an accident gate, not a proof."
 
 def checkBytes (elfBytes : ByteArray) (cli : ElfCliArgs) : Except String String := do
   let spec := vrfX64ElfSpec
   let lay ← checkLinkedElfX64 spec elfBytes cli.entryHints
   let elf ← NativeRustc.Binary.Elf64.parse elfBytes
-  -- Entry points: `vrf_verify` (index 0) and `vrf_verify_checked` (index 7).
+  -- Entry points: `vrf_verify_unchecked` (index 0) and `vrf_verify` (index 7).
   for (name, copies) in x64DuplicateCopies (spec.codeFns.take 1 ++ spec.codeFns.drop 7) elf
       [] none do
     throw s!"{copies.length} copies of proved function `{name}` at {copies.map hexNat}"

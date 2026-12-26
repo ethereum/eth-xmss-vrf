@@ -18,7 +18,7 @@ namespace VrfAsm.Statement.BinaryX64
 open NativeRustc NativeRustcX64 NativeRustcX64.BinaryBridge
 open EthVRF.Asm.X64.Vrf VrfAsm.Statement VrfAsm.Statement.X64
 
-/-- Binary ELF64 specification for x86-64 `vrf_verify` and `vrf_verify_checked`. -/
+/-- Binary ELF64 specification for x86-64 `vrf_verify` and `vrf_verify_unchecked`. -/
 def vrfX64ElfSpec : X64ElfSpec where
   codeFns :=
     [ (VrfVerify.entryLabel, VrfVerify.code),

@@ -3,7 +3,7 @@ module
 public import EthXmss.Spec.Schemes.LeanXmss
 
 /-!
-# Shared input sizes and `xmss_verify_checked` error codes for leanXMSS statements
+# Shared input sizes and `xmss_verify` C-ABI error codes for leanXMSS statements
 -/
 
 @[expose] public section
@@ -19,8 +19,8 @@ abbrev msgSize : Nat := 40
 /-- Canonical byte length of a leanXMSS signature (leaf index + randomizer + chains + path). -/
 abbrev sigSize : Nat := 2264
 
-/-- Specification of `xmss_verify_checked`'s pointer and length checks before calling
-`xmss_verify`: returns `some code` (`2..7`) when an input pointer/length is rejected, or
+/-- Specification of `xmss_verify`'s pointer and length checks before calling
+`xmss_verify_unchecked`: returns `some code` (`2..7`) when an input pointer/length is rejected, or
 `none` when all three lengths match (`40, 40, 2264`) and all three pointers are non-null. -/
 def checkedErrorCode (pk pkLen msg msgLen sig sigLen : BitVec 64) : Option Nat :=
   if pkLen = 0#64 then some 3

@@ -337,7 +337,7 @@ private theorem valid_pre_raw [Host] {k : Nat} (hp : Placed VrfVerifyChecked.cod
     (hrsi40 : s.regs.get64 .rsi = 40#64) (hrdiNe : s.regs.get64 .rdi ≠ 0#64)
     (hr8_1320 : s.regs.get64 .r8 = 1320#64) (hrcxNe : s.regs.get64 .rcx ≠ 0#64)
     (hstk : StackOk s checkedStackSize)
-    (hgot : GotAt s checkedStackSize [] ["vrf_verify", "memcpy", "memset", "memcmp"]) :
+    (hgot : GotAt s checkedStackSize [] ["vrf_verify_unchecked", "memcpy", "memset", "memcmp"]) :
     Eventually (step1 Host.exe)
       (fun st6 =>
         st6.pc = Labels.label VrfVerify.entryLabel ∧
@@ -409,28 +409,28 @@ private theorem valid_pre_raw [Host] {k : Nat} (hp : Placed VrfVerifyChecked.cod
       ((keep (match_nil _) hm3 _ rfl rfl).trans ((keep (match_nil _) hm2 _ rfl rfl).trans
         ((keep (match_nil _) hm1 _ rfl rfl).trans (keep (match_nil _) hm0 _ rfl rfl)))))
   let retAddr6 := Host.addrOf (k + VrfVerifyChecked.b6Offset + VrfVerifyChecked.b6.length)
-  let env6 := Env.ofMachine st5.data [(b0, 24), (gotAddr "vrf_verify", 8)] (fun _ => 0) retAddr6.toBitVec
-  have hapB0Vrf : Apart b0 24 (gotAddr "vrf_verify") 8 := by
-    have hapG : (gotAddr "vrf_verify").toNat + 8 ≤ sb.toNat ∨ sb.toNat + 2584 ≤ (gotAddr "vrf_verify").toNat :=
-      (hgot.1 "vrf_verify" (by simp)).2.2.1
+  let env6 := Env.ofMachine st5.data [(b0, 24), (gotAddr "vrf_verify_unchecked", 8)] (fun _ => 0) retAddr6.toBitVec
+  have hapB0Vrf : Apart b0 24 (gotAddr "vrf_verify_unchecked") 8 := by
+    have hapG : (gotAddr "vrf_verify_unchecked").toNat + 8 ≤ sb.toNat ∨ sb.toNat + 2584 ≤ (gotAddr "vrf_verify_unchecked").toNat :=
+      (hgot.1 "vrf_verify_unchecked" (by simp)).2.2.1
     unfold Apart; omega
   have hwf6 : env6.WF := Env.wf_of ⟨⟨fun i hi => by show (st5.data.dmem.get? _).isSome = true; rw [hd5]; exact hb0Map i hi, hb0Nw⟩,
     ⟨fun i hi => by show (st5.data.dmem.get? _).isSome = true; rw [hd5]; exact GotAt.mapped hgot (by simp) i hi,
-     (hgot.1 "vrf_verify" (by simp)).2.1⟩, trivial⟩ (List.pairwise_pair.mpr hapB0Vrf)
+     (hgot.1 "vrf_verify_unchecked" (by simp)).2.1⟩, trivial⟩ (List.pairwise_pair.mpr hapB0Vrf)
   have hm6 : Match env6 sCall st5.data := by
-    have hm := match_ofMachine (m := st5.data) (regions := [(b0, 24), (gotAddr "vrf_verify", 8)])
+    have hm := match_ofMachine (m := st5.data) (regions := [(b0, 24), (gotAddr "vrf_verify_unchecked", 8)])
       (vars := fun _ => 0) (ret := retAddr6.toBitVec) (sregions := [24, 8])
       (known := [(.rsp, .ptr 0 16)]) (labels := []) (bounds := [])
-      (aliases := [(.gotSlot "vrf_verify", 1, 0)])
+      (aliases := [(.gotSlot "vrf_verify_unchecked", 1, 0)])
       ⟨rfl, rfl, trivial⟩
       ⟨show st5.data.regs.get64 .rsp = b0 + BitVec.ofInt 64 16 by
         rw [hkeep5 .rsp (by decide), show BitVec.ofInt 64 16 = 16#64 from rfl]
         dsimp only [b0, stackBelow]; exact (BitVec.sub_add_cancel _ _).symm, trivial⟩
       trivial trivial ⟨(BitVec.add_zero _).symm, trivial⟩
-    apply hm.withKnownBytes (r := 1) (off := 0) (n := 8) (v := .label "vrf_verify")
+    apply hm.withKnownBytes (r := 1) (off := 0) (n := 8) (v := .label "vrf_verify_unchecked")
     intro i hi
-    show st5.data.dmem.get? (gotAddr "vrf_verify" + BitVec.ofNat 64 (0 + i)) = some (byteOf (Labels.label "vrf_verify").toBitVec i)
-    rw [Nat.zero_add, hd5]; exact GotAt.byte hgot (l := "vrf_verify") (by simp) hi
+    show st5.data.dmem.get? (gotAddr "vrf_verify_unchecked" + BitVec.ofNat 64 (0 + i)) = some (byteOf (Labels.label "vrf_verify_unchecked").toBitVec i)
+    rw [Nat.zero_add, hd5]; exact GotAt.byte hgot (l := "vrf_verify_unchecked") (by simp) hi
   refine exec_at (infix_of VrfVerifyChecked.b6_in_code (by decide) hp) chk_b6 hwf6 (fun _ _ => rfl)
     (by rw [hpc5, Nat.add_assoc, VrfVerifyChecked.b5_next]) hm6 fun st6 hm6' hpc6 => .done _ ?_
   have hb6_0 : env6.regions[0]? = some (b0, 24) := rfl
@@ -517,7 +517,7 @@ private theorem valid_raw [Host] {k : Nat} (hp : Placed VrfVerifyChecked.code k)
     (pkBytes : Vector UInt8 pkSize) (proofBytes : Vector UInt8 proofSize)
     (s : MachineData) (retAddr : Int64)
     (hValid : checkedErrorCode (reg s .rdi) (reg s .rsi) (reg s .rcx) (reg s .r8) = none)
-    (hpre : VerifyPre checkedStackSize .rdi .rcx ["vrf_verify", "memcpy", "memset", "memcmp"]
+    (hpre : VerifyPre checkedStackSize .rdi .rcx ["vrf_verify_unchecked", "memcpy", "memset", "memcmp"]
       pkBytes proofBytes s retAddr) :
     Eventually (step1 Host.exe)
       (fun finalState =>
@@ -587,7 +587,7 @@ private theorem valid_raw [Host] {k : Nat} (hp : Placed VrfVerifyChecked.code k)
       ?_⟩
     · show (st6.data.dmem.get? (stackBottom st6.data vrfStackSize + BitVec.ofNat 64 i)).isSome = true
       rw [hsb6Eq]; exact hsav6.2 _ (hstk.2.2 i (by show i < 2576 + 8; omega))
-    · have hgot3 := GotAt.symbols hgot (show ["memcpy", "memset", "memcmp"].Sublist ["vrf_verify", "memcpy", "memset", "memcmp"] by decide)
+    · have hgot3 := GotAt.symbols hgot (show ["memcpy", "memset", "memcmp"].Sublist ["vrf_verify_unchecked", "memcpy", "memset", "memcmp"] by decide)
       refine GotAt.transport hgot3 (fun l hl i hi => ?_) (fun l hl => ?_) (fun _ _ _ ha => by simp at ha)
       · apply hsame6
         have hnwG : (gotAddr l).toNat + 8 ≤ 2 ^ 64 := (hgot3.1 l hl).2.1

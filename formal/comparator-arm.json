@@ -3,7 +3,6 @@
   "solution_module": "EthXmss.Proofs.XmssAsm.Arm",
   "theorem_names": [
     "XmssAsm.Arm.xmss_verify",
-    "XmssAsm.Arm.xmss_verify_checked",
     "XmssAsm.Arm.linked_elf_verify_confined"
   ],
   "permitted_axioms": [

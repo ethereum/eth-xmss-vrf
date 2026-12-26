@@ -172,17 +172,19 @@ emit_and_check() {
   local scheme="$1" arch="$2"
   configure_arch "$arch"
 
-  local entry crate_name expected_syms=()
+  local entry crate_name entry_sym expected_syms=()
   case "$scheme" in
     xmss)
       entry="$formal/verified_asm/xmss_entry.rs"
       crate_name="xmss_verify_asm"
-      expected_syms=(xmss_verify xmss_verify_checked memcpy memset keccak_f update finalize hash)
+      entry_sym="xmss_verify"
+      expected_syms=(xmss_verify xmss_verify_unchecked memcpy memset keccak_f update finalize hash)
       ;;
     vrf)
       entry="$formal/verified_asm/vrf_entry.rs"
       crate_name="vrf_verify_asm"
-      expected_syms=(vrf_verify vrf_verify_checked memcpy memset memcmp keccak_f update finalize_shake shake256)
+      entry_sym="vrf_verify"
+      expected_syms=(vrf_verify vrf_verify_unchecked memcpy memset memcmp keccak_f update finalize_shake shake256)
       ;;
   esac
 
@@ -216,6 +218,18 @@ emit_and_check() {
       exit 1
     fi
   done
+  if ! grep -qE "^[[:space:]]*\.globl[[:space:]]+${entry_sym}$" "$out_s"; then
+    echo "ERROR: expected .globl ${entry_sym} not found in $out_s" >&2
+    exit 1
+  fi
+  local bad_globl
+  bad_globl=$(awk '/^[[:space:]]*\.globl[[:space:]]+/ { print $2 }' "$out_s" \
+    | grep -Ev "^(${entry_sym}|memcpy|memset|memcmp)$" || true)
+  if [ -n "$bad_globl" ]; then
+    echo "ERROR: unexpected .globl symbol(s) in $out_s (only ${entry_sym} and memcpy/memset/memcmp allowed):" >&2
+    echo "$bad_globl" >&2
+    exit 1
+  fi
   if [ "$arch" = "arm" ]; then
     if sed 's|//.*||' "$out_s" | grep -E "$simd_re"; then
       echo "ERROR: SIMD/FP register found in $out_s" >&2
@@ -262,7 +276,7 @@ if [ "$(uname -s)" = "Linux" ]; then
 fi
 
 run_asm_kat() {
-  local label="$1" scheme="$2" sym="$3" checked_sym="$4" kat_dir="$5"
+  local label="$1" scheme="$2" sym="$3" kat_dir="$4"
   local obj="$tmp/${scheme}_${host_arch}.o"
   [ -n "$host_arch" ] && [ -f "$obj" ] || return 0
 
@@ -272,11 +286,9 @@ run_asm_kat() {
   cp "$obj" "$tmp/${scheme}_asm_test.o"
   "$objcopy" \
     --redefine-sym="${sym}=__asm_test_${sym}" \
-    --redefine-sym="${checked_sym}=__asm_test_${checked_sym}" \
     "$tmp/${scheme}_asm_test.o"
   "$objcopy" \
     --keep-global-symbol="__asm_test_${sym}" \
-    --keep-global-symbol="__asm_test_${checked_sym}" \
     "$tmp/${scheme}_asm_test.o"
   "$ar_bin" rcs "$tmp/lib${scheme}_asm_test.a" "$tmp/${scheme}_asm_test.o"
 
@@ -288,14 +300,12 @@ run_asm_kat() {
   "$tmp/${scheme}_asm_kat_runner" "$kat_dir"
 }
 
-run_asm_kat "4a" xmss xmss_verify xmss_verify_checked "$root/tests/lean_xmss" <<'EOF'
+run_asm_kat "4a" xmss xmss_verify "$root/tests/lean_xmss" <<'EOF'
 use std::ptr;
 
 unsafe extern "C" {
     #[link_name = "__asm_test_xmss_verify"]
-    fn xmss_verify(pk: *const u8, msg: *const u8, sig: *const u8) -> u64;
-    #[link_name = "__asm_test_xmss_verify_checked"]
-    fn xmss_verify_checked(pk: *const u8, pk_len: usize, msg: *const u8, msg_len: usize, sig: *const u8, sig_len: usize) -> i32;
+    fn xmss_verify(pk: *const u8, pk_len: usize, msg: *const u8, msg_len: usize, sig: *const u8, sig_len: usize) -> i32;
 }
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -309,8 +319,7 @@ fn main() {
     let pk = lines.next().unwrap();
     let sig = lines.next().unwrap();
     let msg: Vec<u8> = (0..40).map(|i| ((7 * i + 3) % 256) as u8).collect();
-    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), msg.as_ptr(), sig.as_ptr()) }, 1);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 40, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 0);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 0);
 
     let rejects = std::fs::read_to_string(format!("{dir}/known_answer_rejects.hex")).unwrap();
     let mut n_rejects = 0;
@@ -319,34 +328,31 @@ fn main() {
         let bytes = unhex(&rest.replace(' ', ""));
         let (rpk, rest) = bytes.split_at(40);
         let (rmsg, rsig) = rest.split_at(40);
-        assert_eq!(unsafe { xmss_verify(rpk.as_ptr(), rmsg.as_ptr(), rsig.as_ptr()) }, 0, "{name}");
-        assert_eq!(unsafe { xmss_verify_checked(rpk.as_ptr(), 40, rmsg.as_ptr(), 40, rsig.as_ptr(), 2264) }, 1, "{name}");
+        assert_eq!(unsafe { xmss_verify(rpk.as_ptr(), 40, rmsg.as_ptr(), 40, rsig.as_ptr(), 2264) }, 1, "{name}");
         n_rejects += 1;
     }
 
     let null = ptr::null();
-    assert_eq!(unsafe { xmss_verify_checked(null, 0, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 3);
-    assert_eq!(unsafe { xmss_verify_checked(null, 40, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 2);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 39, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 3);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 40, null, 0, sig.as_ptr(), 2264) }, 5);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 40, null, 40, sig.as_ptr(), 2264) }, 4);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 40, msg.as_ptr(), 41, sig.as_ptr(), 2264) }, 5);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 40, msg.as_ptr(), 40, null, 0) }, 7);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 40, msg.as_ptr(), 40, null, 2264) }, 6);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 40, msg.as_ptr(), 40, sig.as_ptr(), 2263) }, 7);
+    assert_eq!(unsafe { xmss_verify(null, 0, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 3);
+    assert_eq!(unsafe { xmss_verify(null, 40, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 2);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 39, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 3);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 40, null, 0, sig.as_ptr(), 2264) }, 5);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 40, null, 40, sig.as_ptr(), 2264) }, 4);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 41, sig.as_ptr(), 2264) }, 5);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 40, null, 0) }, 7);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 40, null, 2264) }, 6);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 40, sig.as_ptr(), 2263) }, 7);
 
     println!("assembled {}-arch XMSS machine code passed 1 valid + {n_rejects} reject KATs + 9 C-ABI checks", std::env::consts::ARCH);
 }
 EOF
 
-run_asm_kat "4b" vrf vrf_verify vrf_verify_checked "$root/tests/lean_vrf" <<'EOF'
+run_asm_kat "4b" vrf vrf_verify "$root/tests/lean_vrf" <<'EOF'
 use std::ptr;
 
 unsafe extern "C" {
     #[link_name = "__asm_test_vrf_verify"]
-    fn vrf_verify(pk: *const u8, slot: u64, proof: *const u8) -> u64;
-    #[link_name = "__asm_test_vrf_verify_checked"]
-    fn vrf_verify_checked(pk: *const u8, pk_len: usize, slot: u64, proof: *const u8, proof_len: usize) -> i32;
+    fn vrf_verify(pk: *const u8, pk_len: usize, slot: u64, proof: *const u8, proof_len: usize) -> i32;
 }
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -365,8 +371,7 @@ fn main() {
             sample_pk = pk.clone();
             sample_proof = proof.clone();
         }
-        assert_eq!(unsafe { vrf_verify(pk.as_ptr(), slot, proof.as_ptr()) }, 1, "{name}");
-        assert_eq!(unsafe { vrf_verify_checked(pk.as_ptr(), 40, slot, proof.as_ptr(), 1320) }, 0, "{name}");
+        assert_eq!(unsafe { vrf_verify(pk.as_ptr(), 40, slot, proof.as_ptr(), 1320) }, 0, "{name}");
         n_valid += 1;
     }
 
@@ -376,18 +381,17 @@ fn main() {
         let p: Vec<&str> = line.split_whitespace().collect();
         let (name, pk, slot, proof) = (p[0], unhex(p[1]), p[2].parse().unwrap(), unhex(p[3]));
         assert_eq!((pk.len(), proof.len()), (40, 1320));
-        assert_eq!(unsafe { vrf_verify(pk.as_ptr(), slot, proof.as_ptr()) }, 0, "{name}");
-        assert_eq!(unsafe { vrf_verify_checked(pk.as_ptr(), 40, slot, proof.as_ptr(), 1320) }, 1, "{name}");
+        assert_eq!(unsafe { vrf_verify(pk.as_ptr(), 40, slot, proof.as_ptr(), 1320) }, 1, "{name}");
         n_invalid += 1;
     }
 
     let null = ptr::null();
-    assert_eq!(unsafe { vrf_verify_checked(null, 0, 0, sample_proof.as_ptr(), 1320) }, 3);
-    assert_eq!(unsafe { vrf_verify_checked(null, 40, 0, sample_proof.as_ptr(), 1320) }, 2);
-    assert_eq!(unsafe { vrf_verify_checked(sample_pk.as_ptr(), 39, 0, sample_proof.as_ptr(), 1320) }, 3);
-    assert_eq!(unsafe { vrf_verify_checked(sample_pk.as_ptr(), 40, 0, null, 0) }, 5);
-    assert_eq!(unsafe { vrf_verify_checked(sample_pk.as_ptr(), 40, 0, null, 1320) }, 4);
-    assert_eq!(unsafe { vrf_verify_checked(sample_pk.as_ptr(), 40, 0, sample_proof.as_ptr(), 1319) }, 5);
+    assert_eq!(unsafe { vrf_verify(null, 0, 0, sample_proof.as_ptr(), 1320) }, 3);
+    assert_eq!(unsafe { vrf_verify(null, 40, 0, sample_proof.as_ptr(), 1320) }, 2);
+    assert_eq!(unsafe { vrf_verify(sample_pk.as_ptr(), 39, 0, sample_proof.as_ptr(), 1320) }, 3);
+    assert_eq!(unsafe { vrf_verify(sample_pk.as_ptr(), 40, 0, null, 0) }, 5);
+    assert_eq!(unsafe { vrf_verify(sample_pk.as_ptr(), 40, 0, null, 1320) }, 4);
+    assert_eq!(unsafe { vrf_verify(sample_pk.as_ptr(), 40, 0, sample_proof.as_ptr(), 1319) }, 5);
 
     println!("assembled {}-arch VRF machine code passed {n_valid} valid + {n_invalid} invalid KATs + 6 C-ABI checks", std::env::consts::ARCH);
 }

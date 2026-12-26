@@ -2176,11 +2176,11 @@ sphincs_verify:
 	.size	sphincs_verify, .Lfunc_end4-sphincs_verify
 	.cfi_endproc
 
-	.section	.text.xmss_verify,"ax",@progbits
-	.globl	xmss_verify
+	.section	.text.xmss_verify_unchecked,"ax",@progbits
+	.globl	xmss_verify_unchecked
 	.p2align	4
-	.type	xmss_verify,@function
-xmss_verify:
+	.type	xmss_verify_unchecked,@function
+xmss_verify_unchecked:
 .Lfunc_begin5:
 	.cfi_startproc
 	pushq	%rbp
@@ -3576,7 +3576,7 @@ xmss_verify:
 	movq	%r14, %rsi
 	callq	_RNvNtNtCs1gUZZmupoa8_4core5slice5index16slice_index_fail
 .Lfunc_end5:
-	.size	xmss_verify, .Lfunc_end5-xmss_verify
+	.size	xmss_verify_unchecked, .Lfunc_end5-xmss_verify_unchecked
 	.cfi_endproc
 
 	.section	.text.unlikely._RNvNtCs1gUZZmupoa8_4core9panicking9panic_fmt,"ax",@progbits

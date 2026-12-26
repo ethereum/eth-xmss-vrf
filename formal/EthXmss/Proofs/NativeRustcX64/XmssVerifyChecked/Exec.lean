@@ -23,10 +23,10 @@ def sNone : SState := init []
 def sRet : SState := init [8] [(.rsp, .ptr 0 0)]
 
 /-- Wrapper call-site state: 24-byte frame (`[rsp - 16, rsp + 8)`, with `rsp` at offset 16)
-and the 8-byte `xmss_verify` GOT slot. -/
+and the 8-byte `xmss_verify_unchecked` GOT slot. -/
 def sCall : SState :=
   (init [24, 8] [(.rsp, .ptr 0 16)]
-    (aliases := [(.gotSlot "xmss_verify", 1, 0)])).withKnownBytes 1 0 8 (.label "xmss_verify")
+    (aliases := [(.gotSlot "xmss_verify_unchecked", 1, 0)])).withKnownBytes 1 0 8 (.label "xmss_verify_unchecked")
 
 /-- Post-call state: 24-byte frame with `rsp` at offset 8 (return address popped by callee). -/
 def sAfterCall : SState := init [24] [(.rsp, .ptr 0 8)]

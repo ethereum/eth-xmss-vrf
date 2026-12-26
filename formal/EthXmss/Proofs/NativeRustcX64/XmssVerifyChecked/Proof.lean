@@ -646,12 +646,12 @@ private theorem verify_checked_valid_confined_raw [Host]
     (hPkBuf : WrapperReadOnlyBuf initState.dmem (reg initState .rdi) pkBytes.toList initState)
     (hMsgBuf : WrapperReadOnlyBuf initState.dmem (reg initState .rdx) msgBytes.toList initState)
     (hSigBuf : WrapperReadOnlyBuf initState.dmem (reg initState .r8) sigBytes.toList initState)
-    (hGotSlots : GotSlotsOk initState wrapperStackSize ["xmss_verify", "memcpy", "memset"]) :
+    (hGotSlots : GotSlotsOk initState wrapperStackSize ["xmss_verify_unchecked", "memcpy", "memset"]) :
     let allowedRegions := [
       (stackBottomAddr initState wrapperStackSize, wrapperStackSize + retAddrSize),
       (reg initState .rdi, pkSize), (reg initState .rdx, msgSize), (reg initState .r8, sigSize),
       (roundConstsAddr, roundConstsSize),
-      (gotAddr "xmss_verify", gotSlotSize), (gotAddr "memcpy", gotSlotSize), (gotAddr "memset", gotSlotSize)]
+      (gotAddr "xmss_verify_unchecked", gotSlotSize), (gotAddr "memcpy", gotSlotSize), (gotAddr "memset", gotSlotSize)]
     let confinedState := { initState with dmem := restrictMemory initState.dmem allowedRegions }
     Eventually (step1 Host.exe)
       (fun finalState ↦
@@ -668,7 +668,7 @@ private theorem verify_checked_valid_confined_raw [Host]
     (stackBottomAddr initState wrapperStackSize, wrapperStackSize + retAddrSize),
     (reg initState .rdi, pkSize), (reg initState .rdx, msgSize), (reg initState .r8, sigSize),
     (roundConstsAddr, roundConstsSize),
-    (gotAddr "xmss_verify", gotSlotSize), (gotAddr "memcpy", gotSlotSize), (gotAddr "memset", gotSlotSize)]
+    (gotAddr "xmss_verify_unchecked", gotSlotSize), (gotAddr "memcpy", gotSlotSize), (gotAddr "memset", gotSlotSize)]
   let m0 : MachineData := { initState with dmem := restrictMemory initState.dmem allowedRegions }
   have hStack0 : StackOk m0 wrapperStackSize :=
     ⟨hStackOk.1, hStackOk.2.1, hStackOk.2.2.restrict List.mem_cons_self⟩
@@ -687,7 +687,7 @@ private theorem verify_checked_valid_confined_raw [Host]
   have hPk0 := hPkBuf.restrict (areas := allowedRegions) (by simp [allowedRegions, pkBytes.length_toList])
   have hMsg0 := hMsgBuf.restrict (areas := allowedRegions) (by simp [allowedRegions, msgBytes.length_toList])
   have hSig0 := hSigBuf.restrict (areas := allowedRegions) (by simp [allowedRegions, sigBytes.length_toList])
-  have hGot0 : GotSlotsOk m0 wrapperStackSize ["xmss_verify", "memcpy", "memset"] := by
+  have hGot0 : GotSlotsOk m0 wrapperStackSize ["xmss_verify_unchecked", "memcpy", "memset"] := by
     refine ⟨?_, hGotSlots.2⟩
     intro l hl
     obtain ⟨hb, hn, hs, ha⟩ := hGotSlots.1 l hl
@@ -731,21 +731,21 @@ private theorem verify_checked_valid_confined_raw [Host]
   have hMap24_0 : Mapped m0.dmem (rspOf m0 - 16#64) 24 := fun i hi => by
     have h := hStack0.2.2 (xmssStackSize + i) (by unfold wrapperStackSize; omega)
     rwa [frame_addr_add] at h
-  obtain ⟨hGotSV_bytes, hGotSV_nw, hGotSV_ap, _⟩ := hGot0.1 "xmss_verify" (by simp)
-  have ⟨hGotSV_ap24, _⟩ := apart_sub_16 (a := gotAddr "xmss_verify") (n := 8) hsp0 hsp08
+  obtain ⟨hGotSV_bytes, hGotSV_nw, hGotSV_ap, _⟩ := hGot0.1 "xmss_verify_unchecked" (by simp)
+  have ⟨hGotSV_ap24, _⟩ := apart_sub_16 (a := gotAddr "xmss_verify_unchecked") (n := 8) hsp0 hsp08
     (by simpa [stackBottomAddr, stackBelow, retAddrSize] using hGotSV_ap)
   let retAddr1 : Int64 := Host.addrOf (kChk + XmssVerifyChecked.b9Offset + XmssVerifyChecked.b9.length)
-  let env9 := Env.ofMachine s9.data [(rspOf m0 - 16#64, 24), (gotAddr "xmss_verify", 8)] (ret := retAddr1.toBitVec)
+  let env9 := Env.ofMachine s9.data [(rspOf m0 - 16#64, 24), (gotAddr "xmss_verify_unchecked", 8)] (ret := retAddr1.toBitVec)
   have hwf9 : env9.WF := Env.wf_of
     ⟨⟨by change Mapped s9.data.dmem _ _; rwa [hd9], hnw24⟩,
      ⟨fun i hi => by
-        show (s9.data.dmem.get? (gotAddr "xmss_verify" + BitVec.ofNat 64 i)).isSome = true
+        show (s9.data.dmem.get? (gotAddr "xmss_verify_unchecked" + BitVec.ofNat 64 i)).isSome = true
         rw [hd9, hGotSV_bytes i (by simp [Int.toBytes_length, hi])]; rfl, hGotSV_nw⟩,
      trivial⟩
     (List.pairwise_pair.mpr hGotSV_ap24.symm)
   have hb9_0 : env9.base 0 = rspOf m0 - 16#64 := rfl
-  have hb9_1 : env9.base 1 = gotAddr "xmss_verify" := rfl
-  have hm9_base : Match env9 (init [24, 8] [(.rsp, .ptr 0 16)] (aliases := [(.gotSlot "xmss_verify", 1, 0)])) s9.data :=
+  have hb9_1 : env9.base 1 = gotAddr "xmss_verify_unchecked" := rfl
+  have hm9_base : Match env9 (init [24, 8] [(.rsp, .ptr 0 16)] (aliases := [(.gotSlot "xmss_verify_unchecked", 1, 0)])) s9.data :=
     match_ofMachine ⟨rfl, rfl, trivial⟩
       ⟨by simp only [Sym.eval]; show rspOf s9.data = _; rw [ha9.rsp]; exact (BitVec.sub_add_cancel _ _).symm, trivial⟩
       trivial trivial
@@ -892,12 +892,12 @@ theorem verify_checked_valid_confined [h : Host]
     (hPkBuf : WrapperReadOnlyBuf initState.dmem (reg initState .rdi) pkBytes.toList initState)
     (hMsgBuf : WrapperReadOnlyBuf initState.dmem (reg initState .rdx) msgBytes.toList initState)
     (hSigBuf : WrapperReadOnlyBuf initState.dmem (reg initState .r8) sigBytes.toList initState)
-    (hGotSlots : GotSlotsOk initState wrapperStackSize ["xmss_verify", "memcpy", "memset"]) :
+    (hGotSlots : GotSlotsOk initState wrapperStackSize ["xmss_verify_unchecked", "memcpy", "memset"]) :
     let allowedRegions := [
       (stackBottomAddr initState wrapperStackSize, wrapperStackSize + retAddrSize),
       (reg initState .rdi, pkSize), (reg initState .rdx, msgSize), (reg initState .r8, sigSize),
       (roundConstsAddr, roundConstsSize),
-      (gotAddr "xmss_verify", gotSlotSize), (gotAddr "memcpy", gotSlotSize), (gotAddr "memset", gotSlotSize)]
+      (gotAddr "xmss_verify_unchecked", gotSlotSize), (gotAddr "memcpy", gotSlotSize), (gotAddr "memset", gotSlotSize)]
     let confinedState := { initState with dmem := restrictMemory initState.dmem allowedRegions }
     (∀ addr, ¬ InRegions allowedRegions addr → confinedState.dmem.get? addr = none) ∧
     Eventually (step1 Host.exe)

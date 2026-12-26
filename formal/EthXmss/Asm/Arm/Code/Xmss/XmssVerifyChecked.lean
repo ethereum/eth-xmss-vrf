@@ -5,10 +5,10 @@ public import EthXmss.Asm.Ingest.Infix
 public meta import EthXmss.Asm.Ingest.Arm
 
 /-!
-# Ingested rustc code: `xmss_verify_checked`
+# Ingested rustc code: `xmss_verify`
 
-Elaborated from `xmss_verify_checked` in `formal/verified_asm/xmss-wrapper-aarch64.s`.
+Elaborated from `xmss_verify` in `formal/verified_asm/xmss-wrapper-aarch64.s`.
 `formal/scripts/faithful.sh` checks the printed code against that assembly.
 -/
 
-ingest_arm_fn "xmss-wrapper" "NativeRustcArm" "Xmss" "xmss_verify_checked" "XmssVerifyChecked"
+ingest_arm_fn "xmss-wrapper" "NativeRustcArm" "Xmss" "xmss_verify" "XmssVerifyChecked"
