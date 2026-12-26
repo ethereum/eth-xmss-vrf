@@ -2,12 +2,11 @@
 
 use core::fmt;
 
-use super::primitives::{chain_adrs, codeword, message_digest, node, truncate, wots_pk};
+use super::primitives::{chain, codeword, message_digest, node, wots_pk};
 use super::{
-    CHAIN_LEN, Digest, LEAF_INDEX_SIZE, LOG_LIFETIME, LeafIndex, Message, N, PREFIX_LEN, PUBLIC_KEY_LEN,
+    CHAIN_LEN, Digest, LEAF_INDEX_SIZE, LOG_LIFETIME, LeafIndex, Message, N, PUBLIC_KEY_LEN,
     PUBLIC_PARAM_LEN, PublicParam, RANDOMIZER_LEN, Randomizer, SIGNATURE_LEN, V,
 };
-use crate::keccak_hash::{OUT_LEN, hash_many};
 use crate::{Encoding, Error};
 
 fn verify_parts(
@@ -241,51 +240,35 @@ fn take<const L: usize>(rest: &mut &[u8]) -> [u8; L] {
 pub(super) fn wots_leaf(
     pp: &PublicParam,
     root: &Digest,
-    e: LeafIndex,
+    leaf_index: LeafIndex,
     message: &Message,
     randomizer: &Randomizer,
-    values: &[Digest; V],
+    chain_values: &[Digest; V],
 ) -> Option<Digest> {
-    let x = codeword(&message_digest(randomizer, pp, root, e, message))?;
-    Some(wots_pk(pp, e, &chain_ends(pp, e, &x, values)))
+    let digits = codeword(&message_digest(randomizer, pp, root, leaf_index, message))?;
+    Some(wots_pk(
+        pp,
+        leaf_index,
+        &chain_ends(pp, leaf_index, &digits, chain_values),
+    ))
 }
 
-/// Completes each WOTS chain from position `x[i]` to the end (`CHAIN_LEN - 1`), batching active
-/// chains on the stack so verification runs with SIMD parallelism and zero heap allocation.
+/// Completes each WOTS chain from position `digits[i]` to the end (`CHAIN_LEN - 1`).
 pub(super) fn chain_ends(
     pp: &PublicParam,
-    e: LeafIndex,
-    x: &[u8; V],
-    values: &[Digest; V],
+    leaf_index: LeafIndex,
+    digits: &[u8; V],
+    chain_values: &[Digest; V],
 ) -> [Digest; V] {
-    const INPUT_LEN: usize = PREFIX_LEN + N;
-    let mut ends = *values;
-    let mut active = [0usize; V];
-    let mut inputs = [[0u8; INPUT_LEN]; V];
-    let mut digests = [[0u8; OUT_LEN]; V];
-
-    for step in 0..CHAIN_LEN - 1 {
-        let mut count = 0;
-        for i in 0..V {
-            if usize::from(x[i]) <= step {
-                active[count] = i;
-                let buf = &mut inputs[count];
-                buf[..PUBLIC_PARAM_LEN].copy_from_slice(pp);
-                buf[PUBLIC_PARAM_LEN..PREFIX_LEN].copy_from_slice(&chain_adrs(e, i, step));
-                buf[PREFIX_LEN..].copy_from_slice(&ends[i]);
-                count += 1;
-            }
-        }
-        hash_many(
-            inputs[..count].as_flattened(),
-            INPUT_LEN,
-            digests[..count].as_flattened_mut(),
-        );
-        for k in 0..count {
-            ends[active[k]] = truncate(digests[k]);
-        }
-    }
-    ends
+    core::array::from_fn(|i| {
+        chain(
+            pp,
+            leaf_index,
+            i,
+            usize::from(digits[i])..CHAIN_LEN - 1,
+            chain_values[i],
+        )
+    })
 }
 
 // ---------------------------------------------------------------------------

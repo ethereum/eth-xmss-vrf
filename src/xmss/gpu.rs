@@ -7,7 +7,7 @@ use std::sync::mpsc;
 
 use super::{Digest, N, PublicParam, Seed};
 use crate::Error;
-use crate::keccak_hash::wipe;
+use crate::keccak::wipe;
 
 /// Maximum level-10 subtrees dispatched in one GPU submission (`16,384 * 1,024 = 2^24` leaves).
 /// Kept well below the 65,535 workgroup limit and short enough to avoid GPU watchdog timeouts.

@@ -10,7 +10,7 @@ use super::{
     ADRS_LEN, Adrs, CHAIN_LEN, Digest, LEAF_INDEX_SIZE, LeafIndex, MESSAGE_LEN, Message, N,
     PUBLIC_PARAM_LEN, PublicParam, RANDOMIZER_LEN, Randomizer, TARGET_SUM, V, W,
 };
-use crate::keccak_hash::{Hash, RATE, hash, hash_parts};
+use crate::keccak::{Hash, RATE, hash, hash_parts};
 
 // ---------------------------------------------------------------------------
 // Tweakable hash & FIPS 205 addressing
@@ -87,18 +87,17 @@ pub(super) fn chain_step(pp: &PublicParam, e: LeafIndex, i: usize, j: usize, val
     th(pp, &chain_adrs(e, i, j), value)
 }
 
-/// Walks `steps` steps of chain `i` for leaf `e`, starting at position `start`.
+/// Walks `steps` (positions `start..end`) of chain `chain_index` for `leaf_index`.
 pub(super) fn chain(
     pp: &PublicParam,
-    e: LeafIndex,
-    i: usize,
-    start: usize,
-    steps: usize,
+    leaf_index: LeafIndex,
+    chain_index: usize,
+    steps: core::ops::Range<usize>,
     mut value: Digest,
 ) -> Digest {
-    debug_assert!(start + steps < CHAIN_LEN);
-    for j in start..start + steps {
-        value = chain_step(pp, e, i, j, &value);
+    debug_assert!(steps.end < CHAIN_LEN);
+    for step in steps {
+        value = chain_step(pp, leaf_index, chain_index, step, &value);
     }
     value
 }

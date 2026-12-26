@@ -13,7 +13,7 @@
 #![cfg_attr(not(any(test, feature = "cli")), warn(unused_crate_dependencies))]
 
 mod error;
-mod keccak_hash;
+mod keccak;
 pub mod vrf;
 pub mod xmss;
 

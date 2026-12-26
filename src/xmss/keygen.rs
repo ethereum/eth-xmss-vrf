@@ -18,7 +18,7 @@ use super::{
     PublicParam, SEED_LEN, SEED_TAG, Seed, V,
 };
 use crate::Error;
-use crate::keccak_hash::{OUT_LEN, hash_many, shake256, shake256_many, wipe};
+use crate::keccak::{OUT_LEN, hash_many, shake256, shake256_many, wipe};
 
 /// A stateful leanXMSS secret key holding the seed, `SK.prf`, public key, and cached upper tree
 /// (from level 10 up).
@@ -475,7 +475,7 @@ mod tests {
     fn one_key_leaf(pp: &PublicParam, seed: &Seed, e: LeafIndex) -> Digest {
         let mut chain_starts = [[0; N]; V];
         wots_secrets(pp, seed, e, &mut chain_starts);
-        let ends = core::array::from_fn(|i| chain(pp, e, i, 0, CHAIN_LEN - 1, chain_starts[i]));
+        let ends = core::array::from_fn(|i| chain(pp, e, i, 0..CHAIN_LEN - 1, chain_starts[i]));
         wots_pk(pp, e, &ends)
     }
 

@@ -1,7 +1,7 @@
 //! leanVRF: a Merkle tree of depth 32 over SHAKE256 with one leaf per slot, specified in
 //! `doc/lean_vrf/main.tex`.
 //!
-//! [`SecretKey::from_seed`] builds the tree over an inclusive range of slots (`0..=Slot::MAX` for
+//! `SecretKey::from_seed` builds the tree over an inclusive range of slots (`0..=Slot::MAX` for
 //! the full `2^32`-slot tree, or a sub-range for testnets): each subtree with no slot in the range
 //! is replaced by a deterministic surrogate, so the root depends on the range as well. Never reuse
 //! one seed with two different slot ranges.
@@ -22,7 +22,7 @@
 
 use core::fmt;
 
-use crate::keccak_hash::{RATE, shake256};
+use crate::keccak::{RATE, shake256};
 use crate::{Encoding, Error};
 
 pub use crate::{PROTOCOL_VERSION, SEED_LEN, Seed};
@@ -308,7 +308,7 @@ mod proving {
         VALUE_LEN, VRF_LEAF_DOMAIN, VRF_SECRET_DOMAIN, VRF_SURROGATE_DOMAIN, Value, shake40,
     };
     use crate::Error;
-    use crate::keccak_hash::{shake256_many, wipe};
+    use crate::keccak::{shake256_many, wipe};
 
     /// Height of the subtree one secret batch covers: `2^SECRET_BATCH_LOG` = 1,024 secrets.
     const SECRET_BATCH_LOG: usize = 10;
@@ -662,7 +662,7 @@ mod tests {
 
     use super::{SecretKey, TREE_DEPTH, Value};
     use crate::Error;
-    use crate::keccak_hash::{hash, shake256};
+    use crate::keccak::{hash, shake256};
 
     const HIGH: u32 = u32::MAX - 2999;
 
