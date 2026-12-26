@@ -1,3 +1,41 @@
 # Changelog
 
+## [0.2.0](https://github.com/ethereum/eth-xmss-vrf/compare/v0.1.0...v0.2.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* add zero-copy verify_bytes and unify verification API ([#28](https://github.com/ethereum/eth-xmss-vrf/issues/28))
+* simplify SecretKey::from_seed API across library and bindings ([#31](https://github.com/ethereum/eth-xmss-vrf/issues/31))
+* remove OS-RNG generate constructors from library and bindings ([#30](https://github.com/ethereum/eth-xmss-vrf/issues/30))
+* port leanVRF and rename crate and bindings to eth-xmss-vrf ([#9](https://github.com/ethereum/eth-xmss-vrf/issues/9))
+
+### Features
+
+* add generate_pruned, unify GPU errors, and add keygen CLI ([24ad42c](https://github.com/ethereum/eth-xmss-vrf/commit/24ad42c314f9308b43e652b805c8cbac5bc4dce8))
+* add zero-copy verify_bytes and unify verification API ([#28](https://github.com/ethereum/eth-xmss-vrf/issues/28)) ([9ae1e03](https://github.com/ethereum/eth-xmss-vrf/commit/9ae1e0331cb15870eddbfee418c7db075f07fed3))
+* **formal:** add Lean 4 specification, correctness proof, and KAT checker for leanVRF ([#16](https://github.com/ethereum/eth-xmss-vrf/issues/16)) ([215da0a](https://github.com/ethereum/eth-xmss-vrf/commit/215da0a739865da4b961beb9b1c9ddf3eea1d7d8))
+* **formal:** port Lean 4 assembly proofs and link ethereum/lean-xmss-specs ([038d57c](https://github.com/ethereum/eth-xmss-vrf/commit/038d57c615be6ba695c97c354c4dbb1479f89f4e))
+* **formal:** prove Spec.Schemes.LeanXmss.verify equivalent to ethereum/lean-xmss-specs ([#12](https://github.com/ethereum/eth-xmss-vrf/issues/12)) ([e778596](https://github.com/ethereum/eth-xmss-vrf/commit/e77859645aa2c456e852650dc653ca96cd39e7e8))
+* **formal:** unify formal/ into single Lake package with lake comparator ([#13](https://github.com/ethereum/eth-xmss-vrf/issues/13)) ([4881b57](https://github.com/ethereum/eth-xmss-vrf/commit/4881b573d3a851148d766818ae3e712d2e3aa627))
+* parallelize CPU Tree::build and add optional wgpu GPU keygen ([89a8571](https://github.com/ethereum/eth-xmss-vrf/commit/89a8571540c8208e5e9c7758b479fbdca4038fab))
+* port leanVRF and rename crate and bindings to eth-xmss-vrf ([#9](https://github.com/ethereum/eth-xmss-vrf/issues/9)) ([fc5f2d2](https://github.com/ethereum/eth-xmss-vrf/commit/fc5f2d29fa60bbc4c35705c2325a022fd928e514))
+* port leanXMSS signature scheme, proved Linux assembly, and bindings from leanVM ([d87a887](https://github.com/ethereum/eth-xmss-vrf/commit/d87a887d41c0d81c44db0819029d4404708c0631))
+* zero-dependency no_std verification with scalar Keccak ([#27](https://github.com/ethereum/eth-xmss-vrf/issues/27)) ([35c5041](https://github.com/ethereum/eth-xmss-vrf/commit/35c50419b9533fa169ec78f3b16e438054739abc))
+
+
+### Bug Fixes
+
+* **ci:** remove root .cargo/config.toml target-cpu=native ([9a0c90d](https://github.com/ethereum/eth-xmss-vrf/commit/9a0c90d3c6c5e23caf92b509efa5e9f34b855949))
+* **formal:** harden ELF64 bounds, Arm alignment/statements, and CI ELF checks ([#24](https://github.com/ethereum/eth-xmss-vrf/issues/24)) ([c044822](https://github.com/ethereum/eth-xmss-vrf/commit/c04482295de134c61e14c3d9db480ff6a81a01a2))
+* **nim:** use lowercase passl pragma for Nim 2.4 styleCheck ([26bcf42](https://github.com/ethereum/eth-xmss-vrf/commit/26bcf42f834fe89b2eabb13dfc2db9a8484ff2b8))
+
+
+### Code Refactoring
+
+* remove OS-RNG generate constructors from library and bindings ([#30](https://github.com/ethereum/eth-xmss-vrf/issues/30)) ([0a65145](https://github.com/ethereum/eth-xmss-vrf/commit/0a6514577d8455135ec83e4f47cca5e5e1401a2c))
+* simplify SecretKey::from_seed API across library and bindings ([#31](https://github.com/ethereum/eth-xmss-vrf/issues/31)) ([5f68ee1](https://github.com/ethereum/eth-xmss-vrf/commit/5f68ee14bd36be45d0f48c5dd098ce268358006a))
+
+## Changelog
+
 All notable changes to this project will be documented in this file.
