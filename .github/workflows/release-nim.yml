@@ -1,0 +1,169 @@
+name: Release Nim (GitHub Release)
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git tag to stage and attach native archives for
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git tag or ref to build and stage (defaults to current branch/tag)
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: Build, stage, and smoke-test without attaching to a GitHub Release
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    uses: ./.github/workflows/build-native-static.yml
+    with:
+      ref: ${{ inputs.ref || github.ref }}
+      artifact_prefix: nim-native
+
+  stage:
+    name: Stage Nim release archives
+    needs: native
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.stage.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: native
+          pattern: nim-native-*
+          merge-multiple: true
+
+      - name: Stage stripped release archives
+        id: stage
+        env:
+          TARGET_TAG: ${{ inputs.ref || github.ref_name }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)
+          abi_ver=$(sed -n 's/^  ethXmssVrfVersion = "\([^"]*\)".*$/\1/p' bindings/nim/eth_xmss_vrf/abi.nim | head -n 1)
+          nimble_ver=$(sed -n 's/^version[[:space:]]*= "\([^"]*\)".*$/\1/p' bindings/nim/eth_xmss_vrf.nimble | head -n 1)
+          test -n "$version"
+          if [ "$abi_ver" != "$version" ] || [ "$nimble_ver" != "$version" ]; then
+            echo "ERROR: version mismatch: Cargo.toml=$version abi.nim=$abi_ver nimble=$nimble_ver" >&2
+            exit 1
+          fi
+          if [ "$DRY_RUN" != "true" ] && [ "$TARGET_TAG" != "v${version}" ]; then
+            echo "ERROR: release tag '$TARGET_TAG' does not match version 'v${version}'" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          sh bindings/nim/scripts/stage-release.sh native nim-package
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nim-package
+          path: nim-package
+          if-no-files-found: error
+          retention-days: 1
+
+  smoke-test:
+    name: Smoke-test Nim consumer (${{ matrix.runner }})
+    needs: stage
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            nim_archive: nim-2.4.4-linux_x64.tar.xz
+          - runner: ubuntu-24.04-arm
+            nim_archive: nim-2.4.4-linux_arm64.tar.xz
+          - runner: macos-latest
+            nim_archive: nim-2.4.4-macosx_arm64.tar.xz
+          - runner: windows-latest
+            nim_archive: nim-2.4.4_x64.zip
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: nim-package
+          path: nim-package
+
+      - name: Install prebuilt Nim 2.4.4
+        env:
+          NIM_ARCHIVE: ${{ matrix.nim_archive }}
+        run: |
+          set -euo pipefail
+          install_dir="$RUNNER_TEMP/nim"
+          mkdir -p "$install_dir"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$NIM_ARCHIVE" "https://nim-lang.org/download/$NIM_ARCHIVE"
+          case "$NIM_ARCHIVE" in
+            *.zip) tar -xf "$RUNNER_TEMP/$NIM_ARCHIVE" -C "$install_dir" ;;
+            *.tar.xz) tar -xJf "$RUNNER_TEMP/$NIM_ARCHIVE" -C "$install_dir" ;;
+          esac
+          nim_bin=$(dirname "$(find "$install_dir" -maxdepth 3 -type f \( -name 'nim' -o -name 'nim.exe' \) | head -n 1)")
+          if command -v cygpath >/dev/null 2>&1; then
+            cygpath -w "$nim_bin" >> "$GITHUB_PATH"
+          else
+            echo "$nim_bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Remove preinstalled Rust toolchain so consumer proves zero Rust dependency
+        run: |
+          rm -rf "$HOME/.cargo" "$HOME/.rustup"
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew uninstall --ignore-dependencies --force rustup rust 2>/dev/null || true
+          fi
+          for tool in cargo rustc rustup; do
+            while path=$(command -v "$tool" 2>/dev/null); do
+              if [ -w "$path" ]; then
+                echo "removing $path"
+                rm -f "$path"
+              else
+                echo "ERROR: cannot remove non-writable $path" >&2
+                exit 1
+              fi
+            done
+          done
+
+      - name: Run Nim consumer smoke test
+        env:
+          VERSION: ${{ needs.stage.outputs.version }}
+        run: sh bindings/nim/scripts/consumer-smoke.sh nim-package "$VERSION"
+
+  attach:
+    name: Attach Nim native archives to GitHub Release
+    needs: [stage, smoke-test]
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nim-package
+          path: nim-package
+
+      - name: Upload native archives to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" nim-package/eth-xmss-vrf-native-*.a --clobber
