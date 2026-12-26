@@ -120,9 +120,8 @@ def test_vrf_reproduces_pinned_root_and_cache():
         exv.vrf_verify(VRF_ROOT, 2**64, proof)
 
 
-def test_exports_versions_and_constants():
+def test_exports_version_and_constants():
     assert isinstance(exv.__version__, str) and len(exv.__version__) > 0
-    assert isinstance(exv.PROTOCOL_VERSION, int) and exv.PROTOCOL_VERSION >= 1
     assert (
         exv.SEED_LEN,
         exv.XMSS_PUBLIC_KEY_LEN,

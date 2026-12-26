@@ -26,14 +26,6 @@
 extern "C" {
 #endif
 
-/*
- * The ABI revision marker: a no-op whose name carries the revision. A binding references it at load
- * or link time, so a library of another revision fails there instead of reading or writing past a
- * buffer. Bump it (rename it here, in exv_abi_N's definition and in every binding) whenever a
- * record's layout or a function's signature changes.
- */
-void exv_abi_1(void);
-
 typedef struct { uint8_t *data; size_t len; } exv_buffer;
 typedef struct exv_xmss_secret_key exv_xmss_secret_key;
 typedef struct exv_vrf_secret_key exv_vrf_secret_key;
@@ -47,9 +39,6 @@ typedef struct exv_vrf_secret_key exv_vrf_secret_key;
  */
 int32_t exv_last_error(exv_buffer *out);
 void exv_buffer_free(uint8_t *data, size_t len);
-
-/* Wire-format protocol version. */
-uint32_t exv_protocol_version(void);
 
 /* -------------------------------------------------------------------------
  * leanXMSS

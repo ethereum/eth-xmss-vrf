@@ -36,8 +36,6 @@ fn known_answer() -> (Vec<u8>, [u8; 40], Vec<u8>) {
 #[test]
 fn native_abi_xmss_signs_and_verifies() {
     unsafe {
-        assert_eq!(exv_protocol_version(), eth_xmss_vrf::PROTOCOL_VERSION);
-        exv_abi_1();
         let message = [42u8; 40];
         let other = [43u8; 40];
 

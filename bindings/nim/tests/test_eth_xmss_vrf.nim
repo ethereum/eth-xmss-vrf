@@ -39,7 +39,6 @@ suite "eth_xmss_vrf":
       loaded.publicKey().expect("pk") == pk
       loaded.sign(message, 5'u32).expect("sig") == sig
       XmssSecretKey.fromCacheBytes(seed, pk, cache.toOpenArray(1, cache.high)).isErr()
-      protocolVersion() >= 1'u32
 
     loaded.close()
     check loaded.publicKey().isErr()

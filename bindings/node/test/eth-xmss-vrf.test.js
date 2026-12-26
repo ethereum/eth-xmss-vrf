@@ -164,8 +164,7 @@ test('VRF known answers verify, reload cache, and all reject vectors fail', asyn
   }
 })
 
-test('exports protocol version and size constants', () => {
-  assert.ok(Number.isInteger(exv.PROTOCOL_VERSION) && exv.PROTOCOL_VERSION >= 1)
+test('exports size constants', () => {
   assert.equal(exv.SEED_LEN, 32)
   assert.equal(exv.XMSS_PUBLIC_KEY_LEN, 40)
   assert.equal(exv.XMSS_MESSAGE_LEN, 40)

@@ -25,7 +25,7 @@ use core::fmt;
 use crate::keccak::{RATE, shake256};
 use crate::{Encoding, Error};
 
-pub use crate::{PROTOCOL_VERSION, SEED_LEN, Seed};
+pub use crate::{SEED_LEN, Seed};
 
 /// Depth of the VRF Merkle tree (`2^32` slots, every `u32`).
 pub const TREE_DEPTH: usize = 32;

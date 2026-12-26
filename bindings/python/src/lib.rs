@@ -293,7 +293,6 @@ fn eth_xmss_vrf(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
         "__all__",
         [
             "__version__",
-            "PROTOCOL_VERSION",
             "SEED_LEN",
             "XMSS_PUBLIC_KEY_LEN",
             "XMSS_MESSAGE_LEN",
@@ -311,7 +310,6 @@ fn eth_xmss_vrf(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     module.add("__version__", pep440_version(env!("CARGO_PKG_VERSION")))?;
-    module.add("PROTOCOL_VERSION", ::eth_xmss_vrf::PROTOCOL_VERSION)?;
     module.add("SEED_LEN", SEED_LEN)?;
     module.add("XMSS_PUBLIC_KEY_LEN", xmss::PUBLIC_KEY_LEN)?;
     module.add("XMSS_MESSAGE_LEN", xmss::MESSAGE_LEN)?;

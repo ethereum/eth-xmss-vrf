@@ -127,16 +127,6 @@ unsafe fn put_buffer(out: *mut ExvBuffer, mut value: Vec<u8>) -> Result<(), Stri
     Ok(())
 }
 
-/// The ABI revision marker, declared in the header: bump its name with every record or signature
-/// change.
-#[unsafe(no_mangle)]
-pub extern "C" fn exv_abi_1() {}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn exv_protocol_version() -> u32 {
-    eth_xmss_vrf::PROTOCOL_VERSION
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn exv_last_error(out: *mut ExvBuffer) -> c_int {
     ffi(|| {

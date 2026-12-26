@@ -44,8 +44,6 @@ type
   ExvXmssSecretKey* {.importc: "exv_xmss_secret_key", header: exvHeader, incompleteStruct.} = object
   ExvVrfSecretKey* {.importc: "exv_vrf_secret_key", header: exvHeader, incompleteStruct.} = object
 
-proc exvAbi1*() {.importc: "exv_abi_1", header: exvHeader.}
-proc exvProtocolVersion*(): uint32 {.importc: "exv_protocol_version", header: exvHeader.}
 proc exvLastError*(output: ptr ExvBuffer): int32 {.importc: "exv_last_error", header: exvHeader.}
 proc exvBufferFree*(data: ptr byte, len: csize_t) {.importc: "exv_buffer_free", header: exvHeader.}
 
@@ -101,6 +99,3 @@ proc exvVrfVerify*(
   publicKey: ptr byte, publicKeyLen: csize_t, slot: uint64,
   proof: ptr byte, proofLen: csize_t): int32 {.
   importc: "exv_vrf_verify", header: exvHeader.}
-
-# Referenced once at module initialization so a library of another ABI revision fails at link time.
-exvAbi1()

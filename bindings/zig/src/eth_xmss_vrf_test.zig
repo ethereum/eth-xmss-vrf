@@ -38,7 +38,6 @@ test "XMSS signs, verifies, and reloads from cache" {
     try std.testing.expectEqualSlices(u8, &pk, &(try loaded.publicKey()));
     try std.testing.expectEqualSlices(u8, &sig, &(try loaded.sign(message, 5)));
     try std.testing.expectError(error.NativeFailure, exv.XmssSecretKey.fromCacheBytes(seed, pk, cache[1..]));
-    try std.testing.expect(exv.protocolVersion() >= 1);
 }
 
 test "VRF proves, verifies, and reloads from cache" {

@@ -53,8 +53,6 @@ final class Native {
         FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS);
     private static final FunctionDescriptor DESTROY = FunctionDescriptor.ofVoid(ValueLayout.ADDRESS);
 
-    private static final MethodHandle ABI_MARKER = downcall("exv_abi_1", FunctionDescriptor.ofVoid());
-    private static final MethodHandle PROTOCOL_VERSION = downcall("exv_protocol_version", FunctionDescriptor.of(ValueLayout.JAVA_INT));
     private static final MethodHandle LAST_ERROR = downcall("exv_last_error", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
     private static final MethodHandle BUFFER_FREE = downcall("exv_buffer_free", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS, SIZE));
 
@@ -84,14 +82,6 @@ final class Native {
         ValueLayout.JAVA_INT,
         ValueLayout.ADDRESS, SIZE, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, SIZE));
 
-    static {
-        try {
-            ABI_MARKER.invokeExact();
-        } catch (Throwable err) {
-            throw rethrow(err);
-        }
-    }
-
     private Native() {}
 
     private static ValueLayout.OfLong sizeLayout() {
@@ -100,14 +90,6 @@ final class Native {
             return longLayout;
         }
         throw new UnsupportedOperationException("eth-xmss-vrf requires a 64-bit platform (size_t layout: " + layout + ")");
-    }
-
-    static int protocolVersion() {
-        try {
-            return (int) PROTOCOL_VERSION.invokeExact();
-        } catch (Throwable err) {
-            throw rethrow(err);
-        }
     }
 
     static byte[] requireLength(byte[] bytes, int length, String name) {

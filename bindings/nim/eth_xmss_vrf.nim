@@ -117,9 +117,6 @@ proc checkStatus(status: int32): Result[void, string] =
 proc ptrOrNil(s: openArray[byte]): ptr byte =
   if s.len == 0: nil else: unsafeAddr s[0]
 
-proc protocolVersion*(): uint32 =
-  exvProtocolVersion()
-
 # ---------------------------------------------------------------------------
 # leanXMSS
 # ---------------------------------------------------------------------------

@@ -35,7 +35,7 @@ pub use gpu::GpuKeygen;
 pub use keygen::SecretKey;
 pub use verify::{PublicKey, Signature, verify_bytes};
 
-pub use crate::{PROTOCOL_VERSION, SEED_LEN, Seed};
+pub use crate::{SEED_LEN, Seed};
 
 /// Byte length of a [`Message`] signed by leanXMSS.
 pub const MESSAGE_LEN: usize = 40;

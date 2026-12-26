@@ -130,10 +130,6 @@ fn uint64(value: Either<f64, BigInt>, what: &str) -> Result<u64> {
     }
 }
 
-/// Wire-format protocol version.
-#[napi]
-pub const PROTOCOL_VERSION: u32 = eth_xmss_vrf::PROTOCOL_VERSION;
-
 /// Byte length of an XMSS or VRF secret seed.
 #[napi]
 pub const SEED_LEN: u32 = eth_xmss_vrf::SEED_LEN as u32;

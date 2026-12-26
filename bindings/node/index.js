@@ -898,7 +898,6 @@ module.exports.__napiBindingTarget = __napiStampBindingTarget(nativeBinding, __n
 module.exports = nativeBinding
 module.exports.VrfSecretKey = nativeBinding.VrfSecretKey
 module.exports.XmssSecretKey = nativeBinding.XmssSecretKey
-module.exports.PROTOCOL_VERSION = nativeBinding.PROTOCOL_VERSION
 module.exports.SEED_LEN = nativeBinding.SEED_LEN
 module.exports.VRF_OUTPUT_LEN = nativeBinding.VRF_OUTPUT_LEN
 module.exports.VRF_PROOF_LEN = nativeBinding.VRF_PROOF_LEN

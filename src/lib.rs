@@ -19,9 +19,6 @@ pub mod xmss;
 
 pub use error::{Encoding, Error};
 
-/// Wire-format protocol version. Artifacts interoperate only between builds with the same version.
-pub const PROTOCOL_VERSION: u32 = 1;
-
 /// Byte length of a [`Seed`], the whole secret material of an XMSS or VRF key.
 pub const SEED_LEN: usize = 32;
 /// 32-byte root secret seed `S`.

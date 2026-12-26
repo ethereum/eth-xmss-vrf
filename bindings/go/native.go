@@ -52,18 +52,8 @@ var (
 	ErrInvalidVrfProof = errors.New("ethxmssvrf: invalid VRF proof")
 )
 
-func init() {
-	// The ABI revision marker: a library of another revision fails to link here.
-	C.exv_abi_1()
-}
-
 // Seed is a 32-byte XMSS or VRF secret seed.
 type Seed [SeedLen]byte
-
-// ProtocolVersion returns the wire-format protocol version.
-func ProtocolVersion() uint32 {
-	return uint32(C.exv_protocol_version())
-}
 
 // ---------------------------------------------------------------------------
 // leanXMSS

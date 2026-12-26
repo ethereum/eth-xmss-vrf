@@ -213,9 +213,6 @@ func TestXmssKnownAnswer(t *testing.T) {
 	if err := XmssVerify(pk, msg, sig); err != nil {
 		t.Fatalf("known answer rejected: %v", err)
 	}
-	if ProtocolVersion() < 1 {
-		t.Fatalf("ProtocolVersion = %d, want >= 1", ProtocolVersion())
-	}
 
 	pkBad := pk
 	pkBad[0] ^= 1

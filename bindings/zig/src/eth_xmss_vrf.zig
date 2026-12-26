@@ -37,11 +37,6 @@ pub const Error = error{
     InvalidVrfProof,
 };
 
-pub fn protocolVersion() u32 {
-    checkAbi();
-    return c.exv_protocol_version();
-}
-
 pub fn lastError(allocator: std.mem.Allocator) (Error || std.mem.Allocator.Error)![]u8 {
     var output: c.exv_buffer = .{ .data = null, .len = 0 };
     try checkStatus(c.exv_last_error(&output));
@@ -165,12 +160,7 @@ pub fn vrfVerify(public_key: VrfPublicKey, slot: u64, proof: *const VrfProof) Er
     try checkVrfVerification(c.exv_vrf_verify(&public_key, public_key.len, slot, proof, proof.len));
 }
 
-inline fn checkAbi() void {
-    std.mem.doNotOptimizeAway(&c.exv_abi_1);
-}
-
 fn checkStatus(status: i32) Error!void {
-    checkAbi();
     return switch (status) {
         0 => {},
         1 => error.NativeFailure,
@@ -180,7 +170,6 @@ fn checkStatus(status: i32) Error!void {
 }
 
 fn checkXmssVerification(status: i32) Error!void {
-    checkAbi();
     return switch (status) {
         0 => {},
         1 => error.NativeFailure,
@@ -191,7 +180,6 @@ fn checkXmssVerification(status: i32) Error!void {
 }
 
 fn checkVrfVerification(status: i32) Error!void {
-    checkAbi();
     return switch (status) {
         0 => {},
         1 => error.NativeFailure,

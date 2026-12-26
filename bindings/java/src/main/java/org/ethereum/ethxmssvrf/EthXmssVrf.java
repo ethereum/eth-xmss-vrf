@@ -1,6 +1,6 @@
 package org.ethereum.ethxmssvrf;
 
-/** Entry points for Ethereum leanXMSS signature verification, leanVRF verification, and protocol metadata. */
+/** Entry points for Ethereum leanXMSS signature verification and leanVRF verification. */
 public final class EthXmssVrf {
     public static final int SEED_LENGTH = Native.SEED_LENGTH;
     public static final int XMSS_PUBLIC_KEY_LENGTH = Native.XMSS_PUBLIC_KEY_LENGTH;
@@ -11,11 +11,6 @@ public final class EthXmssVrf {
     public static final int VRF_PROOF_LENGTH = Native.VRF_PROOF_LENGTH;
 
     private EthXmssVrf() {}
-
-    /** Wire-format protocol version. */
-    public static int protocolVersion() {
-        return Native.protocolVersion();
-    }
 
     /**
      * Returns whether the 2264-byte leanXMSS signature is valid for the public key and message.

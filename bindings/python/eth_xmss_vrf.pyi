@@ -4,7 +4,6 @@ from typing import Self, final
 
 __all__ = [
     "__version__",
-    "PROTOCOL_VERSION",
     "SEED_LEN",
     "XMSS_PUBLIC_KEY_LEN",
     "XMSS_MESSAGE_LEN",
@@ -22,7 +21,6 @@ __all__ = [
 ]
 
 __version__: str
-PROTOCOL_VERSION: int
 SEED_LEN: int
 XMSS_PUBLIC_KEY_LEN: int
 XMSS_MESSAGE_LEN: int

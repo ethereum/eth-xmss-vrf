@@ -61,7 +61,6 @@ final class EthXmssVrfTest {
             }
             assertThrows(EthXmssVrfException.class, () -> XmssSecretKey.fromCacheBytes(seed, pk, Arrays.copyOfRange(cache, 1, cache.length)));
         }
-        assertTrue(EthXmssVrf.protocolVersion() >= 1);
     }
 
     @Test

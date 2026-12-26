@@ -55,9 +55,6 @@ export declare class XmssSecretKey {
   sign(message: Uint8Array, leafIndex: number): Promise<Buffer>
 }
 
-/** Wire-format protocol version. */
-export declare const PROTOCOL_VERSION: number
-
 /** Byte length of an XMSS or VRF secret seed. */
 export declare const SEED_LEN: number
 

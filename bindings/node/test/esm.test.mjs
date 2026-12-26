@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  PROTOCOL_VERSION,
   SEED_LEN,
   VRF_OUTPUT_LEN,
   VRF_PROOF_LEN,
@@ -21,7 +20,6 @@ import {
 test('named imports resolve', () => {
   assert.equal(typeof xmssVerify, 'function')
   assert.equal(typeof vrfVerify, 'function')
-  assert.ok(PROTOCOL_VERSION >= 1)
   assert.equal(SEED_LEN, 32)
   assert.equal(XMSS_PUBLIC_KEY_LEN, 40)
   assert.equal(XMSS_MESSAGE_LEN, 40)
