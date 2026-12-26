@@ -1,15 +1,15 @@
 module
 
-public import EthXmss.Proofs.NativeRustc.Xmss.Verify
+public import EthXmss.Proofs.Model.Xmss.Verify
 public import EthXmss.Proofs.Common.HasherBytes
 
 /-!
 # Shared pure algebraic helpers for leanXMSS `verify_bytes` (x86-64 and AArch64)
 
-Provides byte-level lemmas connecting machine words/immediates to `NativeRustc.Xmss`:
+Provides byte-level lemmas connecting machine words/immediates to `EthXmss.Model.Xmss`:
 - `be32_u32Of_reverse`: 4 big-endian bytes round-trip through `u32Of` + `be32`
 - `frame_bytes_x64`: the 3 x86-64 immediates (`5573325903463453184`, `8515515479739749203`, `49`)
-  equal `NativeRustc.Xmss.frame`
+  equal `EthXmss.Model.Xmss.frame`
 - `adrs_chain_bytes`, `adrs_leaf_bytes`, `adrs_tree_bytes`: exact 22-byte encodings of `adrs`
 - `chain_zero`, `chain_step`: stepping `chain` one position at a time
 - `pathFold_step`: stepping `pathFold` one Merkle level at a time
@@ -20,7 +20,7 @@ Provides byte-level lemmas connecting machine words/immediates to `NativeRustc.X
 
 namespace EthXmss.Proofs.Common.XmssModel
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss EthXmss.Protocol.KeccakHash
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.Xmss EthXmss.Protocol.KeccakHash
 open EthXmss.Proofs.Common.HasherBytes
 
 /-- `be32 x` has length 4. -/
@@ -124,11 +124,11 @@ theorem bswap32_of_bytes (b0 b1 b2 b3 : UInt8) :
         Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (show b3.toNat + 256 * (b2.toNat + 256 * (b1.toNat + 256 * b0.toNat)) < 2 ^ 32 by omega)
           (Nat.pow_le_pow_right (by decide) (by omega)))]
 
-/-- The three x86-64 immediates (`u64`, `u64`, `u32`) spell `NativeRustc.Xmss.frame` (20 bytes). -/
+/-- The three x86-64 immediates (`u64`, `u64`, `u32`) spell `EthXmss.Model.Xmss.frame` (20 bytes). -/
 theorem frame_bytes_x64 :
     wordBytes (5573325903463453184 : UInt64) ++
     wordBytes (8515515479739749203 : UInt64) ++
-    u32Bytes (49 : UInt32) = NativeRustc.Xmss.frame := by
+    u32Bytes (49 : UInt32) = EthXmss.Model.Xmss.frame := by
   decide
 
 /-- Length of `adrs` is always 22. -/

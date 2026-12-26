@@ -14,9 +14,9 @@ Zero invocations of `clang`, `ld`, `objdump`, or `.s` text parsing.
 
 namespace CheckLinkedElfVrfArm
 
-open NativeRustc.Binary.Elf64
-open NativeRustc.Binary.Arm
-open NativeRustcArm.BinaryBridge
+open EthXmss.Model.Binary.Elf64
+open EthXmss.Model.Binary.Arm
+open EthXmss.Model.Arm.BinaryBridge
 open VrfAsm.Statement VrfAsm.Statement.BinaryArm
 open EthVRF.Proofs.Common.CliArgs
 
@@ -28,7 +28,7 @@ def usage : String :=
 def checkBytes (elfBytes : ByteArray) (cli : ElfCliArgs) : Except String String := do
   let spec := vrfArmElfSpec
   let lay ← checkLinkedElfArm spec elfBytes cli.entryHints cli.allowAdrpRelax
-  let elf ← NativeRustc.Binary.Elf64.parse elfBytes
+  let elf ← EthXmss.Model.Binary.Elf64.parse elfBytes
   -- Entry points: `vrf_verify` (index 0) and `vrf_verify_checked` (index 7).
   for (name, copies) in armDuplicateCopies (spec.codeFns.take 1 ++ spec.codeFns.drop 7) elf
       [] none do

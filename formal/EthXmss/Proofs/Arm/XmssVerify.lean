@@ -19,7 +19,7 @@ Proves all four host-polymorphic theorems for the single C-ABI entry point `xmss
 
 namespace EthXmss.Proofs.Arm.XmssVerify
 
-open NativeRustc NativeRustc.Xmss NativeRustcArm NativeRustcArm.Sym NativeRustcArm.KeccakF
+open EthXmss.Model EthXmss.Model.Xmss EthXmss.Model.Arm EthXmss.Model.Arm.Sym EthXmss.Model.Arm.KeccakF
 open EthXmss.Asm.Arm.Xmss EthXmss.Proofs.Arm.Mem EthXmss.Proofs.Arm.KeccakF
 open EthXmss.Proofs.Arm.Update EthXmss.Proofs.Arm.Finalize EthXmss.Proofs.Arm.Hash
 open EthXmss.Proofs.Arm.VerifyBytes EthXmss.Proofs.Common

@@ -9,10 +9,10 @@ public import EthXmss.Proofs.Elf.X64.Sym.Bytes
 Where the symbolic executor places an access at a constant offset (`SState.access`) or at a
 bounded index (`SState.accessIdx`), Kraken's machine accesses the same bytes of the same region:
 the symbolic load's value is the integer Kraken loads (`Match.loadSym`, `Match.load_mem0`);
-`NativeRustcX64.Sym.Slots` assembles the loads and stores (`Match.loadAt`, `Match.storeAt`). Address operands are Kraken's (`Match.addr`).
+`EthXmss.Model.X64.Sym.Slots` assembles the loads and stores (`Match.loadAt`, `Match.storeAt`). Address operands are Kraken's (`Match.addr`).
 -/
 
-namespace NativeRustcX64.Sym
+namespace EthXmss.Model.X64.Sym
 
 public section
 
@@ -313,11 +313,11 @@ theorem Match.loadSym_ro (hm : Match env S m) (hwf : env.WFRo) {r o n : Nat} {b 
   rw [List.length_map, List.length_range] at hlt
   cases hf : firstOverlap r o n S.mem with
   | none =>
-    simp only [NativeRustcX64.Sym.loadSym, hf]
+    simp only [EthXmss.Model.X64.Sym.loadSym, hf]
     exact hm.load_mem0_ro hwf hb hle hn fun j hj hj' => findWrite_none hf hj hj'
   | some w =>
     by_cases hc : w.off ≤ o ∧ o + n ≤ w.off + w.n
-    · simp only [NativeRustcX64.Sym.loadSym, hf, hc, and_self, ite_true]
+    · simp only [EthXmss.Model.X64.Sym.loadSym, hf, hc, and_self, ite_true]
       have hget : ∀ i < n, m.dmem.get? (b + BitVec.ofNat 64 o + BitVec.ofNat 64 i) =
           some (byteOf (w.v.eval env) (o - w.off + i)) := by
         intro i hi
@@ -335,7 +335,7 @@ theorem Match.loadSym_ro (hm : Match env S m) (hwf : env.WFRo) {r o n : Nat} {b 
         omega
       rw [heq]
       exact ⟨rfl, hlt'⟩
-    · simp only [NativeRustcX64.Sym.loadSym, hf, hc, ite_false]
+    · simp only [EthXmss.Model.X64.Sym.loadSym, hf, hc, ite_false]
       rw [eval_assemble (Env.base_eq hb), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
       exact ⟨hgen, hlt⟩
 
@@ -601,4 +601,4 @@ theorem memByte_known {known : List Write}
 
 end
 
-end NativeRustcX64.Sym
+end EthXmss.Model.X64.Sym

@@ -17,7 +17,7 @@ straight-line single-`memcpy` path without invoking `keccak_f`, copying `len` by
 
 namespace EthVRF.Proofs.X64.Update
 
-open NativeRustc NativeRustcX64 NativeRustcX64.Sym NativeRustcX64.KeccakF
+open EthXmss.Model EthXmss.Model.X64 EthXmss.Model.X64.Sym EthXmss.Model.X64.KeccakF
 open EthVRF.Asm.X64.Vrf EthVRF.Proofs.X64.Mem EthVRF.Proofs.Common
 
 @[expose] public section
@@ -44,7 +44,7 @@ def UpdateShortPost (pos : Nat) (m m' : MachineData) : Prop :=
   let h := m.regs.get64 .rdi
   let data := m.regs.get64 .rsi
   let len := (m.regs.get64 .rdx).toNat
-  BytesAt m'.dmem (h + BitVec.ofNat 64 (200 + pos)) (NativeRustcX64.bytesOf m.dmem data len) ∧
+  BytesAt m'.dmem (h + BitVec.ofNat 64 (200 + pos)) (EthXmss.Model.X64.bytesOf m.dmem data len) ∧
   WordAt m'.dmem (h + BitVec.ofNat 64 336) (BitVec.ofNat 64 (pos + len)) ∧
   SameOutside m.dmem m'.dmem (fun a =>
     InRange (h + BitVec.ofNat 64 (200 + pos)) len a ∨
@@ -197,7 +197,7 @@ theorem update_short_spec (hp : Placed Update.code k)
     · rename_i hne
       exfalso
       have h1 : (SBool.cmp .eq .W64 (.bin .and .W64 (.reg .rdx) (.reg .rdx)) (.lit 0)).eval env0 = false := by
-        rw [NativeRustcX64.Mem.eval_test_self]; simp only [Sym.eval, beq_eq_false_iff_ne]
+        rw [EthXmss.Model.X64.Mem.eval_test_self]; simp only [Sym.eval, beq_eq_false_iff_ne]
         intro hz; have := congrArg BitVec.toNat hz; change len = 0 at this; omega
       have h2 : (SBool.not (.cmp .ult .W64 (.load 1 336 8) (.lit 136))).eval env0 = false := by
         simp only [SBool.eval, Sym.eval, CmpOp.apply, low_W64, BitVec.ult, hposLoad0]
@@ -405,12 +405,12 @@ theorem update_short_spec (hp : Placed Update.code k)
       BitVec.ofNat_toNat, BitVec.setWidth_eq, Int64.ofBitVec_toBitVec]
   refine call_then hpc8 hmemcpy hmcPre fun st9 hpc9 hrsp9 hmcPost => ?_
   obtain ⟨-, hcopied9, hsame9_8, hsav9⟩ := hmcPost
-  dsimp only [NativeRustcX64.reg] at hcopied9 hsame9_8
+  dsimp only [EthXmss.Model.X64.reg] at hcopied9 hsame9_8
   rw [hrdi8, hrsi8, hrdx8] at hcopied9
   rw [hrdi8, hrdx8] at hsame9_8
-  change BytesAt st9.data.dmem (h + BitVec.ofNat 64 (200 + pos)) (NativeRustcX64.bytesOf st8.data.dmem data len) at hcopied9
+  change BytesAt st9.data.dmem (h + BitVec.ofNat 64 (200 + pos)) (EthXmss.Model.X64.bytesOf st8.data.dmem data len) at hcopied9
   change SameOutside st8.data.dmem st9.data.dmem (InRange (h + BitVec.ofNat 64 (200 + pos)) len) at hsame9_8
-  have hdataUnch : NativeRustcX64.bytesOf st8.data.dmem data len = NativeRustcX64.bytesOf m0.dmem data len := by
+  have hdataUnch : EthXmss.Model.X64.bytesOf st8.data.dmem data len = EthXmss.Model.X64.bytesOf m0.dmem data len := by
     apply List.map_congr_left
     intro i hi; rw [List.mem_range] at hi
     rw [hsame8 _ (fun hr => by
@@ -479,14 +479,14 @@ theorem update_short_spec (hp : Placed Update.code k)
       InRange (stackBelow m0 64) 64 a) := fun p hp' => by
     rw [hsame10_9 p (fun h2 => hp' (.inr (.inl h2))),
         hsame9 p (fun h1 => h1.elim (fun ha => hp' (.inl ha)) (fun hb => hp' (.inr (.inr hb))))]
-  have hcopied10 : BytesAt st10.data.dmem (h + BitVec.ofNat 64 (200 + pos)) (NativeRustcX64.bytesOf m0.dmem data len) := fun i hi => by
-    simp only [NativeRustcX64.bytesOf, List.length_map, List.length_range] at hi
+  have hcopied10 : BytesAt st10.data.dmem (h + BitVec.ofNat 64 (200 + pos)) (EthXmss.Model.X64.bytesOf m0.dmem data len) := fun i hi => by
+    simp only [EthXmss.Model.X64.bytesOf, List.length_map, List.length_range] at hi
     rw [hsame10_9 _ (fun h2 => by
       rw [inRange_iff (by unfold NoWrap at hnwH; rw [add_toNat (by omega)]; omega),
           addr_add, add_toNat (by unfold NoWrap at hnwH; omega),
           add_toNat (by unfold NoWrap at hnwH; omega)] at h2
       omega)]
-    exact hcopied9 i (by simp [NativeRustcX64.bytesOf, hi])
+    exact hcopied9 i (by simp [EthXmss.Model.X64.bytesOf, hi])
   have hpc10' : st10.pc = Host.addrOf (k + Update.b3Offset) := by
     simp only [PcOk] at hpc10
     have hlt136 : (SBool.cmp .ult .W64 (.bin .add .W64 (.load 0 336 8) (.reg .r12)) (.lit 136)).eval env9 = true := by

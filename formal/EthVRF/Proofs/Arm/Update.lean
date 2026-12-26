@@ -16,7 +16,7 @@ untouched, and restoring all AAPCS64 callee-saved registers and SP.
 
 namespace EthVRF.Proofs.Arm.Update
 
-open NativeRustc NativeRustcArm NativeRustcArm.Sym NativeRustcArm.KeccakF
+open EthXmss.Model EthXmss.Model.Arm EthXmss.Model.Arm.Sym EthXmss.Model.Arm.KeccakF
 open EthVRF.Asm.Arm.Vrf EthVRF.Proofs.Arm.Mem EthVRF.Proofs.Common
 
 @[expose] public section
@@ -42,7 +42,7 @@ def UpdateShortPost (pos : Nat) (m m' : MachineData) : Prop :=
   let h := m.regs.X0.toBitVec
   let data := m.regs.X1.toBitVec
   let len := m.regs.X2.toNat
-  BytesAt m'.dmem (h + BitVec.ofNat 64 (200 + pos)) (NativeRustcArm.bytesOf m.dmem data len) ∧
+  BytesAt m'.dmem (h + BitVec.ofNat 64 (200 + pos)) (EthXmss.Model.Arm.bytesOf m.dmem data len) ∧
   WordAt m'.dmem (h + BitVec.ofNat 64 336) (BitVec.ofNat 64 (pos + len)) ∧
   SameOutside m.dmem m'.dmem (fun a =>
     InRange (h + BitVec.ofNat 64 (200 + pos)) len a ∨
@@ -288,7 +288,7 @@ theorem update_short_spec [Host] {k : Nat} (hp : Placed Update.code k)
     show st6.data.regs.X2.toBitVec.toNat = len; rw [hx2_6]; rfl
   rw [hx0_6, hx1_6, hx2Nat6] at hcop7
   rw [hx0_6, hx2Nat6] at hsame7_6
-  have hdataUnch : NativeRustcArm.bytesOf st6.data.dmem data len = NativeRustcArm.bytesOf m0.dmem data len := by
+  have hdataUnch : EthXmss.Model.Arm.bytesOf st6.data.dmem data len = EthXmss.Model.Arm.bytesOf m0.dmem data len := by
     apply List.map_congr_left; intro i hi; rw [List.mem_range] at hi
     rw [hd6, hsame1 _ (by rw [inRange_iff hfrmNw, add_toNat (by omega)]; omega)]
   rw [hdataUnch] at hcop7
@@ -362,12 +362,12 @@ theorem update_short_spec [Host] {k : Nat} (hp : Placed Update.code k)
       InRange frm 64 a) := fun p hp' => by
     rw [hsame8_7 p (fun h2 => hp' (.inr (.inl h2))),
         hsame7 p (fun h1 => h1.elim (fun ha => hp' (.inl ha)) (fun hb => hp' (.inr (.inr hb))))]
-  have hcop8 : BytesAt st8.data.dmem (h + BitVec.ofNat 64 (200 + pos)) (NativeRustcArm.bytesOf m0.dmem data len) := fun i hi => by
-    simp only [NativeRustcArm.bytesOf, List.length_map, List.length_range] at hi
+  have hcop8 : BytesAt st8.data.dmem (h + BitVec.ofNat 64 (200 + pos)) (EthXmss.Model.Arm.bytesOf m0.dmem data len) := fun i hi => by
+    simp only [EthXmss.Model.Arm.bytesOf, List.length_map, List.length_range] at hi
     rw [hsame8_7 _ (fun h2 => by
       rw [inRange_iff (by rw [add_toNat (by omega)]; omega), addr_add, add_toNat (by omega), add_toNat (by omega)] at h2
       omega)]
-    exact hcop7 i (by simp [NativeRustcArm.bytesOf, hi])
+    exact hcop7 i (by simp [EthXmss.Model.Arm.bytesOf, hi])
   have hpc2 : st8.pc = Host.addrOf (k + Update.b2Offset) := by
     simp only [PcOk] at hpc8; sym_simp at hpc8
     simp only [env7, Env.ofMachine_regs, Reg64s.getXReg, hposLoad7, hx22_7] at hpc8

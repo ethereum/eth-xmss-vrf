@@ -1,11 +1,11 @@
 module
 
 public import EthVRF.Spec.LeanVrf
-public import EthXmss.Proofs.NativeRustc.Keccak.Sponge
-public import EthXmss.Proofs.NativeRustc.Keccak.Permute
+public import EthXmss.Proofs.Model.Keccak.Sponge
+public import EthXmss.Proofs.Model.Keccak.Permute
 
 /-!
-# Bridge between `EthVRF.Spec.{Shake,LeanVrf}` and byte-level Keccak (`NativeRustc.Keccak`)
+# Bridge between `EthVRF.Spec.{Shake,LeanVrf}` and byte-level Keccak (`EthXmss.Model.Keccak`)
 
 Architecture-independent lemmas shared by the x86-64 and AArch64 leanVRF assembly proofs:
 - `shake40_short`: for any input shorter than one SHAKE256 rate block (`data.length < 136`),
@@ -20,7 +20,7 @@ Architecture-independent lemmas shared by the x86-64 and AArch64 leanVRF assembl
 
 namespace EthVRF.Proofs.Common
 
-open EthXmss.Semantics EthXmss.Protocol.KeccakHash NativeRustc.Keccak Native.Keccak Native.Keccak.Proof
+open EthXmss.Semantics EthXmss.Protocol.KeccakHash EthXmss.Model.Keccak Native.Keccak Native.Keccak.Proof
 
 /-- Byte `i` of `EthVRF.Shake.padBlock data` for `data.length < 136` and `i < 136`. -/
 def padByte (data : List UInt8) (i : Nat) : UInt8 :=

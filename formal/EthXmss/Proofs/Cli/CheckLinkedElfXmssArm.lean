@@ -21,9 +21,9 @@ never runs.
 
 namespace CheckLinkedElfXmssArm
 
-open NativeRustc.Binary.Elf64
-open NativeRustc.Binary.Arm
-open NativeRustcArm.BinaryBridge
+open EthXmss.Model.Binary.Elf64
+open EthXmss.Model.Binary.Arm
+open EthXmss.Model.Arm.BinaryBridge
 open XmssAsm.Statement XmssAsm.Statement.BinaryArm
 
 def parseHexOrDec (s : String) : Option Nat :=
@@ -74,7 +74,7 @@ def checkBytes (elfBytes : ByteArray)
     (entryHints : List (String × Nat)) (allowAdrpRelax requireCaller : Bool) : Except String String := do
   let spec := xmssArmElfSpec
   let lay ← checkLinkedElfArm spec elfBytes entryHints allowAdrpRelax
-  let elf ← NativeRustc.Binary.Elf64.parse elfBytes
+  let elf ← EthXmss.Model.Binary.Elf64.parse elfBytes
   -- Entry point: `xmss_verify` (index 0).
   for (name, copies) in armDuplicateCopies (spec.codeFns.take 1) elf
       [] none do

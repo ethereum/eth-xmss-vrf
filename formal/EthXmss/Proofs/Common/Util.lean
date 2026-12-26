@@ -12,7 +12,7 @@ the x86-64 and AArch64 leanXMSS assembly proofs (`EthXmss/Proofs/{X64,Arm,XmssAs
 
 namespace EthXmss.Proofs.Common
 
-open NativeRustc XmssAsm.Statement
+open EthXmss.Model XmssAsm.Statement
 
 public section
 

@@ -10,7 +10,7 @@ The decidable equality of symbolic values and booleans, the symbolic flags `SFla
 `Write`, states `Sym.SState` and how a block ends, `Sym.Exit`.
 -/
 
-namespace NativeRustcArm
+namespace EthXmss.Model.Arm
 
 @[expose] public section
 
@@ -71,4 +71,4 @@ end Sym
 
 end
 
-end NativeRustcArm
+end EthXmss.Model.Arm

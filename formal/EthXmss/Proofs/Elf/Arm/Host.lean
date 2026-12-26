@@ -6,7 +6,7 @@ public import EthXmss.Model.Arm
 # Stepping lemmas for AArch64 `Host`
 -/
 
-namespace NativeRustcArm
+namespace EthXmss.Model.Arm
 
 private theorem takeWhile_eq_take_of {α : Type _} {p : α → Bool} {l : List α} {n : Nat}
     (hprior : ∀ k, k < n → ∀ c, l[k]? = some c → p c = true)
@@ -116,4 +116,4 @@ public theorem Host.eventually_of_interp {k : Nat} {d : Directive} {p : Program}
 
 end
 
-end NativeRustcArm
+end EthXmss.Model.Arm

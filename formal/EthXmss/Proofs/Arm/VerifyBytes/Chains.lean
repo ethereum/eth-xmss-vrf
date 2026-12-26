@@ -19,8 +19,8 @@ rustc unrolls the inner chain loop (0, 1, 2, or 3 steps for `digit ∈ {3, 2, 1,
 
 namespace EthXmss.Proofs.Arm.VerifyBytes
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcArm NativeRustcArm.Sym
-open NativeRustcArm.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.Xmss EthXmss.Model.Arm EthXmss.Model.Arm.Sym
+open EthXmss.Model.Arm.KeccakF
 open EthXmss.Asm.Arm.Xmss EthXmss.Proofs.Arm.Mem EthXmss.Proofs.Arm.KeccakF
 open EthXmss.Proofs.Arm.Update EthXmss.Proofs.Arm.Finalize
 open EthXmss.Proofs.Common EthXmss.Proofs.Common.HasherBytes EthXmss.Proofs.Common.XmssModel
@@ -361,7 +361,7 @@ private theorem chain_4calls_spec (hp : Placed VerifyBytes.code k)
   have hx2_0b : st0b.data.regs.X2.toNat = 20 := by
     have h : st0b.data.regs.X2.toBitVec = 20#64 := hm0b.regs .X2 _ rfl
     have := congrArg BitVec.toNat h; simpa [UInt64.toNat_toBitVec] using this
-  have hholds0 : HasherHolds (NativeRustcArm.bytesOf st0.data.dmem (frm + 2296#64) 344) [] := by
+  have hholds0 : HasherHolds (EthXmss.Model.Arm.bytesOf st0.data.dmem (frm + 2296#64) 344) [] := by
     have hb := bytesOf_of_bytesAt hzero0; rw [List.length_replicate] at hb; rw [hb]; exact holds_new
   have hupd1Pre : Update.UpdatePre [] st0b.data := by
     unfold Update.UpdatePre; rw [hd0b, hx0_0b, hx1_0b, hx2_0b]
@@ -388,7 +388,7 @@ private theorem chain_4calls_spec (hp : Placed VerifyBytes.code k)
     rw [hsame0 _ (by unfold Apart at hpkAp; change pk.toNat + 40 ≤ sb.toNat ∨ sb.toNat + 3408 ≤ pk.toNat at hpkAp
                      change ¬ InRange sb 3408 (pk + BitVec.ofNat 64 j); rw [inRange_iff hsbNw, add_toNat (by omega)]; omega)]
     simpa [slice] using hpkB j (by omega)
-  have hpkBytes : NativeRustcArm.bytesOf st0.data.dmem pk 20 = slice pkB 0 20 := by
+  have hpkBytes : EthXmss.Model.Arm.bytesOf st0.data.dmem pk 20 = slice pkB 0 20 := by
     have hb := bytesOf_of_bytesAt hpkAt0; rw [slice_len pkB (by omega)] at hb; exact hb
   rw [hpkBytes, List.nil_append] at hholds1
   have hsame1_0 : SameOutside st0.data.dmem st1.data.dmem (ChainStepMod frm sb) := fun p hp =>
@@ -436,7 +436,7 @@ private theorem chain_4calls_spec (hp : Placed VerifyBytes.code k)
       · rw [inRange_iff (by rw [add_toNat (by omega)]; omega), add_toNat (by omega), add_toNat (by omega)] at h344; omega
       · have h640 : InRange sb 640 (frm + BitVec.ofNat 64 (2640 + j)) := inRange_callee_640 hstk hsp0b (by decide) hst
         rw [inRange_iff (by omega), add_toNat (by omega)] at h640; omega
-  have hadrsBytes : NativeRustcArm.bytesOf st1.data.dmem (frm + 2640#64) 22 = adrsB := by
+  have hadrsBytes : EthXmss.Model.Arm.bytesOf st1.data.dmem (frm + 2640#64) 22 = adrsB := by
     have hb := bytesOf_of_bytesAt hadrs1; rwa [hadrsL] at hb
   rw [hadrsBytes] at hholds2
   have hsame2_1 : SameOutside st1.data.dmem st2.data.dmem (ChainStepMod frm sb) := fun p hp =>
@@ -492,7 +492,7 @@ private theorem chain_4calls_spec (hp : Placed VerifyBytes.code k)
       · rw [inRange_iff (by rw [add_toNat (by omega)]; omega), add_toNat (by omega), add_toNat (by omega)] at h344; omega
       · have h640 : InRange sb 640 (frm + BitVec.ofNat 64 (2272 + j)) := inRange_callee_640 hstk hsp1b (by decide) hst
         rw [inRange_iff (by omega), add_toNat (by omega)] at h640; omega
-  have hcurBytes : NativeRustcArm.bytesOf st2.data.dmem (frm + 2272#64) 20 = cur := by
+  have hcurBytes : EthXmss.Model.Arm.bytesOf st2.data.dmem (frm + 2272#64) 20 = cur := by
     have hb := bytesOf_of_bytesAt hcur2; rwa [hcurL] at hb
   rw [hcurBytes] at hholds3
   have hsame3_2 : SameOutside st2.data.dmem st3.data.dmem (ChainStepMod frm sb) := fun p hp =>

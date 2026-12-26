@@ -14,7 +14,7 @@ For short inputs (`0 < len ∧ pos + len < 136`), execution follows the straight
 
 namespace EthVRF.Proofs.Arm.Update
 
-open NativeRustcArm.Sym EthVRF.Asm.Arm.Vrf
+open EthXmss.Model.Arm.Sym EthVRF.Asm.Arm.Vrf
 
 set_option Elab.async false
 

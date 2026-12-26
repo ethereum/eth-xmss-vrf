@@ -6,7 +6,7 @@ public import EthXmss.Proofs.Elf.Arm.Sym.State
 /-!
 # What symbolic states of Kraken's AArch64 machine mean
 
-The symbolic executor (`NativeRustcArm.Sym.exec`) runs a basic block on a symbolic state
+The symbolic executor (`EthXmss.Model.Arm.Sym.exec`) runs a basic block on a symbolic state
 `Sym.SState`: each register a symbolic value `Sym` over the atoms of an environment `Sym.Env` (the
 registers, SP, flags and memory at some earlier point, the base addresses of the memory regions,
 the labels' addresses, further variables), the flags symbolic booleans `SBool`, memory the list of
@@ -15,7 +15,7 @@ is what `S` describes in `env`. An operation of width `W32` computes on the low 
 operands and zero-extends its result, as Kraken's 32-bit instructions do (`Sym.low`, `Sym.ext`).
 -/
 
-namespace NativeRustcArm
+namespace EthXmss.Model.Arm
 
 @[expose] public section
 
@@ -266,4 +266,4 @@ end Sym
 
 end
 
-end NativeRustcArm
+end EthXmss.Model.Arm

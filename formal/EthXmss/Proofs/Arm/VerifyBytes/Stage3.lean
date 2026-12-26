@@ -8,8 +8,8 @@ public import EthXmss.Proofs.Arm.VerifyBytes.Stage12
 
 namespace EthXmss.Proofs.Arm.VerifyBytes
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcArm NativeRustcArm.Sym
-open NativeRustcArm.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.Xmss EthXmss.Model.Arm EthXmss.Model.Arm.Sym
+open EthXmss.Model.Arm.KeccakF
 open EthXmss.Asm.Arm.Xmss EthXmss.Proofs.Arm.Mem EthXmss.Proofs.Common
 open EthXmss.Proofs.Common.XmssModel
 

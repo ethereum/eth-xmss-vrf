@@ -15,7 +15,7 @@ meta import EthXmss.Asm.Arm.Memset
 
 namespace EthXmss.Proofs.Arm.Mem
 
-open NativeRustcArm.Sym EthXmss.Asm.Arm.Xmss
+open EthXmss.Model.Arm.Sym EthXmss.Asm.Arm.Xmss
 
 set_option Elab.async false
 

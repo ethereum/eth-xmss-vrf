@@ -1,18 +1,18 @@
 module
 
-public import EthXmss.Proofs.NativeRustc.Keccak.Hasher
+public import EthXmss.Proofs.Model.Keccak.Hasher
 public import EthXmss.Proofs.Common.Util
 
 /-!
 # Shared byte-level Keccak hasher lemmas (architecture-independent)
 
-Relates memory byte slices to `NativeRustc.Keccak.{HasherHolds, updateStep, xorBlock, finalBlock,
+Relates memory byte slices to `EthXmss.Model.Keccak.{HasherHolds, updateStep, xorBlock, finalBlock,
 finalize, hashBytes}` for both x86-64 and AArch64 `Update`, `Finalize`, and `Hash` proofs.
 -/
 
 namespace EthXmss.Proofs.Common.HasherBytes
 
-open NativeRustc NativeRustc.Keccak EthXmss.Semantics EthXmss.Protocol.KeccakHash
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Semantics EthXmss.Protocol.KeccakHash
 open Native.Keccak Native.Keccak.Proof
 
 public section
@@ -71,9 +71,9 @@ theorem getD_stateBytes (A : KeccakState) (p : Nat) :
   simp [Keccak.lane, List.getD_eq_getElem?_getD, Array.getD_eq_getD_getElem?]
 
 theorem getD_xorBlock (st blk : List UInt8) {j : Nat} (hj : j < 200) :
-    (NativeRustc.Keccak.xorBlock st blk).getD j 0 =
+    (EthXmss.Model.Keccak.xorBlock st blk).getD j 0 =
       if j < 136 then st.getD j 0 ^^^ blk.getD j 0 else st.getD j 0 := by
-  rw [NativeRustc.Keccak.xorBlock, getD_stateBytes, lane_xorRate _ _ (by omega),
+  rw [EthXmss.Model.Keccak.xorBlock, getD_stateBytes, lane_xorRate _ _ (by omega),
     lane_stateOf _ (by omega)]
   have hj8 : 8 * (j / 8) + j % 8 = j := by omega
   by_cases h : j < 136

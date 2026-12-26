@@ -10,7 +10,7 @@ instructions: one lemma per symbolic step family (`Step.shifted`, `Step.arithE`,
 value Kraken computes, then one per `Operation` constructor.
 -/
 
-namespace NativeRustcArm.Sym
+namespace EthXmss.Model.Arm.Sym
 
 public section
 
@@ -482,4 +482,4 @@ theorem ok_CCMN_imm (src1 : RegOrZr w) (imm nzcv : Nat) (cond : CondCode) :
 
 end
 
-end NativeRustcArm.Sym
+end EthXmss.Model.Arm.Sym

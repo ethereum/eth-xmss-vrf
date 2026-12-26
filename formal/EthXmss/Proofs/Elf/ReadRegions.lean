@@ -6,7 +6,7 @@ public import EthXmss.Model.Memory
 # Lemmas for `restrictMemory` and `ReadRegions`
 -/
 
-namespace NativeRustc
+namespace EthXmss.Model
 
 public section
 
@@ -42,4 +42,4 @@ theorem Mapped.restrict {d : Mem 64} {a : BitVec 64} {n : Nat}
 
 end
 
-end NativeRustc
+end EthXmss.Model

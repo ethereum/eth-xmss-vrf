@@ -14,7 +14,7 @@ Specifies `vrfArmElfSpec` (all 8 proved functions, the 2 `.rodata` tables, hidde
 
 namespace VrfAsm.Statement.BinaryArm
 
-open NativeRustc NativeRustcArm NativeRustcArm.BinaryBridge
+open EthXmss.Model EthXmss.Model.Arm EthXmss.Model.Arm.BinaryBridge
 open EthVRF.Asm.Arm.Vrf VrfAsm.Statement VrfAsm.Statement.Arm
 
 /-- Binary ELF64 specification for AArch64 `vrf_verify` and `vrf_verify_checked`. -/
@@ -48,7 +48,7 @@ validator `verifyArmElfBytes`. -/
 def LinkedElfVerifyConfined : Prop :=
   ∀ (elfBytes : ByteArray) (lay : ArmElfLayout)
     (hok : verifyArmElf vrfArmElfSpec elfBytes lay = .ok ()),
-    letI : NativeRustcArm.Host := mkArmHost vrfArmElfSpec lay (verifyArmElf_structuralOk hok)
+    letI : EthXmss.Model.Arm.Host := mkArmHost vrfArmElfSpec lay (verifyArmElf_structuralOk hok)
     (leafDomainAddr = (Int64.ofNat (lay.rodataAddrs.getD 0 0)).toBitVec) ∧
     (roundConstsAddr = (Int64.ofNat (lay.rodataAddrs.getD 1 0)).toBitVec) ∧
     VerifyConfinedOn ∧ VerifyCheckedInvalidOn ∧ VerifyCheckedValidConfinedOn

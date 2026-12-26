@@ -16,7 +16,7 @@ into `thetaBody` and `restBody` so symbolic execution and algebraic lane verific
 
 namespace EthVRF.Proofs.Arm.KeccakF
 
-open NativeRustcArm.Sym EthVRF.Asm.Arm.Vrf
+open EthXmss.Model.Arm.Sym EthVRF.Asm.Arm.Vrf
 
 set_option Elab.async false
 

@@ -8,15 +8,15 @@ import all Kraken.X64.OmniSemantics
 /-!
 # Data-memory monotonicity and framing for x86-64 `Host`
 
-Lifts `NativeRustc.MemSub` / `NativeRustc.MemFrame` through Kraken's x86-64 operational semantics
+Lifts `EthXmss.Model.MemSub` / `EthXmss.Model.MemFrame` through Kraken's x86-64 operational semantics
 (`Operation.interp`, `AvxOperation.interp`, `Directive.interp`, `Directives.interp`, `step1`)
 and `Eventually`. Any execution that succeeds in a sub-memory `d₁ ⊆ d₂` succeeds identically in
 `d₂`, preserving every byte outside `dom(d₁)`.
 -/
 
-namespace NativeRustcX64
+namespace EthXmss.Model.X64
 
-open NativeRustc
+open EthXmss.Model
 
 public section
 
@@ -1560,4 +1560,4 @@ theorem Eventually.dfKept [Host] (hk : DfKept) {Q : MachineState → Prop} {s : 
 
 end
 
-end NativeRustcX64
+end EthXmss.Model.X64

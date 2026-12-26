@@ -8,7 +8,7 @@ public import EthXmss.Proofs.X64.KeccakF.RoundLanes
 
 namespace EthXmss.Proofs.X64.KeccakF
 
-open NativeRustcX64 NativeRustcX64.Sym NativeRustcX64.KeccakF NativeRustc NativeRustc.Keccak
+open EthXmss.Model.X64 EthXmss.Model.X64.Sym EthXmss.Model.X64.KeccakF EthXmss.Model EthXmss.Model.Keccak
 open EthXmss.Semantics EthXmss.Parameters EthXmss.Asm.X64.Xmss
 
 public section
@@ -338,7 +338,7 @@ private theorem epilogue_step {k : Nat} (hp : Placed KeccakF.code k) {m0 : Machi
     rw [← frame_add m0, BitVec.add_assoc]
     rfl
   · show BytesAt st.data.dmem (m0.regs.get64 .rdi)
-      (keccakF (NativeRustcX64.bytesOf m0.dmem (m0.regs.get64 .rdi) 200))
+      (keccakF (EthXmss.Model.X64.bytesOf m0.dmem (m0.regs.get64 .rdi) 200))
     rw [keccakF, ← roundsTo_24]
     refine bytesAt_stateBytes fun j hj => ?_
     show WordAt _ _ (Keccak.lane (stAfter m0 24) j).toBitVec

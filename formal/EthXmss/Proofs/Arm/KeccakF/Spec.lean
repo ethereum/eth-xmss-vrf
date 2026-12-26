@@ -1,7 +1,7 @@
 module
 
 public import EthXmss.Proofs.Arm.KeccakF.RoundLanes
-public import EthXmss.Proofs.NativeRustcArm.KeccakF.Round
+public import EthXmss.Proofs.Model.Arm.KeccakF.Round
 
 /-!
 # AArch64 `keccak_f` meets its contract (`keccakF_spec`) for leanXMSS
@@ -9,7 +9,7 @@ public import EthXmss.Proofs.NativeRustcArm.KeccakF.Round
 
 namespace EthXmss.Proofs.Arm.KeccakF
 
-open NativeRustc NativeRustc.Keccak NativeRustcArm NativeRustcArm.Sym NativeRustcArm.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.Arm EthXmss.Model.Arm.Sym EthXmss.Model.Arm.KeccakF
 open EthXmss.Semantics EthXmss.Parameters EthXmss.Asm.Arm.Xmss
 
 public section
@@ -234,7 +234,7 @@ private theorem epilogue_step {k : Nat} {m0 m : MachineData}
   · have hx30 : st.data.regs.getXReg .X30 = m0.regs.getXReg .X30 :=
       UInt64.toBitVec_inj.mp ((hm'.regs .X30 _ rfl).trans (by sym_simp; exact t30))
     simp only [PcOk] at hpc; rw [hpc, retOf, retOf, show st.data.regs.X30 = m0.regs.X30 from hx30]
-  · show BytesAt st.data.dmem m0.regs.X0.toBitVec (keccakF (NativeRustcArm.bytesOf m0.dmem m0.regs.X0.toBitVec 200))
+  · show BytesAt st.data.dmem m0.regs.X0.toBitVec (keccakF (EthXmss.Model.Arm.bytesOf m0.dmem m0.regs.X0.toBitVec 200))
     rw [keccakF, ← roundsTo_24]
     refine bytesAt_stateBytes fun j hj => ?_
     show WordAt _ _ (Keccak.lane (stAfter m0 24) j).toBitVec

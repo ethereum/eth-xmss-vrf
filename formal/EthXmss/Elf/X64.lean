@@ -30,12 +30,12 @@ fillers):
   RIP-relative instructions, then checks the discovered layout with `verifyX64Elf`.
 -/
 
-namespace NativeRustcX64.BinaryBridge
+namespace EthXmss.Model.X64.BinaryBridge
 
-open NativeRustc.Binary.Elf64
-open NativeRustc.Binary.X64
-open NativeRustc.ElfWitness
-open NativeRustcX64
+open EthXmss.Model.Binary.Elf64
+open EthXmss.Model.Binary.X64
+open EthXmss.Model.ElfWitness
+open EthXmss.Model.X64
 
 @[expose] public section
 
@@ -141,7 +141,7 @@ abbrev functionAlign : Nat := 16
 /-- Check ELF bytes, segment permissions, decoded x86-64 instructions, `.rodata` bytes, and GOT slots. -/
 def verifyX64ElfBytes (spec : X64ElfSpec) (elfBytes : ByteArray) (lay : X64ElfLayout) :
     Except String Unit := do
-  let elf ← NativeRustc.Binary.Elf64.parse elfBytes
+  let elf ← EthXmss.Model.Binary.Elf64.parse elfBytes
   if elf.ehdr.eMachine != EM_X86_64 then
     throw s!"expected EM_X86_64 (0x3E), got {hexNat elf.ehdr.eMachine.toNat}"
   if !elf.loadSegmentsDisjoint then
@@ -230,4 +230,4 @@ def mkX64Host (spec : X64ElfSpec) (lay : X64ElfLayout) (hst : lay.structuralOk s
 
 end
 
-end NativeRustcX64.BinaryBridge
+end EthXmss.Model.X64.BinaryBridge

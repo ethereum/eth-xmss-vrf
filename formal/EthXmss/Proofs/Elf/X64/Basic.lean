@@ -6,7 +6,7 @@ public import EthXmss.Model.X64
 # Proof contracts and label-resolution lemmas for x86-64 `Host`
 -/
 
-namespace NativeRustcX64
+namespace EthXmss.Model.X64
 
 @[expose] public section
 
@@ -125,4 +125,4 @@ theorem Placed.label {F : List Directive} {k : Nat} (h : Placed F k) {j : Nat} {
 
 end
 
-end NativeRustcX64
+end EthXmss.Model.X64

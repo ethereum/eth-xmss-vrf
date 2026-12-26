@@ -13,7 +13,7 @@ public meta import EthXmss.Proofs.Elf.Arm.Sym.Exec
 kernel evaluating `exec ds S` to `r`. It reports the kernel's time.
 -/
 
-namespace NativeRustcArm.Sym
+namespace EthXmss.Model.Arm.Sym
 
 open Lean Elab Command Meta
 
@@ -51,6 +51,6 @@ syntax (name := symBlock) "sym_block " ident " := " term : command
 macro_rules
   | `(sym_block $n := $t) =>
     `(#eval show Lean.Elab.Command.CommandElabM Unit from
-        NativeRustcArm.Sym.addBlockThm $(quote n.getId) $(quote t.raw.reprint.get!) ($t))
+        EthXmss.Model.Arm.Sym.addBlockThm $(quote n.getId) $(quote t.raw.reprint.get!) ($t))
 
-end NativeRustcArm.Sym
+end EthXmss.Model.Arm.Sym

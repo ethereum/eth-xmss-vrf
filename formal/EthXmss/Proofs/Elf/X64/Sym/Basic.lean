@@ -6,7 +6,7 @@ public import EthXmss.Proofs.Elf.X64.Sym.State
 /-!
 # Symbolic states of Kraken's x86-64 machine
 
-The symbolic executor (`NativeRustcX64.Sym.exec`) runs a basic block on a symbolic state
+The symbolic executor (`EthXmss.Model.X64.Sym.exec`) runs a basic block on a symbolic state
 `Sym.SState`: each register a symbolic value `Sym` over the atoms of an environment `Sym.Env` (the
 registers, flags and memory at some earlier point, the base addresses of the memory regions, the
 labels' addresses, the return address of a call, further variables), the flags symbolic booleans
@@ -17,7 +17,7 @@ Initial-memory descriptions (`SState.known`) are separately justified against `e
 name values loaded from unwritten bytes without enlarging the block's write footprint.
 -/
 
-namespace NativeRustcX64
+namespace EthXmss.Model.X64
 
 @[expose] public section
 
@@ -326,4 +326,4 @@ end Sym
 
 end
 
-end NativeRustcX64
+end EthXmss.Model.X64

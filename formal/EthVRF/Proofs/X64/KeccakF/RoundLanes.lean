@@ -2,7 +2,7 @@ module
 
 public import EthVRF.Proofs.X64.KeccakF.Inv
 public import EthVRF.Proofs.X64.KeccakF.Blocks
-public import EthXmss.Proofs.NativeRustcX64.KeccakF.RoundLanes
+public import EthXmss.Proofs.Model.X64.KeccakF.RoundLanes
 
 /-!
 # The two halves of x86-64 `keccak_f`'s loop body compute Theta and Rho+Pi+Chi+Iota
@@ -10,7 +10,7 @@ public import EthXmss.Proofs.NativeRustcX64.KeccakF.RoundLanes
 
 namespace EthVRF.Proofs.X64.KeccakF
 
-open NativeRustcX64 NativeRustcX64.Sym NativeRustcX64.KeccakF NativeRustc.Keccak
+open EthXmss.Model.X64 EthXmss.Model.X64.Sym EthXmss.Model.X64.KeccakF EthXmss.Model.Keccak
 open EthXmss.Semantics EthVRF.Asm.X64.Vrf
 
 public section
@@ -47,7 +47,7 @@ theorem theta_lanes [Labels] {env : Env} {m : MachineData} {S : SState} {x : Exi
   all_goals
     clear hm
     simp +instances (disch := decide) only [Sym.eval, BinOp.apply,
-      low_W64, ext_W64, NativeRustcX64.KeccakF.shiftCount_lit, Width.bits]
+      low_W64, ext_W64, EthXmss.Model.X64.KeccakF.shiftCount_lit, Width.bits]
     simp only [h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
       h18, h19, h20, h21, h22, h23, h24]
     simp only [tC_toBV, par_toBV, tBV, thetaBV, parBV, Nat.reduceMod, Nat.reduceAdd]
@@ -81,7 +81,7 @@ theorem rest_lanes [Labels] {env : Env} {m : MachineData} {S : SState} {x : Exit
   all_goals
     clear hm
     simp +instances (disch := decide) only [Sym.eval, BinOp.apply, UnOp.apply,
-      low_W64, ext_W64, NativeRustcX64.KeccakF.shiftCount_lit, Width.bits]
+      low_W64, ext_W64, EthXmss.Model.X64.KeccakF.shiftCount_lit, Width.bits]
     simp only [t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15, t16, t17,
       t19, t20, t21, t22, t23, t24, hb3, hrc, tC_toBV]
     simp only [roundCL_toBV, roundBV, bBV, Nat.reduceMod, Nat.reduceAdd, Nat.reduceSub,

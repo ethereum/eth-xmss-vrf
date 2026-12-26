@@ -10,8 +10,8 @@ public import EthXmss.Proofs.Common.XmssModel
 
 namespace EthXmss.Proofs.Arm.VerifyBytes
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcArm NativeRustcArm.Sym
-open NativeRustcArm.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.Xmss EthXmss.Model.Arm EthXmss.Model.Arm.Sym
+open EthXmss.Model.Arm.KeccakF
 open EthXmss.Asm.Arm.Xmss EthXmss.Proofs.Arm.Mem EthXmss.Proofs.Arm.KeccakF
 open EthXmss.Proofs.Arm.Update EthXmss.Proofs.Arm.Finalize EthXmss.Proofs.Arm.Hash
 open EthXmss.Proofs.Common EthXmss.Proofs.Common.HasherBytes EthXmss.Proofs.Common.XmssModel
@@ -39,7 +39,7 @@ def VerifyBytesPre [Labels] (pkB msgB sigB : List UInt8) (m : MachineData) : Pro
   StackOk m verifyBytesStack ∧
   (BytesAt m.dmem xmssRcAddr rcBytes ∧ NoWrap xmssRcAddr 192 ∧
     Apart xmssRcAddr 192 sb verifyBytesStack ∧ Apart xmssRcAddr 192 out 8) ∧
-  (BytesAt m.dmem xmssFrameAddr NativeRustc.Xmss.frame ∧ NoWrap xmssFrameAddr 20 ∧
+  (BytesAt m.dmem xmssFrameAddr EthXmss.Model.Xmss.frame ∧ NoWrap xmssFrameAddr 20 ∧
     Apart xmssFrameAddr 20 sb verifyBytesStack ∧ Apart xmssFrameAddr 20 out 8) ∧
   Mapped m.dmem out 8 ∧ NoWrap out 8 ∧
   Apart out 8 sb verifyBytesStack ∧
@@ -176,12 +176,12 @@ theorem frameSaved_preserve {m0 : MachineData} {d d' : DataMem} {P : BitVec 64 �
     hp (by decide) (by decide) w20, hp (by decide) (by decide) w19,
     wordAt_preserve hsame wOut hOut⟩
 
-/-- `NativeRustcArm.bytesOf` of a `BytesAt` buffer equals the byte list. -/
+/-- `EthXmss.Model.Arm.bytesOf` of a `BytesAt` buffer equals the byte list. -/
 theorem bytesOf_of_bytesAt {d : DataMem} {a : BitVec 64} {bs : List UInt8}
-    (h : BytesAt d a bs) : NativeRustcArm.bytesOf d a bs.length = bs :=
-  ext_getD (by simp [NativeRustcArm.bytesOf]) fun i hi => by
-    have hi' : i < bs.length := by simpa [NativeRustcArm.bytesOf] using hi
-    simp only [NativeRustcArm.bytesOf, List.getD_eq_getElem?_getD, List.getElem?_map,
+    (h : BytesAt d a bs) : EthXmss.Model.Arm.bytesOf d a bs.length = bs :=
+  ext_getD (by simp [EthXmss.Model.Arm.bytesOf]) fun i hi => by
+    have hi' : i < bs.length := by simpa [EthXmss.Model.Arm.bytesOf] using hi
+    simp only [EthXmss.Model.Arm.bytesOf, List.getD_eq_getElem?_getD, List.getElem?_map,
       List.getElem?_range hi', Option.map_some, h i hi', Option.getD_some,
       List.getElem?_eq_getElem hi']
 

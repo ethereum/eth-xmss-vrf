@@ -10,7 +10,7 @@ public meta import EthVRF.Asm.X64.VrfVerify
 
 namespace EthVRF.Proofs.X64.VrfVerify
 
-open NativeRustcX64.Sym EthVRF.Asm.X64.Vrf
+open EthXmss.Model.X64.Sym EthVRF.Asm.X64.Vrf
 
 set_option Elab.async false
 

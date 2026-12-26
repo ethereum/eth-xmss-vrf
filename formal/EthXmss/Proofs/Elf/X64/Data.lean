@@ -6,7 +6,7 @@ public import EthXmss.Model.X64
 # Data-label lookup lemma for x86-64
 -/
 
-namespace NativeRustcX64
+namespace EthXmss.Model.X64
 
 public section
 
@@ -15,4 +15,4 @@ theorem tableAt_of_dataAt {l : Label} {ds : List Directive} {bs : List UInt8}
 
 end
 
-end NativeRustcX64
+end EthXmss.Model.X64

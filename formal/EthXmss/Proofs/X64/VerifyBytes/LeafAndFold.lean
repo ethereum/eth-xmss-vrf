@@ -8,8 +8,8 @@ public import EthXmss.Proofs.X64.VerifyBytes.Chains
 
 namespace EthXmss.Proofs.X64.VerifyBytes
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcX64 NativeRustcX64.Sym
-open NativeRustcX64.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.Xmss EthXmss.Model.X64 EthXmss.Model.X64.Sym
+open EthXmss.Model.X64.KeccakF
 open EthXmss.Asm.X64.Xmss EthXmss.Proofs.X64.Mem EthXmss.Proofs.X64.KeccakF
 open EthXmss.Proofs.X64.Update EthXmss.Proofs.X64.Finalize
 open EthXmss.Proofs.Common EthXmss.Proofs.Common.HasherBytes EthXmss.Proofs.Common.XmssModel
@@ -269,7 +269,7 @@ theorem stage5_leaf_spec (hp : Placed VerifyBytes.code k)
       · by_cases h14 : j < 14
         · rw [show memByte env17 _ 0 frmM8 (552 + j) = some (byteOf (Sym.eval env17 (.load 0 96 4)) (j - 10)) by interval_cases j <;> rfl]
           simp only [show ¬ j < 9 by omega, show ¬ j = 9 by omega, h14, ↓reduceIte]; sym_simp
-          rw [NativeRustcX64.Sym.byteOf_load (env := env17) (r := 0) (off := 96) (n := 4) (by omega) (by decide),
+          rw [EthXmss.Model.X64.Sym.byteOf_load (env := env17) (r := 0) (off := 96) (n := 4) (by omega) (by decide),
             show env17.base 0 = frmM8 from rfl]
           simp only [env17, Env.ofMachine_mem0,
             show frmM8 + BitVec.ofNat 64 (96 + (j - 10)) = frm + 88#64 + BitVec.ofNat 64 (j - 10) by
@@ -281,12 +281,12 @@ theorem stage5_leaf_spec (hp : Placed VerifyBytes.code k)
           interval_cases j <;> rfl
   have hmsPre : XmssMemsetPre st17.data :=
     ⟨stackOk_callee hstk hke17 hrsp17 (by decide),
-     by dsimp only [NativeRustcX64.reg]; rw [hrdi17, hrdx17]; intro j hj; rw [addr_add]; exact hke17 _ (mapped_frm hstk _ (by omega)),
-     by dsimp only [NativeRustcX64.reg]; rw [hrdi17, hrdx17]; unfold NoWrap; rw [add_toNat (by omega)]; omega,
-     by dsimp only [NativeRustcX64.reg]; rw [hrdi17, hrdx17]; exact apart_frm_callee hstk hrsp17 (by decide) (by decide)⟩
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrdi17, hrdx17]; intro j hj; rw [addr_add]; exact hke17 _ (mapped_frm hstk _ (by omega)),
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrdi17, hrdx17]; unfold NoWrap; rw [add_toNat (by omega)]; omega,
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrdi17, hrdx17]; exact apart_frm_callee hstk hrsp17 (by decide) (by decide)⟩
   refine call_then hpc17 hmemset hmsPre fun st18a hpc18a hrsp18a hmsPost => ?_
   obtain ⟨_, hfil18a, hsame18a_17, hsav18a⟩ := hmsPost
-  dsimp only [NativeRustcX64.reg] at hfil18a hsame18a_17
+  dsimp only [EthXmss.Model.X64.reg] at hfil18a hsame18a_17
   rw [hrdi17, hrdx17, hrsi17] at hfil18a; rw [hrdi17, hrdx17] at hsame18a_17
   have hke18a : Kept m0.dmem st18a.data.dmem := fun p hp' => hsav18a.2 p (hke17 p hp')
   have hsame18a_0 : SameOutside st0.data.dmem st18a.data.dmem (LeafMod frm sb) := fun p hp' => by
@@ -306,7 +306,7 @@ theorem stage5_leaf_spec (hp : Placed VerifyBytes.code k)
   have hrsp18 : rspOf st18a.data = frm := by rw [hrsp18a, hrsp17, hfrmEq]
   have hr14_18 : st18a.data.regs.get64 .r14 = 0#64 := (hsav18a.1 .r14 (by decide)).trans hr14_17
   have hr15_18 : st18a.data.regs.get64 .r15 = frm + 200#64 := (hsav18a.1 .r15 (by decide)).trans hr15_17
-  have hholds0 : HasherHolds (NativeRustcX64.bytesOf st18a.data.dmem (frm + 200#64) 344) [] := by
+  have hholds0 : HasherHolds (EthXmss.Model.X64.bytesOf st18a.data.dmem (frm + 200#64) 344) [] := by
     have := bytesOf_of_bytesAt hfil18a; rw [List.length_replicate] at this; rw [this]; exact holds_new
   have hadrs18a : BytesAt st18a.data.dmem (frm + 544#64) adrsL := fun j hj => by
     have hj22 : j < 22 := by rw [length_adrs] at hj; exact hj
@@ -376,7 +376,7 @@ theorem stage5_leaf_spec (hp : Placed VerifyBytes.code k)
   refine call_then hpc18b (hupdate []) hupd1Pre fun st19a hpc19a hrsp19a hupd1Post => ?_
   obtain ⟨hholds1, hsame19a_18b, hsav19a⟩ := hupd1Post
   rw [hrdi18b, hrsi18b, hrdx18b] at hholds1; rw [hrdi18b] at hsame19a_18b
-  have hbytesPk : NativeRustcX64.bytesOf st18b.data.dmem pk 20 = pkB.take 20 := by
+  have hbytesPk : EthXmss.Model.X64.bytesOf st18b.data.dmem pk 20 = pkB.take 20 := by
     have := bytesOf_of_bytesAt hpk18b; rwa [show (pkB.take 20).length = 20 by simp [hpkL]] at this
   rw [hbytesPk, List.nil_append] at hholds1
   have hke19a : Kept m0.dmem st19a.data.dmem := fun p hp' => hsav19a.2 p (hke18b p hp')
@@ -446,7 +446,7 @@ theorem stage5_leaf_spec (hp : Placed VerifyBytes.code k)
   refine call_then hpc19b (hupdate (pkB.take 20)) hupd2Pre fun st20a hpc20a hrsp20a hupd2Post => ?_
   obtain ⟨hholds2, hsame20a_19b, hsav20a⟩ := hupd2Post
   rw [hrdi19b, hrsi19b, hrdx19b] at hholds2; rw [hrdi19b] at hsame20a_19b
-  have hbytesAdrs : NativeRustcX64.bytesOf st19b.data.dmem (frm + 544#64) 22 = adrsL := by
+  have hbytesAdrs : EthXmss.Model.X64.bytesOf st19b.data.dmem (frm + 544#64) 22 = adrsL := by
     have := bytesOf_of_bytesAt hadrs19b; rwa [length_adrs] at this
   rw [hbytesAdrs] at hholds2
   have hke20a : Kept m0.dmem st20a.data.dmem := fun p hp' => hsav20a.2 p (hke19b p hp')
@@ -511,7 +511,7 @@ theorem stage5_leaf_spec (hp : Placed VerifyBytes.code k)
   refine call_then hpc20b (hupdate (pkB.take 20 ++ adrsL)) hupd3Pre fun st21a hpc21a hrsp21a hupd3Post => ?_
   obtain ⟨hholds3, hsame21a_20b, hsav21a⟩ := hupd3Post
   rw [hrdi20b, hrsi20b, hrdx20b] at hholds3; rw [hrdi20b] at hsame21a_20b
-  have hbytesEnds : NativeRustcX64.bytesOf st20b.data.dmem (frm + 1176#64) 1600 = endsFlat := by
+  have hbytesEnds : EthXmss.Model.X64.bytesOf st20b.data.dmem (frm + 1176#64) 1600 = endsFlat := by
     have := bytesOf_of_bytesAt hends20b; rwa [hendsL] at this
   rw [hbytesEnds] at hholds3
   have hke21a : Kept m0.dmem st21a.data.dmem := fun p hp' => hsav21a.2 p (hke20b p hp')
@@ -990,12 +990,12 @@ private theorem fold_step_spec (hp : Placed VerifyBytes.code k)
   have hrdx23c : (st23c.data.regs.get64 .rdx).toNat = 344 := by rw [hm23c'.regs .rdx _ rfl]; rfl
   have hmsPre : XmssMemsetPre st23c.data :=
     ⟨stackOk_callee hstk hke23c hrsp23c (by decide),
-     by dsimp only [NativeRustcX64.reg]; rw [hrdi23c, hrdx23c]; intro j hj; rw [addr_add]; exact hke23c _ (mapped_frm hstk _ (by omega)),
-     by dsimp only [NativeRustcX64.reg]; rw [hrdi23c, hrdx23c]; unfold NoWrap; rw [add_toNat (by omega)]; omega,
-     by dsimp only [NativeRustcX64.reg]; rw [hrdi23c, hrdx23c]; exact apart_frm_callee hstk hrsp23c (by decide) (by decide)⟩
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrdi23c, hrdx23c]; intro j hj; rw [addr_add]; exact hke23c _ (mapped_frm hstk _ (by omega)),
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrdi23c, hrdx23c]; unfold NoWrap; rw [add_toNat (by omega)]; omega,
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrdi23c, hrdx23c]; exact apart_frm_callee hstk hrsp23c (by decide) (by decide)⟩
   refine call_then hpc23c hmemset hmsPre fun st24a hpc24a hrsp24a hmsPost => ?_
   obtain ⟨_, hfil24a, hsame24a_23c, hsav24a⟩ := hmsPost
-  dsimp only [NativeRustcX64.reg] at hfil24a hsame24a_23c
+  dsimp only [EthXmss.Model.X64.reg] at hfil24a hsame24a_23c
   rw [hrdi23c, hrdx23c, hrsi23c] at hfil24a; rw [hrdi23c, hrdx23c] at hsame24a_23c
   have hke24a : Kept m0.dmem st24a.data.dmem := fun p hp' => hsav24a.2 p (hke23c p hp')
   have hsame24a_0 : SameOutside st0.data.dmem st24a.data.dmem (FoldMod frm sb) := fun p hp' => by
@@ -1017,7 +1017,7 @@ private theorem fold_step_spec (hp : Placed VerifyBytes.code k)
   have hr14_24 : st24a.data.regs.get64 .r14 = BitVec.ofNat 64 (20 * (z + 1)) := (hsav24a.1 .r14 (by decide)).trans hr14_23c
   have hr15_24 : st24a.data.regs.get64 .r15 = BitVec.ofNat 64 (z + 1) := (hsav24a.1 .r15 (by decide)).trans hr15_23c
   have hrbp24 : st24a.data.regs.get64 .rbp = BitVec.ofNat 64 (e >>> (z + 1)) := (hsav24a.1 .rbp (by decide)).trans hrbp23c
-  have hholds0 : HasherHolds (NativeRustcX64.bytesOf st24a.data.dmem (frm + 1176#64) 344) [] := by
+  have hholds0 : HasherHolds (EthXmss.Model.X64.bytesOf st24a.data.dmem (frm + 1176#64) 344) [] := by
     have := bytesOf_of_bytesAt hfil24a; rw [List.length_replicate] at this; rw [this]; exact holds_new
   have hadrs24a : BytesAt st24a.data.dmem (frm + 8#64) adrsT := fun j hj => by
     have hj22 : j < 22 := by rw [length_adrs] at hj; exact hj
@@ -1099,7 +1099,7 @@ private theorem fold_step_spec (hp : Placed VerifyBytes.code k)
   refine call_then hpc24b (hupdate []) hupd1Pre fun st25a hpc25a hrsp25a hupd1Post => ?_
   obtain ⟨hholds1, hsame25a_24b, hsav25a⟩ := hupd1Post
   rw [hrdi24b, hrsi24b, hrdx24b] at hholds1; rw [hrdi24b] at hsame25a_24b
-  have hbytesPk : NativeRustcX64.bytesOf st24b.data.dmem pk 20 = pkB.take 20 := by
+  have hbytesPk : EthXmss.Model.X64.bytesOf st24b.data.dmem pk 20 = pkB.take 20 := by
     have := bytesOf_of_bytesAt hpk24b; rwa [show (pkB.take 20).length = 20 by simp [hpkL]] at this
   rw [hbytesPk, List.nil_append] at hholds1
   have hke25a : Kept m0.dmem st25a.data.dmem := fun p hp' => hsav25a.2 p (hke24b p hp')
@@ -1171,7 +1171,7 @@ private theorem fold_step_spec (hp : Placed VerifyBytes.code k)
   refine call_then hpc25b (hupdate (pkB.take 20)) hupd2Pre fun st26a hpc26a hrsp26a hupd2Post => ?_
   obtain ⟨hholds2, hsame26a_25b, hsav26a⟩ := hupd2Post
   rw [hrdi25b, hrsi25b, hrdx25b] at hholds2; rw [hrdi25b] at hsame26a_25b
-  have hbytesAdrs : NativeRustcX64.bytesOf st25b.data.dmem (frm + 8#64) 22 = adrsT := by
+  have hbytesAdrs : EthXmss.Model.X64.bytesOf st25b.data.dmem (frm + 8#64) 22 = adrsT := by
     have := bytesOf_of_bytesAt hadrs25b; rwa [length_adrs] at this
   rw [hbytesAdrs] at hholds2
   have hke26a : Kept m0.dmem st26a.data.dmem := fun p hp' => hsav26a.2 p (hke25b p hp')
@@ -1248,7 +1248,7 @@ private theorem fold_step_spec (hp : Placed VerifyBytes.code k)
   refine call_then hpc26b (hupdate (pkB.take 20 ++ adrsT)) hupd3Pre fun st27a hpc27a hrsp27a hupd3Post => ?_
   obtain ⟨hholds3, hsame27a_26b, hsav27a⟩ := hupd3Post
   rw [hrdi26b, hrsi26b, hrdx26b] at hholds3; rw [hrdi26b] at hsame27a_26b
-  have hbytesCh : NativeRustcX64.bytesOf st26b.data.dmem (frm + 200#64) 40 = children := by
+  have hbytesCh : EthXmss.Model.X64.bytesOf st26b.data.dmem (frm + 200#64) 40 = children := by
     have := bytesOf_of_bytesAt hch26b; rwa [hchL] at this
   rw [hbytesCh] at hholds3
   have hke27a : Kept m0.dmem st27a.data.dmem := fun p hp' => hsav27a.2 p (hke26b p hp')
@@ -1396,14 +1396,14 @@ private theorem fold_step_spec (hp : Placed VerifyBytes.code k)
       exact get?_of_bytesAt hdig28a (by rw [XmssModel.length_hashBytes]; omega)
     by_cases h8 : j < 8
     · rw [show memByte env28 _ 0 frmM8 (168 + j) = some (byteOf (Sym.eval env28 (.load 0 552 8)) j) by interval_cases j <;> rfl]
-      sym_simp; rw [NativeRustcX64.Sym.byteOf_load (env := env28) (r := 0) (off := 552) (n := 8) h8 (by decide),
+      sym_simp; rw [EthXmss.Model.X64.Sym.byteOf_load (env := env28) (r := 0) (off := 552) (n := 8) h8 (by decide),
         show env28.base 0 = frmM8 from rfl, hget552 j hj20, Option.getD_some]
     · by_cases h16 : j < 16
       · rw [show memByte env28 _ 0 frmM8 (168 + j) = some (byteOf (Sym.eval env28 (.load 0 560 8)) (j - 8)) by interval_cases j <;> rfl]
-        sym_simp; rw [NativeRustcX64.Sym.byteOf_load (env := env28) (r := 0) (off := 560) (n := 8) (by omega) (by decide),
+        sym_simp; rw [EthXmss.Model.X64.Sym.byteOf_load (env := env28) (r := 0) (off := 560) (n := 8) (by omega) (by decide),
           show env28.base 0 = frmM8 from rfl, show 560 + (j - 8) = 552 + j by omega, hget552 j hj20, Option.getD_some]
       · rw [show memByte env28 _ 0 frmM8 (168 + j) = some (byteOf (Sym.eval env28 (.load 0 568 4)) (j - 16)) by interval_cases j <;> rfl]
-        sym_simp; rw [NativeRustcX64.Sym.byteOf_load (env := env28) (r := 0) (off := 568) (n := 4) (by omega) (by decide),
+        sym_simp; rw [EthXmss.Model.X64.Sym.byteOf_load (env := env28) (r := 0) (off := 568) (n := 4) (by omega) (by decide),
           show env28.base 0 = frmM8 from rfl, show 568 + (j - 16) = 552 + j by omega, hget552 j hj20, Option.getD_some]
 
 /-- Stage 6 (`.LVerifyBytes_9`..`retq`): executes all 32 Merkle fold levels, runs `memcmp` against
@@ -1568,7 +1568,7 @@ theorem stage6_fold_and_cmp_spec (hp : Placed VerifyBytes.code k)
     rw [hsame29b_a _ (by rw [inRange_iff (by omega), addr_add, add_toNat (by omega)]; omega)]
     exact hroot29 j hj
   have hmcPre : MemcmpPre st29b.data := by
-    dsimp only [MemcmpPre, NativeRustcX64.reg]
+    dsimp only [MemcmpPre, EthXmss.Model.X64.reg]
     rw [hrdi29b, hrsi29b, hrdx29b]
     refine ⟨stackOk_callee hstk hke29b hrsp29b (by decide),
       fun j hj => by rw [addr_add]; exact hke29b _ (mapped_frm hstk _ (by omega)),
@@ -1583,11 +1583,11 @@ theorem stage6_fold_and_cmp_spec (hp : Placed VerifyBytes.code k)
          unfold NoWrap at hpkNw; unfold Apart at h ⊢; rw [add_toNat (by omega)]; omega⟩
   refine call_then hpc29b hmemcmp hmcPre fun st30 hpc30a hrsp30a hmcPost => ?_
   obtain ⟨hsame30_29b, hcmp, hsav30⟩ := hmcPost
-  dsimp only [NativeRustcX64.reg] at hcmp
+  dsimp only [EthXmss.Model.X64.reg] at hcmp
   rw [hrdi29b, hrsi29b, hrdx29b] at hcmp
-  have hbytesRoot : NativeRustcX64.bytesOf st29b.data.dmem (frm + 160#64) 20 = root (pkB.take 20) eU path leaf := by
+  have hbytesRoot : EthXmss.Model.X64.bytesOf st29b.data.dmem (frm + 160#64) 20 = root (pkB.take 20) eU path leaf := by
     have := bytesOf_of_bytesAt hroot29b; rwa [show (root (pkB.take 20) eU path leaf).length = 20 by rw [← hfold32, hfoldLen]] at this
-  have hbytesPkRoot : NativeRustcX64.bytesOf st29b.data.dmem (pk + 20#64) 20 = pkB.drop 20 := by
+  have hbytesPkRoot : EthXmss.Model.X64.bytesOf st29b.data.dmem (pk + 20#64) 20 = pkB.drop 20 := by
     have := bytesOf_of_bytesAt hpk20_29b; rwa [show (pkB.drop 20).length = 20 by simp [hpkL]] at this
   rw [hbytesRoot, hbytesPkRoot] at hcmp
   have hke30 : Kept m0.dmem st30.data.dmem := fun p hp' => hsav30.2 p (hke29b p hp')

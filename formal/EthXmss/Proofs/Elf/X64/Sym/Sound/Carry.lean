@@ -10,7 +10,7 @@ public import EthXmss.Proofs.Elf.X64.Sym.Sound.Data
 in): the symbolic step's operands, values and flags are Kraken's.
 -/
 
-namespace NativeRustcX64.Sym
+namespace EthXmss.Model.X64.Sym
 
 public section
 
@@ -125,4 +125,4 @@ theorem ok_sbb (dst : Dst w) (src : Operand w) : OpOk env (.sbb dst src) := by
 
 end
 
-end NativeRustcX64.Sym
+end EthXmss.Model.X64.Sym

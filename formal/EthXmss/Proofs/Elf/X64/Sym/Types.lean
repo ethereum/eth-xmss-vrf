@@ -7,13 +7,13 @@ meta import Lean.Elab.Deriving.ToExpr
 # Symbolic values
 
 Symbolic 64-bit values `Sym` and booleans `SBool` of the symbolic executor
-(`NativeRustcX64.Sym.exec`); their meaning is `NativeRustcX64.Sym.Basic`'s. Their decidable
-equality is `NativeRustcX64.Sym.State`'s. An operation of width `w` computes on the low `w` bits of
+(`EthXmss.Model.X64.Sym.exec`); their meaning is `EthXmss.Model.X64.Sym.Basic`'s. Their decidable
+equality is `EthXmss.Model.X64.Sym.State`'s. An operation of width `w` computes on the low `w` bits of
 its operands and zero-extends its result, the way Kraken's instructions of width `w` compute;
 each operation's value is Kraken's expression for it.
 -/
 
-namespace NativeRustcX64
+namespace EthXmss.Model.X64
 
 @[expose] public section
 
@@ -119,4 +119,4 @@ end
 
 end
 
-end NativeRustcX64
+end EthXmss.Model.X64

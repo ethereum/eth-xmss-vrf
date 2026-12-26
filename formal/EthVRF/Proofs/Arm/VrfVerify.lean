@@ -17,7 +17,7 @@ Proves:
 
 namespace EthVRF.Proofs.Arm.VrfVerify
 
-open NativeRustc NativeRustcArm NativeRustcArm.Sym NativeRustcArm.KeccakF
+open EthXmss.Model EthXmss.Model.Arm EthXmss.Model.Arm.Sym EthXmss.Model.Arm.KeccakF
 open EthVRF.Asm.Arm.Vrf EthVRF.Proofs.Arm.Mem EthVRF.Proofs.Arm.KeccakF
 open EthVRF.Proofs.Arm.Update EthVRF.Proofs.Arm.Shake256 EthVRF.Proofs.Common
 open VrfAsm.Statement VrfAsm.Statement.Arm
@@ -87,10 +87,10 @@ private theorem bytesAt_wordAt_slot (slot : UInt64) {d : DataMem} {a : BitVec 64
 
 private theorem bytesOf_eq_of_bytesAt {d : DataMem} {a : BitVec 64} {bs : List UInt8} {n : Nat}
     (hb : BytesAt d a bs) (hl : bs.length = n) :
-    NativeRustcArm.bytesOf d a n = bs := by
-  apply List.ext_getElem (by simp [NativeRustcArm.bytesOf, hl])
+    EthXmss.Model.Arm.bytesOf d a n = bs := by
+  apply List.ext_getElem (by simp [EthXmss.Model.Arm.bytesOf, hl])
   intro i hi1 hi2
-  simp only [NativeRustcArm.bytesOf, List.getElem_map, List.getElem_range]
+  simp only [EthXmss.Model.Arm.bytesOf, List.getElem_map, List.getElem_range]
   rw [hb i hi2, Option.getD_some]
 
 private theorem ReadOnlyBuf.restrict {d : DataMem} {addr : BitVec 64} {bytes : List UInt8}
@@ -309,7 +309,7 @@ private theorem setup_phase (hp : Placed VrfVerify.code k)
   rw [hx0_0, hx1_0, hx2_0] at hpk1'
   rw [hx0_0, hx2_0] at hsame1_0
   have hpk1 : BytesAt st1.data.dmem frm pkBytes.toList := by
-    have hsrc : NativeRustcArm.bytesOf st0.data.dmem pkPtr 40 = pkBytes.toList :=
+    have hsrc : EthXmss.Model.Arm.bytesOf st0.data.dmem pkPtr 40 = pkBytes.toList :=
       bytesOf_eq_of_bytesAt (fun i hi => by
         rw [hpkLen] at hi
         rw [hsame0S _ (by rw [inRange_iff hsbNw, add_toNat (a := pkPtr) (by omega)]; omega)]
@@ -383,7 +383,7 @@ private theorem setup_phase (hp : Placed VrfVerify.code k)
   let secret := proofBytes.toList.take 40
   have hsecLen : secret.length = 40 := by simp [secret, hpfLen]
   have hsec2 : BytesAt st2.data.dmem (frm + 1320#64) secret := by
-    have hsrc : NativeRustcArm.bytesOf st1.data.dmem pfPtr 40 = secret :=
+    have hsrc : EthXmss.Model.Arm.bytesOf st1.data.dmem pfPtr 40 = secret :=
       bytesOf_eq_of_bytesAt (fun i hi => by
         have hi40 : i < 40 := by rwa [hsecLen] at hi
         rw [hsame1 _ (by rw [inRange_iff hsbNw, add_toNat (a := pfPtr) (by omega)]; omega)]
@@ -464,7 +464,7 @@ private theorem setup_phase (hp : Placed VrfVerify.code k)
   rw [hx0_2b, hx1_2b, hx2_2b, hd2b] at hsibs3'
   rw [hx0_2b, hx2_2b, hd2b] at hsame3_2
   have hsibs3 : BytesAt st3.data.dmem (frm + 40#64) (proofBytes.toList.drop 40) := by
-    have hsrc : NativeRustcArm.bytesOf st2.data.dmem (pfPtr + 40#64) 1280 = proofBytes.toList.drop 40 :=
+    have hsrc : EthXmss.Model.Arm.bytesOf st2.data.dmem (pfPtr + 40#64) 1280 = proofBytes.toList.drop 40 :=
       bytesOf_eq_of_bytesAt (fun i hi => by
         have hi1280 : i < 1280 := by simp [hpfLen] at hi; exact hi
         rw [addr_add, hsame2 _ (by rw [inRange_iff hsbNw, add_toNat (a := pfPtr) (by omega)]; omega)]
@@ -1137,10 +1137,10 @@ private theorem epilogue_phase (hp : Placed VrfVerify.code k)
     unfold LeanVrf.leaf; exact length_shake40_short (by simp [LeanVrf.leafDomain, hpfLen, LeanVrf.littleEndian])
   have hrootLen : (climbTo (LeanVrf.leaf (proofBytes.toList.take 40) m0.regs.X1.toNat) m0.regs.X1.toNat proofBytes.toList 32).length = 40 :=
     length_climbTo hleafLen m0.regs.X1.toNat proofBytes.toList hpfLen 32 (by omega)
-  have hrootBytes : NativeRustcArm.bytesOf st8.data.dmem (frm + 1360#64) 40 =
+  have hrootBytes : EthXmss.Model.Arm.bytesOf st8.data.dmem (frm + 1360#64) 40 =
       climbTo (LeanVrf.leaf (proofBytes.toList.take 40) m0.regs.X1.toNat) m0.regs.X1.toNat proofBytes.toList 32 :=
     bytesOf_eq_of_bytesAt hA.root hrootLen
-  have hpkBytes : NativeRustcArm.bytesOf st8.data.dmem frm 40 = pkBytes.toList :=
+  have hpkBytes : EthXmss.Model.Arm.bytesOf st8.data.dmem frm 40 = pkBytes.toList :=
     bytesOf_eq_of_bytesAt hA.pkCopy hpkLen
   rw [hrootBytes, hpkBytes] at hcmpRes
   have hvrfEq := verify_eq_decide_climbTo pkBytes m0.regs.X1 proofBytes

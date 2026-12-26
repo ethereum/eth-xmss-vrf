@@ -6,13 +6,13 @@ public import EthXmss.Proofs.X64.VerifyBytes.LeafAndFold
 # End-to-end x86-64 `verify_bytes` specification
 
 Glues Stages 1–6 (`Stage12`, `Stage3`, `Chains`, `LeafAndFold`) into the single `Spec` theorem
-`verify_bytes_spec` matching `NativeRustc.Xmss.xmssVerifyBytes`.
+`verify_bytes_spec` matching `EthXmss.Model.Xmss.xmssVerifyBytes`.
 -/
 
 namespace EthXmss.Proofs.X64.VerifyBytes
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcX64 NativeRustcX64.Sym
-open NativeRustcX64.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.Xmss EthXmss.Model.X64 EthXmss.Model.X64.Sym
+open EthXmss.Model.X64.KeccakF
 open EthXmss.Asm.X64.Xmss EthXmss.Proofs.X64.Mem EthXmss.Proofs.X64.KeccakF
 open EthXmss.Proofs.X64.Update EthXmss.Proofs.X64.Finalize EthXmss.Proofs.X64.Hash
 open EthXmss.Proofs.Common EthXmss.Proofs.Common.XmssModel

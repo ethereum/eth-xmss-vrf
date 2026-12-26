@@ -20,7 +20,7 @@ public section
 namespace VrfAsm.Arm
 
 open VrfAsm.Statement VrfAsm.Statement.Arm VrfAsm.Statement.BinaryArm
-open NativeRustcArm NativeRustcArm.BinaryBridge
+open EthXmss.Model.Arm EthXmss.Model.Arm.BinaryBridge
 open EthVRF.Proofs.Arm.VrfVerify EthVRF.Proofs.Arm.VrfVerifyChecked EthVRF.Proofs.Common
 
 /-- **Confinement and full-memory correctness of AArch64 `vrf_verify`.** -/
@@ -36,7 +36,7 @@ theorem vrf_verify_checked :
     have ⟨_, hev⟩ := verify_checked_invalid hChk initState errCode hErr
     refine Eventually.mono (Eventually.frame_restrict hev) ?_
     intro st₂ ⟨d₁', hframe, hpc, hx0, hdmem, ⟨hsavedRegs, hsp, _⟩⟩
-    have hd1 : d₁' = NativeRustc.restrictMemory initState.dmem [] := hdmem
+    have hd1 : d₁' = EthXmss.Model.restrictMemory initState.dmem [] := hdmem
     subst hd1
     exact ⟨hpc, hx0, frame_dmemUnchanged hframe, ⟨hsavedRegs, hsp, frame_memKept hframe⟩⟩
   · intro _ hChk hCore pkBytes proofBytes initState hValid hpre

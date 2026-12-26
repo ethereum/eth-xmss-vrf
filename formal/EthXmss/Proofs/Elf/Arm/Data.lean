@@ -6,7 +6,7 @@ public import EthXmss.Model.Arm
 # Data-label lookup lemma for AArch64
 -/
 
-namespace NativeRustcArm
+namespace EthXmss.Model.Arm
 
 public section
 
@@ -15,4 +15,4 @@ theorem tableAt_of_dataAt {l : Label} {ds : List Directive} {bs : List UInt8}
 
 end
 
-end NativeRustcArm
+end EthXmss.Model.Arm

@@ -10,7 +10,7 @@ instructions (`ADD`, `SUB`, `AND`, `OR`, `XOR`, `CMP`, `TEST`, `INC`, `DEC`, `NE
 and `BSWAP`: the symbolic step's operands, value and flags are Kraken's.
 -/
 
-namespace NativeRustcX64.Sym
+namespace EthXmss.Model.X64.Sym
 
 public section
 
@@ -257,4 +257,4 @@ theorem ok_bswap (dst : Reg w) : OpOk env (.bswap dst) := by
 
 end
 
-end NativeRustcX64.Sym
+end EthXmss.Model.X64.Sym

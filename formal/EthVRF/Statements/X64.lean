@@ -25,7 +25,7 @@ Proved in `EthVRF/Proofs/VrfAsm/X64.lean` under Lean's three standard axioms.
 
 namespace VrfAsm.Statement.X64
 
-open NativeRustc NativeRustcX64 EthXmss.Protocol.KeccakHash VrfAsm.Statement
+open EthXmss.Model EthXmss.Model.X64 EthXmss.Protocol.KeccakHash VrfAsm.Statement
 open EthVRF.Asm.X64.Vrf
 
 /-- Label of the 8-byte `"VRF_LEAF"` domain separator in `.rodata`. -/

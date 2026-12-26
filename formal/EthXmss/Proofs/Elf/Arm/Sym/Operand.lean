@@ -12,7 +12,7 @@ ends where the step says. The operands the executor reads are Kraken's: shifted 
 targets (`target_spec`); the values Kraken loads and stores (`ext_load`, `store_bytes`).
 -/
 
-namespace NativeRustcArm.Sym
+namespace EthXmss.Model.Arm.Sym
 
 public section
 
@@ -175,4 +175,4 @@ theorem store_bytes_narrow (n : Nat) (hn : n ≤ 4) (x : BitVec 64) :
 
 end
 
-end NativeRustcArm.Sym
+end EthXmss.Model.Arm.Sym

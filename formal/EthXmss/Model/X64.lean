@@ -11,11 +11,11 @@ memory predicates (`EthXmss.Model.Memory`): System V AMD64 ABI register/stack pr
 program placement (`Placed`), read-only GOT slots (`GotAt`), and `.rodata` table lookup (`tableAt`).
 -/
 
-namespace NativeRustcX64
+namespace EthXmss.Model.X64
 
 @[expose] public section
 
-export NativeRustc (Kept Mapped BytesAt InRange SameOutside NoWrap Apart)
+export EthXmss.Model (Kept Mapped BytesAt InRange SameOutside NoWrap Apart)
 
 /-- RSP's value. -/
 def rspOf (m : MachineData) : BitVec 64 := m.regs.get64 .rsp
@@ -95,4 +95,4 @@ def tableAt (l : Label) (ds : List Directive) : List UInt8 := (dataAt l ds).getD
 
 end
 
-end NativeRustcX64
+end EthXmss.Model.X64

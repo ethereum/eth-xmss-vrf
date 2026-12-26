@@ -8,8 +8,8 @@ public import EthXmss.Proofs.X64.VerifyBytes.Frame
 
 namespace EthXmss.Proofs.X64.VerifyBytes
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcX64 NativeRustcX64.Sym
-open NativeRustcX64.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.Xmss EthXmss.Model.X64 EthXmss.Model.X64.Sym
+open EthXmss.Model.X64.KeccakF
 open EthXmss.Asm.X64.Xmss EthXmss.Proofs.X64.Mem EthXmss.Proofs.X64.KeccakF
 open EthXmss.Proofs.X64.Update EthXmss.Proofs.X64.Finalize EthXmss.Proofs.X64.Hash
 open EthXmss.Proofs.Common EthXmss.Proofs.Common.HasherBytes EthXmss.Proofs.Common.XmssModel
@@ -44,7 +44,7 @@ theorem byteOf_trunc32_load [Labels] {env : Env} {r off n k : Nat} {a : BitVec 6
     (hr : env.regions[r]? = some (a, sz)) (hn : n ≤ 8) (hk : k < 4) (hkn : k < n) :
     byteOf (Sym.eval env (.un .trunc .W32 (.load r off n))) k =
       (env.mem0.get? (a + BitVec.ofNat 64 (off + k))).getD 0 := by
-  have h := NativeRustcX64.Sym.byteOf_load (env := env) (r := r) (off := off) (n := n) (t := k) hkn hn
+  have h := EthXmss.Model.X64.Sym.byteOf_load (env := env) (r := r) (off := off) (n := n) (t := k) hkn hn
   rw [show env.base r = a by simp [Env.base, hr]] at h
   have ht : byteOf (Sym.eval env (.un .trunc .W32 (.load r off n))) k = byteOf (env.load r off n) k := by
     sym_simp; apply UInt8.toNat_inj.mp
@@ -102,17 +102,17 @@ theorem wordAt_frm_of_m8 {d : DataMem} {frm frmM8 v : BitVec 64} {o : Nat}
 
 /-- `bytesOf` of a region satisfying `BytesAt` equals that byte list. -/
 theorem bytesOf_of_bytesAt {d : DataMem} {a : BitVec 64} {bs : List UInt8}
-    (h : BytesAt d a bs) : NativeRustcX64.bytesOf d a bs.length = bs :=
-  ext_getD (by simp [NativeRustcX64.bytesOf]) fun i hi => by
-    have hi' : i < bs.length := by simpa [NativeRustcX64.bytesOf] using hi
-    simp only [NativeRustcX64.bytesOf, List.getD_eq_getElem?_getD, List.getElem?_map,
+    (h : BytesAt d a bs) : EthXmss.Model.X64.bytesOf d a bs.length = bs :=
+  ext_getD (by simp [EthXmss.Model.X64.bytesOf]) fun i hi => by
+    have hi' : i < bs.length := by simpa [EthXmss.Model.X64.bytesOf] using hi
+    simp only [EthXmss.Model.X64.bytesOf, List.getD_eq_getElem?_getD, List.getElem?_map,
       List.getElem?_range hi', Option.map_some, h i hi', Option.getD_some,
       List.getElem?_eq_getElem hi']
 
 theorem bytesOf_congr {d d' : DataMem} {a : BitVec 64} {n : Nat}
     (h : ∀ j < n, d'.get? (a + BitVec.ofNat 64 j) = d.get? (a + BitVec.ofNat 64 j)) :
-    NativeRustcX64.bytesOf d' a n = NativeRustcX64.bytesOf d a n := by
-  unfold NativeRustcX64.bytesOf
+    EthXmss.Model.X64.bytesOf d' a n = EthXmss.Model.X64.bytesOf d a n := by
+  unfold EthXmss.Model.X64.bytesOf
   exact List.map_congr_left fun j hj => by rw [List.mem_range] at hj; rw [h j hj]
 
 /-- Low-byte extraction helpers for `merge` / `ext` / `low` (used by `.LVerifyBytes_1`). -/
@@ -190,7 +190,7 @@ private theorem stage1a_spec (hp : Placed VerifyBytes.code k)
     {pkB msgB sigB : List UInt8} (m0 : MachineData) (hpre : VerifyBytesPre pkB msgB sigB m0) :
     let frm := stackBelow m0 vbFrameSize
     let sb := stackBelow m0 verifyBytesStack
-    let dig120 := (sigB.drop 4).take 20 ++ pkB.take 20 ++ pkB.drop 20 ++ NativeRustc.Xmss.frame ++ msgB
+    let dig120 := (sigB.drop 4).take 20 ++ pkB.take 20 ++ pkB.drop 20 ++ EthXmss.Model.Xmss.frame ++ msgB
     Eventually (step1 Host.exe) (fun st1 =>
       st1.pc = Host.addrOf (k + VerifyBytes.b1Offset) ∧
       rspOf st1.data = frm ∧
@@ -380,23 +380,23 @@ private theorem stage1a_spec (hp : Placed VerifyBytes.code k)
   have hebpC : ∀ j < 4, byteOf (stC.data.regs.get64 .rbp) j = sigB.getD j 0 := fun j hj => by
     rw [keep hmC hmC' .rbp rfl rfl]; exact hebpB j hj
   have hbuf120_C : BytesAt stC.data.dmem (frm + 544#64)
-      ((sigB.drop 4).take 20 ++ pkB.take 20 ++ pkB.drop 20 ++ NativeRustc.Xmss.frame ++ msgB) := by
+      ((sigB.drop 4).take 20 ++ pkB.take 20 ++ pkB.drop 20 ++ EthXmss.Model.Xmss.frame ++ msgB) := by
     apply bytesAt_of_get?
     intro j hj
-    have hlen : ((sigB.drop 4).take 20 ++ pkB.take 20 ++ pkB.drop 20 ++ NativeRustc.Xmss.frame ++ msgB).length = 120 := by
-      simp [NativeRustc.Xmss.frame, NativeRustc.Xmss.context, hpkL, hmsgL, hsigL]
+    have hlen : ((sigB.drop 4).take 20 ++ pkB.take 20 ++ pkB.drop 20 ++ EthXmss.Model.Xmss.frame ++ msgB).length = 120 := by
+      simp [EthXmss.Model.Xmss.frame, EthXmss.Model.Xmss.context, hpkL, hmsgL, hsigL]
     have hj120 : j < 120 := hlen ▸ hj
     rw [show frm + 544#64 + BitVec.ofNat 64 j = frmM8 + BitVec.ofNat 64 (552 + j) by
       rw [hfrmEq, addr_add, addr_add, show 8 + (544 + j) = 552 + j by omega]]
-    have hflat : ((sigB.drop 4).take 20 ++ pkB.take 20 ++ pkB.drop 20 ++ NativeRustc.Xmss.frame ++ msgB).getD j 0 =
+    have hflat : ((sigB.drop 4).take 20 ++ pkB.take 20 ++ pkB.drop 20 ++ EthXmss.Model.Xmss.frame ++ msgB).getD j 0 =
         if j < 20 then sigB.getD (4 + j) 0
         else if j < 60 then pkB.getD (j - 20) 0
-        else if j < 80 then NativeRustc.Xmss.frame.getD (j - 60) 0
+        else if j < 80 then EthXmss.Model.Xmss.frame.getD (j - 60) 0
         else msgB.getD (j - 80) 0 := by
       have hpkSplit : pkB.take 20 ++ pkB.drop 20 = pkB := List.take_append_drop 20 pkB
       rw [List.append_assoc ((sigB.drop 4).take 20), hpkSplit]
       have h1 : ((sigB.drop 4).take 20).length = 20 := by simp [hsigL]
-      have h2 : (NativeRustc.Xmss.frame).length = 20 := rfl
+      have h2 : (EthXmss.Model.Xmss.frame).length = 20 := rfl
       by_cases h20 : j < 20
       · simp only [h20, ↓reduceIte, List.getD_eq_getElem?_getD]
         rw [List.getElem?_append_left (by simp [h1, hpkL, h2]; omega),
@@ -529,18 +529,18 @@ private theorem stage1a_spec (hp : Placed VerifyBytes.code k)
             frmM8 - 8#64 + BitVec.ofNat 64 j := by
           rw [← addr_add, hfrmM8Sub8]; exact congrArg (· + BitVec.ofNat 64 j) (frame_sub_eq _ (n := 3552) (m := 2840) (by decide))
         rw [heq] at this; exact hkeD _ this⟩,
-     by dsimp only [NativeRustcX64.reg]; rw [hrdiD, hrdxD]; intro j hj; rw [hfrmEq, addr_add, addr_add]; exact hkeD _ (mapped_frmM8 hstk _ (by omega)),
-     by dsimp only [NativeRustcX64.reg]; rw [hrsiD, hrdxD]; intro j hj; rw [hfrmEq, addr_add, addr_add]; exact hkeD _ (mapped_frmM8 hstk _ (by omega)),
-     by dsimp only [NativeRustcX64.reg]; rw [hrdiD, hrdxD]; unfold NoWrap; rw [add_toNat (by omega)]; omega,
-     by dsimp only [NativeRustcX64.reg]; rw [hrsiD, hrdxD]; unfold NoWrap; rw [add_toNat (by omega)]; omega,
-     by dsimp only [NativeRustcX64.reg]; rw [hrdiD, hrsiD, hrdxD]; unfold Apart; rw [add_toNat (by omega), add_toNat (by omega)]; omega,
-     by dsimp only [NativeRustcX64.reg]; rw [hrdiD, hrdxD, show stackBelow stD.data 8 = frmM8 - 8#64 by unfold stackBelow; rw [hrspD]]
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrdiD, hrdxD]; intro j hj; rw [hfrmEq, addr_add, addr_add]; exact hkeD _ (mapped_frmM8 hstk _ (by omega)),
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrsiD, hrdxD]; intro j hj; rw [hfrmEq, addr_add, addr_add]; exact hkeD _ (mapped_frmM8 hstk _ (by omega)),
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrdiD, hrdxD]; unfold NoWrap; rw [add_toNat (by omega)]; omega,
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrsiD, hrdxD]; unfold NoWrap; rw [add_toNat (by omega)]; omega,
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrdiD, hrsiD, hrdxD]; unfold Apart; rw [add_toNat (by omega), add_toNat (by omega)]; omega,
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrdiD, hrdxD, show stackBelow stD.data 8 = frmM8 - 8#64 by unfold stackBelow; rw [hrspD]]
         unfold Apart; rw [add_toNat (by omega), sub_toNat (by omega)]; omega,
-     by dsimp only [NativeRustcX64.reg]; rw [hrsiD, hrdxD, show stackBelow stD.data 8 = frmM8 - 8#64 by unfold stackBelow; rw [hrspD]]
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrsiD, hrdxD, show stackBelow stD.data 8 = frmM8 - 8#64 by unfold stackBelow; rw [hrspD]]
         unfold Apart; rw [add_toNat (by omega), sub_toNat (by omega)]; omega⟩
   refine call_then hpcD hmemcpy hmcPre fun st1 hpc1 hrsp1 hmcPost => ?_
   obtain ⟨_, hcop1, hsame1_D, hsav1⟩ := hmcPost
-  dsimp only [NativeRustcX64.reg] at hcop1 hsame1_D
+  dsimp only [EthXmss.Model.X64.reg] at hcop1 hsame1_D
   rw [hrdiD, hrsiD, hrdxD] at hcop1
   rw [hrdiD, hrdxD, show stackBelow stD.data 8 = frmM8 - 8#64 by unfold stackBelow; rw [hrspD]] at hsame1_D
   have hpc1' : st1.pc = Host.addrOf (k + VerifyBytes.b1Offset) := by
@@ -601,12 +601,12 @@ private theorem stage1a_spec (hp : Placed VerifyBytes.code k)
           rw [hfrmEq, addr_add, addr_add, show 8 + (128 + j) = 136 + j by omega]]
       exact hpkW_B j (by simp [hj]),
     liftW_A (by omega) hpk20W_A, ?_, ?_, fun p hp' => hsav1.2 p (hkeD p hp')⟩
-  · have hlen120 : ((sigB.drop 4).take 20 ++ pkB.take 20 ++ pkB.drop 20 ++ NativeRustc.Xmss.frame ++ msgB).length = 120 := by
-      simp [NativeRustc.Xmss.frame, NativeRustc.Xmss.context, hpkL, hmsgL, hsigL]
+  · have hlen120 : ((sigB.drop 4).take 20 ++ pkB.take 20 ++ pkB.drop 20 ++ EthXmss.Model.Xmss.frame ++ msgB).length = 120 := by
+      simp [EthXmss.Model.Xmss.frame, EthXmss.Model.Xmss.context, hpkL, hmsgL, hsigL]
     intro j hj
     have hj120 : j < 120 := hlen120 ▸ hj
-    have hc := hcop1 j (by simp [NativeRustcX64.bytesOf, hj120])
-    simp only [NativeRustcX64.bytesOf, List.getElem_map, List.getElem_range] at hc
+    have hc := hcop1 j (by simp [EthXmss.Model.X64.bytesOf, hj120])
+    simp only [EthXmss.Model.X64.bytesOf, List.getElem_map, List.getElem_range] at hc
     rw [hc, hsameD_C _ (by
       rw [inRange_iff (by omega),
         show frm + 544#64 + BitVec.ofNat 64 j = frmM8 + BitVec.ofNat 64 (552 + j) by
@@ -698,8 +698,8 @@ theorem stage1_digest_spec (hp : Placed VerifyBytes.code k)
       (digestInput ((sigB.drop 4).take 20) (pkB.take 20) (pkB.drop 20) (u32Of (sigB.take 4).reverse) msgB) := by
     unfold digestInput
     rw [be32_u32Of_reverse (by simp [hsigL])]
-    have hlen120 : ((sigB.drop 4).take 20 ++ pkB.take 20 ++ pkB.drop 20 ++ NativeRustc.Xmss.frame ++ msgB).length = 120 := by
-      simp [NativeRustc.Xmss.frame, NativeRustc.Xmss.context, hpkL, hmsgL, hsigL]
+    have hlen120 : ((sigB.drop 4).take 20 ++ pkB.take 20 ++ pkB.drop 20 ++ EthXmss.Model.Xmss.frame ++ msgB).length = 120 := by
+      simp [EthXmss.Model.Xmss.frame, EthXmss.Model.Xmss.context, hpkL, hmsgL, hsigL]
     apply bytesAt_append
     · intro j hj
       have hj120 : j < 120 := hlen120 ▸ hj
@@ -750,10 +750,10 @@ theorem stage1_digest_spec (hp : Placed VerifyBytes.code k)
   refine call_then hpc1b hhash hhashPre fun st1c hpc1c hrsp1c hhashPost => ?_
   obtain ⟨hmd1c, hsame1c_1b, hsav1c⟩ := hhashPost
   rw [hrdi1b, hrsi1b] at hmd1c; rw [hrdi1b, hsbHash] at hsame1c_1b
-  have hbytes124 : NativeRustcX64.bytesOf st1b.data.dmem (frm + 200#64) 124 =
+  have hbytes124 : EthXmss.Model.X64.bytesOf st1b.data.dmem (frm + 200#64) 124 =
       digestInput ((sigB.drop 4).take 20) (pkB.take 20) (pkB.drop 20) (u32Of (sigB.take 4).reverse) msgB := by
     have hlen : (digestInput ((sigB.drop 4).take 20) (pkB.take 20) (pkB.drop 20) (u32Of (sigB.take 4).reverse) msgB).length = 124 := by
-      simp [digestInput, NativeRustc.Xmss.frame, NativeRustc.Xmss.context, length_be32, hpkL, hmsgL, hsigL]
+      simp [digestInput, EthXmss.Model.Xmss.frame, EthXmss.Model.Xmss.context, length_be32, hpkL, hmsgL, hsigL]
     have := bytesOf_of_bytesAt hdig124_1b; rwa [hlen] at this
   rw [hbytes124] at hmd1c
   have hpc2 : st1c.pc = Host.addrOf (k + VerifyBytes.b2Offset) := by

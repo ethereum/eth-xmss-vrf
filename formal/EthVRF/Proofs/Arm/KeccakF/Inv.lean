@@ -2,7 +2,7 @@ module
 
 public import EthVRF.Asm.Arm.KeccakF
 public import EthVRF.Asm.Arm.Rodata
-public import EthXmss.Proofs.NativeRustcArm.KeccakF.Inv
+public import EthXmss.Proofs.Model.Arm.KeccakF.Inv
 
 /-!
 # `keccak_f`'s contract and loop invariant for leanVRF (AArch64)
@@ -10,7 +10,7 @@ public import EthXmss.Proofs.NativeRustcArm.KeccakF.Inv
 
 namespace EthVRF.Proofs.Arm.KeccakF
 
-open NativeRustc NativeRustc.Keccak NativeRustcArm NativeRustcArm.Sym NativeRustcArm.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.Arm EthXmss.Model.Arm.Sym EthXmss.Model.Arm.KeccakF
 open EthXmss.Semantics EthVRF.Asm.Arm.Vrf
 
 @[expose] public section
@@ -34,7 +34,7 @@ def VrfKeccakFPre [Labels] (m : MachineData) : Prop :=
 /-- `keccak_f`'s postcondition for leanVRF (AArch64). -/
 def VrfKeccakFPost (m m' : MachineData) : Prop :=
   let a := m.regs.X0.toBitVec
-  BytesAt m'.dmem a (Keccak.keccakF (NativeRustcArm.bytesOf m.dmem a 200)) ∧
+  BytesAt m'.dmem a (Keccak.keccakF (EthXmss.Model.Arm.bytesOf m.dmem a 200)) ∧
   SameOutside m.dmem m'.dmem (fun p =>
     InRange a 200 p ∨ InRange (stackBelow m vrfKeccakFStack) vrfKeccakFStack p) ∧
   Saved m m'

@@ -12,7 +12,7 @@ the low bytes of (`toBytes_setWidth`); the integer Kraken loads from the bytes `
 that are all there (`loadInt_of_get?`), the bytes after a store (`get?_storeInt`).
 -/
 
-namespace NativeRustcX64.Sym
+namespace EthXmss.Model.X64.Sym
 
 public section
 
@@ -199,4 +199,4 @@ theorem le_toNat_sub (k a : BitVec 64) (n : Nat) (hA : a.toNat + n ≤ 2 ^ 64)
 
 end
 
-end NativeRustcX64.Sym
+end EthXmss.Model.X64.Sym

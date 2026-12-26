@@ -10,8 +10,8 @@ public import EthXmss.Proofs.Common.XmssModel
 
 namespace EthXmss.Proofs.X64.VerifyBytes
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcX64 NativeRustcX64.Sym
-open NativeRustcX64.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.Xmss EthXmss.Model.X64 EthXmss.Model.X64.Sym
+open EthXmss.Model.X64.KeccakF
 open EthXmss.Asm.X64.Xmss EthXmss.Proofs.X64.Mem EthXmss.Proofs.X64.KeccakF
 open EthXmss.Proofs.X64.Update EthXmss.Proofs.X64.Finalize EthXmss.Proofs.X64.Hash
 open EthXmss.Proofs.Common EthXmss.Proofs.Common.HasherBytes EthXmss.Proofs.Common.XmssModel
@@ -210,7 +210,7 @@ theorem byteOf_load_bytesAt {env : Env} {r off n k : Nat} {a : BitVec 64} {sz : 
     (hr : env.regions[r]? = some (a, sz)) (hb : BytesAt env.mem0 a bs)
     (hn : n ≤ 8) (hk : k < n) (hlen : off + n ≤ bs.length) :
     byteOf (env.load r off n) k = bs.getD (off + k) 0 := by
-  have h := NativeRustcX64.Sym.byteOf_load (env := env) (r := r) (off := off) (n := n) (t := k) hk hn
+  have h := EthXmss.Model.X64.Sym.byteOf_load (env := env) (r := r) (off := off) (n := n) (t := k) hk hn
   rw [show env.base r = a by simp [Env.base, hr],
     get?_of_bytesAt hb (by omega), Option.getD_some] at h
   exact h

@@ -8,8 +8,8 @@ public import EthXmss.Proofs.X64.VerifyBytes.Stage3
 
 namespace EthXmss.Proofs.X64.VerifyBytes
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcX64 NativeRustcX64.Sym
-open NativeRustcX64.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.Xmss EthXmss.Model.X64 EthXmss.Model.X64.Sym
+open EthXmss.Model.X64.KeccakF
 open EthXmss.Asm.X64.Xmss EthXmss.Proofs.X64.Mem EthXmss.Proofs.X64.KeccakF
 open EthXmss.Proofs.X64.Update EthXmss.Proofs.X64.Finalize
 open EthXmss.Proofs.Common EthXmss.Proofs.Common.HasherBytes EthXmss.Proofs.Common.XmssModel
@@ -344,12 +344,12 @@ private theorem inner_step_spec (hp : Placed VerifyBytes.code k)
   have hrdx10 : (st10.data.regs.get64 .rdx).toNat = 344 := by rw [hm10'.regs .rdx _ rfl]; rfl
   have hmsPre : XmssMemsetPre st10.data :=
     ⟨stackOk_callee hstk hke10 hrsp10 (by decide),
-     by dsimp only [NativeRustcX64.reg]; rw [hrdi10, hrdx10]; intro j hj; rw [addr_add]; exact hke10 _ (mapped_frm hstk _ (by omega)),
-     by dsimp only [NativeRustcX64.reg]; rw [hrdi10, hrdx10]; unfold NoWrap; rw [add_toNat (by omega)]; omega,
-     by dsimp only [NativeRustcX64.reg]; rw [hrdi10, hrdx10]; exact apart_frm_callee hstk hrsp10 (by decide) (by decide)⟩
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrdi10, hrdx10]; intro j hj; rw [addr_add]; exact hke10 _ (mapped_frm hstk _ (by omega)),
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrdi10, hrdx10]; unfold NoWrap; rw [add_toNat (by omega)]; omega,
+     by dsimp only [EthXmss.Model.X64.reg]; rw [hrdi10, hrdx10]; exact apart_frm_callee hstk hrsp10 (by decide) (by decide)⟩
   refine call_then hpc10 hmemset hmsPre fun st11a hpc11a hrsp11a hmsPost => ?_
   obtain ⟨_, hfil11a, hsame11a_10, hsav11a⟩ := hmsPost
-  dsimp only [NativeRustcX64.reg] at hfil11a hsame11a_10
+  dsimp only [EthXmss.Model.X64.reg] at hfil11a hsame11a_10
   rw [hrdi10, hrdx10, hrsi10] at hfil11a; rw [hrdi10, hrdx10] at hsame11a_10
   have hke11a : Kept m0.dmem st11a.data.dmem := fun p hp' => hsav11a.2 p (hke10 p hp')
   have hsame11a_0 : SameOutside st.data.dmem st11a.data.dmem (InnerMod frm sb) := fun p hp' => by
@@ -374,7 +374,7 @@ private theorem inner_step_spec (hp : Placed VerifyBytes.code k)
     rw [hsav11a.1 .rbp (by decide)]; exact hrbp10 j hj
   have hr13_11 : st11a.data.regs.get64 .r13 = BitVec.ofNat 64 (i * 16777216) := (hsav11a.1 .r13 (by decide)).trans hr13_10
   have hr12_11 : st11a.data.regs.get64 .r12 = BitVec.ofNat 64 (pos * 16777216) := (hsav11a.1 .r12 (by decide)).trans hr12_10
-  have hholds0 : HasherHolds (NativeRustcX64.bytesOf st11a.data.dmem (frm + 200#64) 344) [] := by
+  have hholds0 : HasherHolds (EthXmss.Model.X64.bytesOf st11a.data.dmem (frm + 200#64) 344) [] := by
     have := bytesOf_of_bytesAt hfil11a; rw [List.length_replicate] at this
     rw [this]; exact holds_new
   have hadrs11a : BytesAt st11a.data.dmem (frm + 160#64) adrsB := fun j hj => by
@@ -447,7 +447,7 @@ private theorem inner_step_spec (hp : Placed VerifyBytes.code k)
   refine call_then hpc11b (hupdate []) hupd1Pre fun st12a hpc12a hrsp12a hupd1Post => ?_
   obtain ⟨hholds1, hsame12a_11b, hsav12a⟩ := hupd1Post
   rw [hrdi11b, hrsi11b, hrdx11b] at hholds1; rw [hrdi11b] at hsame12a_11b
-  have hbytesPk : NativeRustcX64.bytesOf st11b.data.dmem pk 20 = pkB.take 20 := by
+  have hbytesPk : EthXmss.Model.X64.bytesOf st11b.data.dmem pk 20 = pkB.take 20 := by
     have := bytesOf_of_bytesAt hpk11b; rwa [show (pkB.take 20).length = 20 by simp [hpkL]] at this
   rw [hbytesPk, List.nil_append] at hholds1
   have hke12a : Kept m0.dmem st12a.data.dmem := fun p hp' => hsav12a.2 p (hke11b p hp')
@@ -523,7 +523,7 @@ private theorem inner_step_spec (hp : Placed VerifyBytes.code k)
   refine call_then hpc12b (hupdate (pkB.take 20)) hupd2Pre fun st13a hpc13a hrsp13a hupd2Post => ?_
   obtain ⟨hholds2, hsame13a_12b, hsav13a⟩ := hupd2Post
   rw [hrdi12b, hrsi12b, hrdx12b] at hholds2; rw [hrdi12b] at hsame13a_12b
-  have hbytesAdrs : NativeRustcX64.bytesOf st12b.data.dmem (frm + 160#64) 22 = adrsB := by
+  have hbytesAdrs : EthXmss.Model.X64.bytesOf st12b.data.dmem (frm + 160#64) 22 = adrsB := by
     have := bytesOf_of_bytesAt hadrs12b; rwa [length_adrs] at this
   rw [hbytesAdrs] at hholds2
   have hke13a : Kept m0.dmem st13a.data.dmem := fun p hp' => hsav13a.2 p (hke12b p hp')
@@ -606,7 +606,7 @@ private theorem inner_step_spec (hp : Placed VerifyBytes.code k)
   refine call_then hpc13b (hupdate (pkB.take 20 ++ adrsB)) hupd3Pre fun st14a hpc14a hrsp14a hupd3Post => ?_
   obtain ⟨hholds3, hsame14a_13b, hsav14a⟩ := hupd3Post
   rw [hrdi13b, hrsi13b, hrdx13b] at hholds3; rw [hrdi13b] at hsame14a_13b
-  have hbytesCur : NativeRustcX64.bytesOf st13b.data.dmem (frm + 136#64) 20 = cur := by
+  have hbytesCur : EthXmss.Model.X64.bytesOf st13b.data.dmem (frm + 136#64) 20 = cur := by
     have := bytesOf_of_bytesAt hcur13b; rwa [hcurL] at this
   rw [hbytesCur] at hholds3
   have hke14a : Kept m0.dmem st14a.data.dmem := fun p hp' => hsav14a.2 p (hke13b p hp')
@@ -740,14 +740,14 @@ private theorem inner_step_spec (hp : Placed VerifyBytes.code k)
       exact get?_of_bytesAt hdig15a (by rw [XmssModel.length_hashBytes]; omega)
     by_cases h8 : j < 8
     · rw [show memByte env15 _ 0 frmM8 (144 + j) = some (byteOf (Sym.eval env15 (.load 0 552 8)) j) by interval_cases j <;> rfl]
-      sym_simp; rw [NativeRustcX64.Sym.byteOf_load (env := env15) (r := 0) (off := 552) (n := 8) h8 (by decide),
+      sym_simp; rw [EthXmss.Model.X64.Sym.byteOf_load (env := env15) (r := 0) (off := 552) (n := 8) h8 (by decide),
         show env15.base 0 = frmM8 from rfl, hget552 j hj20, Option.getD_some]
     · by_cases h16 : j < 16
       · rw [show memByte env15 _ 0 frmM8 (144 + j) = some (byteOf (Sym.eval env15 (.load 0 560 8)) (j - 8)) by interval_cases j <;> rfl]
-        sym_simp; rw [NativeRustcX64.Sym.byteOf_load (env := env15) (r := 0) (off := 560) (n := 8) (by omega) (by decide),
+        sym_simp; rw [EthXmss.Model.X64.Sym.byteOf_load (env := env15) (r := 0) (off := 560) (n := 8) (by omega) (by decide),
           show env15.base 0 = frmM8 from rfl, show 560 + (j - 8) = 552 + j by omega, hget552 j hj20, Option.getD_some]
       · rw [show memByte env15 _ 0 frmM8 (144 + j) = some (byteOf (Sym.eval env15 (.load 0 568 4)) (j - 16)) by interval_cases j <;> rfl]
-        sym_simp; rw [NativeRustcX64.Sym.byteOf_load (env := env15) (r := 0) (off := 568) (n := 4) (by omega) (by decide),
+        sym_simp; rw [EthXmss.Model.X64.Sym.byteOf_load (env := env15) (r := 0) (off := 568) (n := 4) (by omega) (by decide),
           show env15.base 0 = frmM8 from rfl, show 568 + (j - 16) = 552 + j by omega, hget552 j hj20, Option.getD_some]
   · intro p hp'
     rw [hm15'.get?_mem0 hwf15 (by
@@ -1029,16 +1029,16 @@ theorem stage4_chains_spec (hp : Placed VerifyBytes.code k)
       exact get?_of_bytesAt hcur (by omega)
     have hrcx7a : ∀ t < 8, byteOf (st7a.data.regs.get64 .rcx) t = val.getD t 0 := fun t ht => by
       rw [hm7a'.regs .rcx _ rfl]; sym_simp
-      rw [NativeRustcX64.Sym.byteOf_load (env := env7a) (r := 0) (off := 144) (n := 8) ht (by decide),
+      rw [EthXmss.Model.X64.Sym.byteOf_load (env := env7a) (r := 0) (off := 144) (n := 8) ht (by decide),
         show env7a.base 0 = frmM8 from rfl, hvalBytes t (by omega), Option.getD_some]
     have hrdx7a : ∀ t < 8, byteOf (st7a.data.regs.get64 .rdx) t = val.getD (8 + t) 0 := fun t ht => by
       rw [hm7a'.regs .rdx _ rfl]; sym_simp
-      rw [NativeRustcX64.Sym.byteOf_load (env := env7a) (r := 0) (off := 152) (n := 8) ht (by decide),
+      rw [EthXmss.Model.X64.Sym.byteOf_load (env := env7a) (r := 0) (off := 152) (n := 8) ht (by decide),
         show env7a.base 0 = frmM8 from rfl, show 152 + t = 144 + (8 + t) by omega,
         hvalBytes (8 + t) (by omega), Option.getD_some]
     have hrax7a : ∀ t < 4, byteOf (st7a.data.regs.get64 .rax) t = val.getD (16 + t) 0 := fun t ht => by
       rw [hm7a'.regs .rax _ rfl]; sym_simp
-      rw [NativeRustcX64.Sym.byteOf_load (env := env7a) (r := 0) (off := 160) (n := 4) ht (by decide),
+      rw [EthXmss.Model.X64.Sym.byteOf_load (env := env7a) (r := 0) (off := 160) (n := 4) ht (by decide),
         show env7a.base 0 = frmM8 from rfl, show 160 + t = 144 + (16 + t) by omega,
         hvalBytes (16 + t) (by omega), Option.getD_some]
     -- b7b

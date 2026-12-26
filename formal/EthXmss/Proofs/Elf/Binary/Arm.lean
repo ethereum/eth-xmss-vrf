@@ -9,10 +9,10 @@ public import EthXmss.Proofs.Elf.Binary.Layout
 # Layout soundness proofs for linked AArch64 ELF binaries
 -/
 
-namespace NativeRustcArm.BinaryBridge
+namespace EthXmss.Model.Arm.BinaryBridge
 
-open NativeRustc.ElfWitness
-open NativeRustcArm
+open EthXmss.Model.ElfWitness
+open EthXmss.Model.Arm
 
 public section
 
@@ -64,7 +64,7 @@ theorem ArmElfLayout.structuralOk_layout (spec : ArmElfSpec) (lay : ArmElfLayout
     let host := mkArmHost spec lay hst
     (∀ i (hi : i < spec.codeFns.length), ∃ k, @Placed host spec.codeFns[i].2 k) ∧
     (∀ j (hj : j < spec.rodataSecs.length),
-      @Labels.label (@NativeRustcArm.instLabelsOfHost host) spec.rodataSecs[j].1 =
+      @Labels.label (@EthXmss.Model.Arm.instLabelsOfHost host) spec.rodataSecs[j].1 =
         Int64.ofNat (lay.rodataAddrs.getD j 0)) := by
   dsimp only
   have hst' := hst
@@ -104,10 +104,10 @@ theorem ArmElfLayout.structuralOk_layout (spec : ArmElfSpec) (lay : ArmElfLayout
     obtain ⟨hk0, hget0⟩ := isInfixAt_getElem hinf hlen0
     have hfind : host.prog.findIdx? (· = .label spec.rodataSecs[j].1) = some (flatOffsetOf secs m) := by
       simpa [Nat.add_zero] using findIdx?_label_of_nodup host.prog hnodup hk0 (hget0.trans hl0)
-    have hlbl : @Labels.label (@NativeRustcArm.instLabelsOfHost host) spec.rodataSecs[j].1 =
-        @NativeRustcArm.Host.addrOf host (flatOffsetOf secs m) :=
+    have hlbl : @Labels.label (@EthXmss.Model.Arm.instLabelsOfHost host) spec.rodataSecs[j].1 =
+        @EthXmss.Model.Arm.Host.addrOf host (flatOffsetOf secs m) :=
       @label_eq_addrOf host spec.rodataSecs[j].1 (flatOffsetOf secs m) hfind
-    have haddr : @NativeRustcArm.Host.addrOf host (flatOffsetOf secs m) = Int64.ofNat secs[m].vaddr :=
+    have haddr : @EthXmss.Model.Arm.Host.addrOf host (flatOffsetOf secs m) = Int64.ofNat secs[m].vaddr :=
       flatSecsOk_addrOf (lay.flatLayout spec) (.int64 0) secs rfl hflatOk hm
     have hgetD : lay.rodataAddrs.getD j 0 = lay.rodataAddrs[j] := by
       have hj' : j < lay.rodataAddrs.length := by omega
@@ -124,7 +124,7 @@ theorem verifyArmElf_layout (spec : ArmElfSpec) (elfBytes : ByteArray) (lay : Ar
     let host := mkArmHost spec lay hst
     (∀ i (hi : i < spec.codeFns.length), ∃ k, @Placed host spec.codeFns[i].2 k) ∧
     (∀ j (hj : j < spec.rodataSecs.length),
-      @Labels.label (@NativeRustcArm.instLabelsOfHost host) spec.rodataSecs[j].1 =
+      @Labels.label (@EthXmss.Model.Arm.instLabelsOfHost host) spec.rodataSecs[j].1 =
         Int64.ofNat (lay.rodataAddrs.getD j 0)) :=
   ArmElfLayout.structuralOk_layout spec lay (verifyArmElf_structuralOk hok)
 
@@ -148,4 +148,4 @@ theorem checkLinkedElfArm_verify {spec : ArmElfSpec} {elfBytes : ByteArray}
 
 end
 
-end NativeRustcArm.BinaryBridge
+end EthXmss.Model.Arm.BinaryBridge

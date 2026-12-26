@@ -12,7 +12,7 @@ the x86-64 and AArch64 leanVRF assembly proofs (`EthVRF/Proofs/{X64,Arm,VrfAsm}/
 
 namespace EthVRF.Proofs.Common
 
-open NativeRustc VrfAsm.Statement
+open EthXmss.Model VrfAsm.Statement
 
 public section
 

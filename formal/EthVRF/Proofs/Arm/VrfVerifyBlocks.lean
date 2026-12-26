@@ -13,7 +13,7 @@ meta import EthVRF.Asm.Arm.Rodata
 
 namespace EthVRF.Proofs.Arm.VrfVerify
 
-open NativeRustcArm.Sym EthVRF.Asm.Arm.Vrf
+open EthXmss.Model.Arm.Sym EthVRF.Asm.Arm.Vrf
 
 set_option Elab.async false
 

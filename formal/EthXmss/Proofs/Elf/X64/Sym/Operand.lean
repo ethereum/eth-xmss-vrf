@@ -13,7 +13,7 @@ Kraken's: register writes of each width (`Match.setR`), register or memory opera
 `store_All`), shift counts (`Match.count`).
 -/
 
-namespace NativeRustcX64.Sym
+namespace EthXmss.Model.X64.Sym
 
 public section
 
@@ -229,4 +229,4 @@ theorem Match.bitOffset (hm : Match env S m) {w : Width} {o : BitOffset w} {v : 
 
 end
 
-end NativeRustcX64.Sym
+end EthXmss.Model.X64.Sym

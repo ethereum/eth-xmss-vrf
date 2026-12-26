@@ -14,9 +14,9 @@ describes at the block's address, inevitably reaches a state `S'` describes, at 
 `Sym.match_init`: the initial symbolic state of a machine state describes it.
 -/
 
-namespace NativeRustcArm.Sym
+namespace EthXmss.Model.Arm.Sym
 
-open NativeRustcArm
+open EthXmss.Model.Arm
 
 public section
 
@@ -207,4 +207,4 @@ theorem match_init [Labels] {env : Env} {regions : List (Nat × Bool)} {sp₀ : 
 
 end
 
-end NativeRustcArm.Sym
+end EthXmss.Model.Arm.Sym

@@ -18,7 +18,7 @@ memory outside `out`, `h`, and `[rsp - 304, rsp)`, and preserves callee-saved re
 
 namespace EthXmss.Proofs.X64.Finalize
 
-open NativeRustc NativeRustc.Keccak NativeRustcX64 NativeRustcX64.Sym NativeRustcX64.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.X64 EthXmss.Model.X64.Sym EthXmss.Model.X64.KeccakF
 open EthXmss.Asm.X64.Xmss EthXmss.Proofs.X64.Mem EthXmss.Proofs.X64.KeccakF
 open EthXmss.Proofs.Common EthXmss.Proofs.Common.HasherBytes
 
@@ -39,7 +39,7 @@ def FinalizePre [Labels] (a : List UInt8) (m : MachineData) : Prop :=
   Mapped m.dmem h 344 ∧ NoWrap h 344 ∧
   Apart h 344 sb (finalizeStack + 8) ∧
   Apart xmssRcAddr 192 h 344 ∧
-  HasherHolds (NativeRustcX64.bytesOf m.dmem h 344) a ∧
+  HasherHolds (EthXmss.Model.X64.bytesOf m.dmem h 344) a ∧
   Mapped m.dmem out 32 ∧ NoWrap out 32 ∧
   Apart out 32 sb (finalizeStack + 8) ∧
   Apart h 344 out 32
@@ -82,11 +82,11 @@ private theorem b1c_next : Finalize.b1Offset + 2 + b1c.length = Finalize.b2Offse
   decide +kernel
 
 private theorem getD_bytesOf (d : DataMem) (a : BitVec 64) {n i : Nat} (hi : i < n) :
-    (NativeRustcX64.bytesOf d a n).getD i 0 = (d.get? (a + BitVec.ofNat 64 i)).getD 0 := by
-  simp [NativeRustcX64.bytesOf, List.getD_eq_getElem?_getD, hi]
+    (EthXmss.Model.X64.bytesOf d a n).getD i 0 = (d.get? (a + BitVec.ofNat 64 i)).getD 0 := by
+  simp [EthXmss.Model.X64.bytesOf, List.getD_eq_getElem?_getD, hi]
 
 private theorem wordAt_of_holds {d : DataMem} {h : BitVec 64} {a : List UInt8}
-    (hmap : Mapped d h 344) (hh : HasherHolds (NativeRustcX64.bytesOf d h 344) a) :
+    (hmap : Mapped d h 344) (hh : HasherHolds (EthXmss.Model.X64.bytesOf d h 344) a) :
     WordAt d (h + 336#64) (BitVec.ofNat 64 (a.length % 136)) := by
   obtain ⟨rest, hr, hbytes⟩ := hh
   intro j hj
@@ -155,7 +155,7 @@ theorem finalize_spec (hp : Placed Finalize.code k)
   set sb := stackBelow m0 finalizeStack
   set frm := stackBelow m0 24
   set b0 := stackBelow m0 32
-  set H0 := NativeRustcX64.bytesOf m0.dmem h 344
+  set H0 := EthXmss.Model.X64.bytesOf m0.dmem h 344
   set pos := a.length % 136
   have hposLt : pos < 136 := Nat.mod_lt _ (by decide)
   have hsp304 : 304 ≤ (rspOf m0).toNat := hstk.1
@@ -279,7 +279,7 @@ theorem finalize_spec (hp : Placed Finalize.code k)
       rw [add_toNat (by omega), sub_toNat (by omega)]; omega
   refine call_then hpc0 hmemset hmsPre fun st1 hpc1 hrsp1 hmsPost => ?_
   obtain ⟨-, hfil1, hsame1_0, hsav1⟩ := hmsPost
-  dsimp only [NativeRustcX64.reg] at hfil1 hsame1_0
+  dsimp only [EthXmss.Model.X64.reg] at hfil1 hsame1_0
   rw [hrdi0, hrsi0, hrdx0N] at hfil1
   rw [hrdi0, hrdx0N, show stackBelow st0.data 8 = b0 - 8#64 by unfold stackBelow; rw [hrsp0]] at hsame1_0
   have hpc1a : st1.pc = Host.addrOf (k + Finalize.b1Offset) := by
@@ -383,7 +383,7 @@ theorem finalize_spec (hp : Placed Finalize.code k)
       (st1b.data.dmem.get? (h + BitVec.ofNat 64 (200 + j))).getD 0 =
         (finalBlock ((H0.drop 200).take pos)).getD j 0 := fun j hj => by
     have htailLen : ((H0.drop 200).take pos).length = pos := by
-      simp [H0, NativeRustcX64.bytesOf]; omega
+      simp [H0, EthXmss.Model.X64.bytesOf]; omega
     rw [getD_finalBlock _ (by omega) hj, htailLen]
     have htailGet : ∀ t < pos, ((H0.drop 200).take pos).getD t 0 =
         (m0.dmem.get? (h + BitVec.ofNat 64 (200 + t))).getD 0 := fun t ht => by
@@ -493,11 +493,11 @@ theorem finalize_spec (hp : Placed Finalize.code k)
       change byteOf (env1c.load 1 wOff 8 ^^^ env1c.load 1 bOff 8) t = _
       rw [byteOf_xor_u64, byteOf_load ht (by decide), byteOf_load ht (by decide), hwOff, hbOff]; rfl
     interval_cases q <;> exact hbyteEq hm1c' _ _ rfl rfl rfl
-  have hxor200 : NativeRustcX64.bytesOf st1c.data.dmem h 200 =
+  have hxor200 : EthXmss.Model.X64.bytesOf st1c.data.dmem h 200 =
       xorBlock (H0.take 200) (finalBlock ((H0.drop 200).take pos)) := by
-    apply ext_getD (by simp [NativeRustcX64.bytesOf, xorBlock, length_stateBytes])
+    apply ext_getD (by simp [EthXmss.Model.X64.bytesOf, xorBlock, length_stateBytes])
     intro j hj
-    have hj200 : j < 200 := by simpa [NativeRustcX64.bytesOf] using hj
+    have hj200 : j < 200 := by simpa [EthXmss.Model.X64.bytesOf] using hj
     rw [getD_bytesOf _ _ hj200, getD_xorBlock _ _ hj200]
     have hstGet : (H0.take 200).getD j 0 = (m0.dmem.get? (h + BitVec.ofNat 64 j)).getD 0 := by
       rw [List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hj200, ← List.getD_eq_getElem?_getD,

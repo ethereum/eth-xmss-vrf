@@ -18,7 +18,7 @@ Proves:
 
 namespace EthVRF.Proofs.Arm.VrfVerifyChecked
 
-open NativeRustc NativeRustcArm NativeRustcArm.Sym NativeRustcArm.KeccakF
+open EthXmss.Model EthXmss.Model.Arm EthXmss.Model.Arm.Sym EthXmss.Model.Arm.KeccakF
 open EthVRF.Asm.Arm.Vrf EthVRF.Proofs.Arm.Mem EthVRF.Proofs.Arm.VrfVerify EthVRF.Proofs.Common
 open VrfAsm.Statement VrfAsm.Statement.Arm
 

@@ -16,7 +16,7 @@ stack frame below entry RSP, and preserves callee-saved registers.
 
 namespace EthVRF.Proofs.X64.Shake256
 
-open NativeRustc NativeRustcX64 NativeRustcX64.Sym NativeRustcX64.KeccakF
+open EthXmss.Model EthXmss.Model.X64 EthXmss.Model.X64.Sym EthXmss.Model.X64.KeccakF
 open EthVRF.Asm.X64.Vrf EthVRF.Proofs.X64.Mem EthVRF.Proofs.X64.KeccakF EthVRF.Proofs.X64.Update
 open EthVRF.Proofs.Common
 
@@ -451,10 +451,10 @@ private theorem loop_step (hp : Placed Shake256.code k)
     rw [addr_add, hfrmUnch (344 + i) (.inl (by omega)) (by omega), ← addr_add]
     exact hI.stateZero i (by rw [List.length_replicate]; exact hi)
   have hpNw' : curP.1.toNat + curP.2.length ≤ 2 ^ 64 := hpNw
-  have hcurUnch : NativeRustcX64.bytesOf st2.data.dmem curP.1 curP.2.length = curP.2 := by
-    apply List.ext_getElem (by simp [NativeRustcX64.bytesOf])
+  have hcurUnch : EthXmss.Model.X64.bytesOf st2.data.dmem curP.1 curP.2.length = curP.2 := by
+    apply List.ext_getElem (by simp [EthXmss.Model.X64.bytesOf])
     intro i hi1 hi2
-    simp only [NativeRustcX64.bytesOf, List.getElem_map, List.getElem_range]
+    simp only [EthXmss.Model.X64.bytesOf, List.getElem_map, List.getElem_range]
     rw [hsame2 _ (fun hr => by
       rw [inRange_iff hsbNw1008, add_toNat (by omega)] at hr
       omega), hpBytes i hi2, Option.getD_some]
@@ -624,7 +624,7 @@ private theorem prologue_and_loop (hp : Placed Shake256.code k)
   have hr14_0 : st0.data.regs.get64 .r14 = partsPtr + BitVec.ofNat 64 (16 * parts.length) := by
     have h' := hm0'.regs .r14 _ rfl
     simp only [Sym.eval, BinOp.apply, low_W64, ext_W64, Env.ofMachine_regs, env0, hcnt,
-      NativeRustcX64.KeccakF.shiftCount_lit (by decide : 4 < 64)] at h'
+      EthXmss.Model.X64.KeccakF.shiftCount_lit (by decide : 4 < 64)] at h'
     rw [h']
     congr 1
     apply BitVec.eq_of_toNat_eq
@@ -658,7 +658,7 @@ private theorem prologue_and_loop (hp : Placed Shake256.code k)
       rw [hrdi0, hrdx0, hrsp0]; unfold Apart; rw [add_toNat (by omega), hfrmN, hb0N]; simp
   refine call_then hpc0 hmemset hms0Pre fun st1 hpc1 hrsp1 hms0Post => ?_
   obtain ⟨-, hzero1, hsame1_0, hsav1⟩ := hms0Post
-  dsimp only [NativeRustcX64.reg] at hzero1 hsame1_0
+  dsimp only [EthXmss.Model.X64.reg] at hzero1 hsame1_0
   rw [hrdi0, hrsi0, hrdx0] at hzero1
   rw [hrdi0, hrdx0] at hsame1_0
   have hpc1' : st1.pc = Host.addrOf (k + Shake256.b1Offset) := by
@@ -845,7 +845,7 @@ private theorem finalize_step (hp : Placed Shake256.code k)
       rw [hrdi4, hrdx4, hrsp4, show (344#64).toNat = 344 from rfl]; unfold Apart; omega
   refine call_then hpc4 hmemcpy hmcPre4 fun st5 hpc5 hrsp5 hmcPost4 => ?_
   obtain ⟨-, hcop5, hsame5_4, hsav5⟩ := hmcPost4
-  dsimp only [NativeRustcX64.reg] at hcop5 hsame5_4
+  dsimp only [EthXmss.Model.X64.reg] at hcop5 hsame5_4
   rw [hrdi4, hrsi4, hrdx4, show (344#64).toNat = 344 from rfl] at hcop5
   rw [hrdi4, hrdx4, show (344#64).toNat = 344 from rfl] at hsame5_4
   have hpc5' : st5.pc = Host.addrOf (k + Shake256.b5Offset) := by
@@ -863,8 +863,8 @@ private theorem finalize_step (hp : Placed Shake256.code k)
   -- What is now in [frm, frm + 344)?
   have hcopyByte5 : ∀ i < 344,
       st5.data.dmem.get? (frm + BitVec.ofNat 64 i) = stL.data.dmem.get? (frm + BitVec.ofNat 64 (344 + i)) := fun i hi => by
-    have hc := hcop5 i (by simp [NativeRustcX64.bytesOf, hi])
-    simp only [NativeRustcX64.bytesOf, List.getElem_map, List.getElem_range] at hc
+    have hc := hcop5 i (by simp [EthXmss.Model.X64.bytesOf, hi])
+    simp only [EthXmss.Model.X64.bytesOf, List.getElem_map, List.getElem_range] at hc
     rw [hc, hsame4_L _ (by
       rw [inRange_iff (by unfold NoWrap at hb0Nw; omega), addr_add, add_toNat (by omega)]; omega),
       addr_add]
@@ -982,7 +982,7 @@ private theorem finalize_step (hp : Placed Shake256.code k)
       rw [add_toNat (by omega)]; omega
   refine call_then hpc5b hmemset hms5Pre fun st6 hpc6 hrsp6 hms5Post => ?_
   obtain ⟨-, hpadZ6, hsame6_5b, hsav6⟩ := hms5Post
-  dsimp only [NativeRustcX64.reg] at hpadZ6 hsame6_5b
+  dsimp only [EthXmss.Model.X64.reg] at hpadZ6 hsame6_5b
   rw [hrdi5b, hrsi5b, hrdx5bN] at hpadZ6
   rw [hrdi5b, hrdx5bN] at hsame6_5b
   have hpc6' : st6.pc = Host.addrOf (k + Shake256.b6Offset) := by
@@ -1189,11 +1189,11 @@ private theorem finalize_step (hp : Placed Shake256.code k)
       rw [show b0 + BitVec.ofNat 64 (208 + 8 * j + t) = frm + BitVec.ofNat 64 (200 + (8 * j + t)) by
         rw [← hb0Add8, addr_add]; congr 2; omega, hblock6b (8 * j + t) (by omega)]; rfl
     interval_cases j <;> exact hbyteEq hm6c' _ _ rfl rfl rfl
-  have hkfInput : NativeRustcX64.bytesOf st6c.data.dmem frm 200 = EthVRF.Shake.padBlock msg ++ List.replicate 64 0 := by
-    apply List.ext_getElem (by simp [NativeRustcX64.bytesOf, padBlock_length hmsgLt])
+  have hkfInput : EthXmss.Model.X64.bytesOf st6c.data.dmem frm 200 = EthVRF.Shake.padBlock msg ++ List.replicate 64 0 := by
+    apply List.ext_getElem (by simp [EthXmss.Model.X64.bytesOf, padBlock_length hmsgLt])
     intro i hi1 hi2
-    have hi200 : i < 200 := by simpa [NativeRustcX64.bytesOf] using hi1
-    simp only [NativeRustcX64.bytesOf, List.getElem_map, List.getElem_range]
+    have hi200 : i < 200 := by simpa [EthXmss.Model.X64.bytesOf] using hi1
+    simp only [EthXmss.Model.X64.bytesOf, List.getElem_map, List.getElem_range]
     by_cases h136 : i < 136
     · have hw := hwordXor (i / 8) (by omega) (i % 8) (by omega)
       rw [show 8 * (i / 8) + i % 8 = i by omega] at hw
@@ -1318,9 +1318,9 @@ private theorem finalize_step (hp : Placed Shake256.code k)
     dsimp only [b0, stackBelow]; rw [BitVec.sub_add_cancel]
   · -- Output bytes = LeanVrf.shake40 msg!
     rw [shake40_short_pad hmsgLt]
-    have hkfLen : (NativeRustc.Keccak.keccakF (EthVRF.Shake.padBlock msg ++ List.replicate 64 0)).length = 200 := by
-      simp [NativeRustc.Keccak.keccakF, NativeRustc.Keccak.length_stateBytes]
-    generalize NativeRustc.Keccak.keccakF (EthVRF.Shake.padBlock msg ++ List.replicate 64 0) = kfOut at hkfOut hkfLen ⊢
+    have hkfLen : (EthXmss.Model.Keccak.keccakF (EthVRF.Shake.padBlock msg ++ List.replicate 64 0)).length = 200 := by
+      simp [EthXmss.Model.Keccak.keccakF, EthXmss.Model.Keccak.length_stateBytes]
+    generalize EthXmss.Model.Keccak.keccakF (EthVRF.Shake.padBlock msg ++ List.replicate 64 0) = kfOut at hkfOut hkfLen ⊢
     intro i hi
     have hlen40 : (kfOut.take 40).length = 40 := by simp [hkfLen]
     rw [hlen40] at hi

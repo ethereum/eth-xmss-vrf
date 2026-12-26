@@ -1,4 +1,4 @@
-import EthXmss.Proofs.NativeRustc.Xmss.Verify
+import EthXmss.Proofs.Model.Xmss.Verify
 import EthXmss.Proofs.Fast.Keccak
 import EthXmss.Proofs.Fast.Copy
 
@@ -12,8 +12,8 @@ Evaluates the expression of the `XmssAsm.Statement` theorems' return value:
 ```
 LeanXmss.verify ⟨pk⟩ ⟨msg⟩ ⟨sig⟩
 ```
-and cross-checks it against `NativeRustc.Xmss.xmssVerifyBytes pk msg sig` (which
-`NativeRustc.Xmss.xmssVerifyBytes_eq_verify` proves equal) on
+and cross-checks it against `EthXmss.Model.Xmss.xmssVerifyBytes pk msg sig` (which
+`EthXmss.Model.Xmss.xmssVerifyBytes_eq_verify` proves equal) on
 `tests/lean_xmss/known_answer.hex` (valid), every line of
 `known_answer_rejects.hex` (each rejected), and the known answer with one byte changed at each
 place of `derivedRejects` (each rejected).
@@ -53,7 +53,7 @@ def checkVector (label : String) (pk msg sig : List UInt8) (expected : Bool) : I
   let some gotSpec := statementVerify pk msg sig
     | do IO.eprintln s!"{label}: not a 40-byte key, a 40-byte message and a 2264-byte signature"
          return false
-  let gotModel := NativeRustc.Xmss.xmssVerifyBytes pk msg sig
+  let gotModel := EthXmss.Model.Xmss.xmssVerifyBytes pk msg sig
   let ok := gotSpec == expected && gotModel == expected
   IO.println s!"{label}: spec={gotSpec} model={gotModel} expected={expected} ({if ok then "ok" else "MISMATCH"})"
   return ok

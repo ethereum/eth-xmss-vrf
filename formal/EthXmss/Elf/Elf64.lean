@@ -29,7 +29,7 @@ Provides:
   `ET_EXEC` whose relocation sections it cannot rule out.
 -/
 
-namespace NativeRustc.Binary
+namespace EthXmss.Model.Binary
 
 @[expose] public section
 
@@ -927,4 +927,4 @@ end Elf64
 
 end
 
-end NativeRustc.Binary
+end EthXmss.Model.Binary

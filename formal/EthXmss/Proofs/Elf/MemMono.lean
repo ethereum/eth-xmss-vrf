@@ -12,7 +12,7 @@ and that `Mem.storeBytes` and `Mem.storeInt` on already-mapped bytes preserve su
 exact mapped domain, and every byte outside the sub-memory's domain (`MemFrame`).
 -/
 
-namespace NativeRustc
+namespace EthXmss.Model
 
 @[expose] public section
 
@@ -207,4 +207,4 @@ theorem storeInt_frame {d₀ d₂₀ d₁ d₂ : Mem 64} (hf : MemFrame d₀ d�
 
 end
 
-end NativeRustc
+end EthXmss.Model

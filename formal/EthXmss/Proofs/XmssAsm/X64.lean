@@ -19,7 +19,7 @@ public section
 namespace XmssAsm.X64
 
 open XmssAsm.Statement XmssAsm.Statement.X64 XmssAsm.Statement.BinaryX64
-open NativeRustcX64 NativeRustcX64.BinaryBridge
+open EthXmss.Model.X64 EthXmss.Model.X64.BinaryBridge
 open EthXmss.Proofs.X64.XmssVerify EthXmss.Proofs.Common
 
 /-- **Confinement and full-memory correctness of x86-64 `xmss_verify` (invalid and valid inputs).** -/
@@ -31,7 +31,7 @@ theorem xmss_verify :
   have ⟨_, hev⟩ := verify_invalid hp initState retAddr errCode hsp8 hRetAddr hErr
   refine Eventually.mono (Eventually.frame_restrict hev) ?_
   intro st₂ ⟨d₁', hframe, hpc, hrsp, hrax, hdmem, ⟨hsavedRegs, _⟩, hzmms, hdf⟩
-  have hd1 : d₁' = NativeRustc.restrictMemory initState.dmem [(rspOf initState, retAddrSize)] := hdmem
+  have hd1 : d₁' = EthXmss.Model.restrictMemory initState.dmem [(rspOf initState, retAddrSize)] := hdmem
   subst hd1
   exact ⟨hpc, hrsp, hrax, frame_dmemUnchanged hframe,
     ⟨hsavedRegs, frame_memKept hframe⟩, hzmms, hdf⟩

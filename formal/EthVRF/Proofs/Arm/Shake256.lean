@@ -17,7 +17,7 @@ callee-saved registers and SP.
 
 namespace EthVRF.Proofs.Arm.Shake256
 
-open NativeRustc NativeRustc.Keccak NativeRustcArm NativeRustcArm.Sym NativeRustcArm.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.Arm EthXmss.Model.Arm.Sym EthXmss.Model.Arm.KeccakF
 open EthVRF.Asm.Arm.Vrf EthVRF.Proofs.Arm.Mem EthVRF.Proofs.Arm.KeccakF EthVRF.Proofs.Arm.Update
 open EthVRF.Proofs.Common
 
@@ -285,11 +285,11 @@ private theorem run_update_part [Host] {k : Nat}
   rw [hx0_1, hx2Nat, hsbU, hd1] at hsame2_1
   rw [hx0_1, hx2Nat] at hpos2
   rw [addr_add] at hpos2
-  have hpartBytes : NativeRustcArm.bytesOf st.dmem (parts[idx]'hidx).1 (parts[idx]'hidx).2.length =
+  have hpartBytes : EthXmss.Model.Arm.bytesOf st.dmem (parts[idx]'hidx).1 (parts[idx]'hidx).2.length =
       (parts[idx]'hidx).2 := by
-    apply List.ext_getElem (by simp [NativeRustcArm.bytesOf])
+    apply List.ext_getElem (by simp [EthXmss.Model.Arm.bytesOf])
     intro i hi1 hi2
-    simp only [NativeRustcArm.bytesOf, List.getElem_map, List.getElem_range]
+    simp only [EthXmss.Model.Arm.bytesOf, List.getElem_map, List.getElem_range]
     rw [hsame _ (by rw [inRange_iff hsbNw, add_toNat (by omega)]; omega), hpB i hi2, Option.getD_some]
   rw [hpartBytes] at hcop2
   have hsame2_sub : ∀ p, ¬InRange (frm + BitVec.ofNat 64 (208 + acc.length)) (parts[idx]'hidx).2.length p →
@@ -1122,12 +1122,12 @@ private theorem finalize_phase [Host] {k : Nat}
   obtain ⟨hkfOut, hsame11_10, hsav11⟩ := hkfPost
   rw [hx0_10, hd10] at hkfOut
   rw [hx0_10, hsbK, hd10] at hsame11_10
-  have hbytesIn : NativeRustcArm.bytesOf st9.data.dmem (frm + 8#64) 200 = EthVRF.Shake.padBlock msg ++ List.replicate 64 0 := by
+  have hbytesIn : EthXmss.Model.Arm.bytesOf st9.data.dmem (frm + 8#64) 200 = EthVRF.Shake.padBlock msg ++ List.replicate 64 0 := by
     have hlen200 : (EthVRF.Shake.padBlock msg ++ List.replicate 64 0).length = 200 := by
       rw [List.length_append, padBlock_length (by omega), List.length_replicate]
-    apply List.ext_getElem (by rw [NativeRustcArm.bytesOf, List.length_map, List.length_range, hlen200])
+    apply List.ext_getElem (by rw [EthXmss.Model.Arm.bytesOf, List.length_map, List.length_range, hlen200])
     intro i hi1 hi2
-    simp only [NativeRustcArm.bytesOf, List.getElem_map, List.getElem_range]
+    simp only [EthXmss.Model.Arm.bytesOf, List.getElem_map, List.getElem_range]
     rw [hst9_in i hi2, Option.getD_some]
   rw [hbytesIn] at hkfOut
   have hshake40Eq : LeanVrf.shake40 msg = (keccakF (EthVRF.Shake.padBlock msg ++ List.replicate 64 0)).take 40 :=

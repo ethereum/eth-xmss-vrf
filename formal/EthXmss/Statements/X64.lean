@@ -26,7 +26,7 @@ Proved in `EthXmss/Proofs/XmssAsm/X64.lean` under Lean's three standard axioms.
 
 namespace XmssAsm.Statement.X64
 
-open NativeRustc NativeRustcX64 EthXmss.Protocol.KeccakHash XmssAsm.Statement
+open EthXmss.Model EthXmss.Model.X64 EthXmss.Protocol.KeccakHash XmssAsm.Statement
 open EthXmss.Asm.X64.Xmss
 
 /-- Label of the 192-byte Keccak-f[1600] round constants table in `.rodata`. -/

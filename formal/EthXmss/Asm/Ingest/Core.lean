@@ -596,9 +596,7 @@ def ingestScheme (arch : Arch I C) (env : Environment) (names : Std.HashMap Stri
 /-- The module a generated file's import names: the generated modules live under
 `EthXmss.Asm.{X64,Arm}`. -/
 def importName (mod : String) : String :=
-  if mod.startsWith "Kraken." || mod.startsWith "EthXmss." then mod
-  else if mod.startsWith "NativeRustcX64." then "EthXmss.Asm.X64." ++ (mod.drop 15).toString
-  else if mod.startsWith "NativeRustcArm." then "EthXmss.Asm.Arm." ++ (mod.drop 15).toString
+  if mod.startsWith "Kraken." || mod.startsWith "EthXmss." || mod.startsWith "EthVRF." then mod
   else "EthXmss." ++ mod
 
 def header (doc : String) (imports : List String) : String :=

@@ -8,7 +8,7 @@ public import EthXmss.Elf.DecodeArm
 /-!
 # Linked-ELF layout bridge for AArch64
 
-Connects raw linked AArch64 ELF bytes (`ByteArray`) to a concrete `NativeRustcArm.Host` instance
+Connects raw linked AArch64 ELF bytes (`ByteArray`) to a concrete `EthXmss.Model.Arm.Host` instance
 via the pure Lean ELF64 parser (`Elf.Binary.Elf64`), 32-bit scalar AArch64 decoder
 (`Elf.Binary.DecodeArm`), and `Elf.ElfWitness` (address-sorted sections with `.word` gap fillers):
 
@@ -27,12 +27,12 @@ via the pure Lean ELF64 parser (`Elf.Binary.Elf64`), 32-bit scalar AArch64 decod
   discovered layout with `verifyArmElf`.
 -/
 
-namespace NativeRustcArm.BinaryBridge
+namespace EthXmss.Model.Arm.BinaryBridge
 
-open NativeRustc.Binary.Elf64
-open NativeRustc.Binary.Arm
-open NativeRustc.ElfWitness
-open NativeRustcArm
+open EthXmss.Model.Binary.Elf64
+open EthXmss.Model.Binary.Arm
+open EthXmss.Model.ElfWitness
+open EthXmss.Model.Arm
 
 @[expose] public section
 
@@ -111,7 +111,7 @@ abbrev functionAlign : Nat := 4
 /-- Check ELF bytes, segment permissions, decoded AArch64 instructions, and `.rodata` bytes. -/
 def verifyArmElfBytes (spec : ArmElfSpec) (elfBytes : ByteArray) (lay : ArmElfLayout)
     (allowAdrpRelax : Bool := false) : Except String Unit := do
-  let elf ← NativeRustc.Binary.Elf64.parse elfBytes
+  let elf ← EthXmss.Model.Binary.Elf64.parse elfBytes
   if elf.ehdr.eMachine != EM_AARCH64 then
     throw s!"expected EM_AARCH64 (0xB7), got {hexNat elf.ehdr.eMachine.toNat}"
   if !elf.loadSegmentsDisjoint AARCH64_PAGE_SIZE then
@@ -172,10 +172,10 @@ theorem verifyArmElf_bytes {spec : ArmElfSpec} {elfBytes : ByteArray} {lay : Arm
   rw [verifyArmElf_structuralOk hok] at hok
   simpa using hok
 
-/-- Construct a valid `NativeRustcArm.Host` from any structurally certified AArch64 layout. -/
+/-- Construct a valid `EthXmss.Model.Arm.Host` from any structurally certified AArch64 layout. -/
 @[expose, instance_reducible]
 def mkArmHost (spec : ArmElfSpec) (lay : ArmElfLayout) (hst : lay.structuralOk spec = true) :
-    NativeRustcArm.Host where
+    EthXmss.Model.Arm.Host where
   prog := lay.flatProg spec
   layout := lay.flatLayout spec
   addr_determines_offset := by
@@ -189,4 +189,4 @@ def mkArmHost (spec : ArmElfSpec) (lay : ArmElfLayout) (hst : lay.structuralOk s
 
 end
 
-end NativeRustcArm.BinaryBridge
+end EthXmss.Model.Arm.BinaryBridge

@@ -12,13 +12,17 @@ shared 64-bit memory predicates (`EthXmss.Model.Memory`): laid-out program host 
 register/stack preservation, program placement (`Placed`), and `.rodata` table lookup (`tableAt`).
 -/
 
-namespace NativeRustcArm
+namespace EthXmss.Model.Arm
 
 @[expose] public section
 
-export NativeRustc (Kept Mapped BytesAt InRange SameOutside NoWrap Apart)
+export EthXmss.Model (Kept Mapped BytesAt InRange SameOutside NoWrap Apart)
 
-/-- A program and its layout, in which two directives at the same address are at the same offset. -/
+/-- A program and its layout, in which two directives at the same address are at the same offset.
+
+Mirrors `Kraken.X64.WP.Host` (minus `gotSlot`, as AArch64 uses PC-relative addressing) because the
+pinned Kraken revision does not yet provide `Kraken.AArch64.WP`; this class belongs upstream once
+Kraken adds AArch64 WP support. -/
 class Host where
   /-- The program. -/
   prog : Program
@@ -57,11 +61,11 @@ def StackOk (m : MachineData) (n : Nat) : Prop :=
     Mapped m.dmem (m.regs.SP.toBitVec - BitVec.ofNat 64 n) n
 
 section
-variable [NativeRustcArm.Host]
+variable [EthXmss.Model.Arm.Host]
 
 /-- Directive `j` of a function placed at `k`: if a label, it is the first of that name in `Host.prog`. -/
 def labelFirst (k j : Nat) : Directive → Prop
-  | .label l => NativeRustcArm.Host.prog.findIdx? (· = .label l) = some (k + j)
+  | .label l => EthXmss.Model.Arm.Host.prog.findIdx? (· = .label l) = some (k + j)
   | _ => True
 
 instance (k j : Nat) : (d : Directive) → Decidable (labelFirst k j d)
@@ -72,10 +76,10 @@ instance (k j : Nat) : (d : Directive) → Decidable (labelFirst k j d)
 
 /-- Function `F` sits in `Host.prog` at directive `k`, with each of its labels uniquely resolved there. -/
 def Placed (F : List Directive) (k : Nat) : Prop :=
-  F.IsInfixAt NativeRustcArm.Host.prog k ∧ ∀ j (h : j < F.length), labelFirst k j F[j]
+  F.IsInfixAt EthXmss.Model.Arm.Host.prog k ∧ ∀ j (h : j < F.length), labelFirst k j F[j]
 
 instance (F : List Directive) (k : Nat) : Decidable (Placed F k) :=
-  inferInstanceAs (Decidable (F.IsPrefix (NativeRustcArm.Host.prog.drop k) ∧
+  inferInstanceAs (Decidable (F.IsPrefix (EthXmss.Model.Arm.Host.prog.drop k) ∧
     ∀ j (h : j < F.length), labelFirst k j F[j]))
 
 end
@@ -96,4 +100,4 @@ def tableAt (l : Label) (ds : List Directive) : List UInt8 := (dataAt l ds).getD
 
 end
 
-end NativeRustcArm
+end EthXmss.Model.Arm

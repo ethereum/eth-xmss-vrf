@@ -11,7 +11,7 @@ open Ingest
 
 /-- AArch64. -/
 public meta def arm : Arch Instr ConstExpr where
-  ns := "NativeRustcArm"
+  ns := "EthXmss.Model.Arm"
   syntaxModule := "Kraken.AArch64.Syntax"
   infixModule := "EthXmss.Asm.Ingest.Infix"
   parse := Kraken.AArch64.Parser.parse

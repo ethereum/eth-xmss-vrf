@@ -15,7 +15,7 @@ public meta import EthXmss.Asm.X64.Finalize
 
 namespace EthXmss.Proofs.X64.Finalize
 
-open NativeRustcX64.Sym EthXmss.Asm.X64.Xmss
+open EthXmss.Model.X64.Sym EthXmss.Asm.X64.Xmss
 
 set_option Elab.async false
 

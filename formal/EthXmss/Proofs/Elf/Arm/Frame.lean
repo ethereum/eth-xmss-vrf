@@ -9,15 +9,15 @@ import all Kraken.AArch64.OmniSemantics
 /-!
 # Data-memory monotonicity and framing for AArch64 `Host`
 
-Lifts `NativeRustc.MemSub` / `NativeRustc.MemFrame` through Kraken's AArch64 operational semantics
+Lifts `EthXmss.Model.MemSub` / `EthXmss.Model.MemFrame` through Kraken's AArch64 operational semantics
 (`Operation.interp`, `Directive.interp`, `Directives.interp`, `step1`) and `Eventually`.
 Any execution that succeeds in a sub-memory `d₁ ⊆ d₂` succeeds identically in `d₂`, preserving
 every byte outside `dom(d₁)`.
 -/
 
-namespace NativeRustcArm
+namespace EthXmss.Model.Arm
 
-open NativeRustc
+open EthXmss.Model
 
 public section
 
@@ -349,13 +349,13 @@ private theorem directives_interp_frame [Labels] {d₀ d₂₀ : DataMem}
       (fun m₁ d₂' hf' h' => ih (pc + .ofNat hd.size) hf' h') hret h
 
 /-- Single-step data-memory framing for AArch64 `step1`. -/
-theorem step1_frame_dmem [NativeRustcArm.Host] {d₀ d₂₀ : DataMem} {m : MachineData} {pc : Int64}
+theorem step1_frame_dmem [EthXmss.Model.Arm.Host] {d₀ d₂₀ : DataMem} {m : MachineData} {pc : Int64}
     {d₂ : DataMem} {P Q : MachineState → Prop}
     (hf : MemFrame d₀ d₂₀ m.dmem d₂)
-    (hstep : step1 NativeRustcArm.Host.exe ⟨m, pc⟩ P)
+    (hstep : step1 EthXmss.Model.Arm.Host.exe ⟨m, pc⟩ P)
     (hPQ : ∀ m₁ d₂' pc', MemFrame d₀ d₂₀ m₁.dmem d₂' → P ⟨m₁, pc'⟩ →
       Q ⟨{ m₁ with dmem := d₂' }, pc'⟩) :
-    step1 NativeRustcArm.Host.exe ⟨{ m with dmem := d₂ }, pc⟩ Q := by
+    step1 EthXmss.Model.Arm.Host.exe ⟨{ m with dmem := d₂ }, pc⟩ Q := by
   unfold step1 Executable.step at hstep ⊢
   exact directives_interp_frame _ pc hf
     (ret₁ := fun pc s => .done ⟨s, pc⟩) (ret₂ := fun pc s => .done ⟨s, pc⟩)
@@ -364,19 +364,19 @@ theorem step1_frame_dmem [NativeRustcArm.Host] {d₀ d₂₀ : DataMem} {m : Mac
 /-- **Multi-step data-memory framing for AArch64 `Host`**: any execution that terminates in a
 sub-memory `m.dmem ⊆ d₂` terminates identically in `d₂`, preserving every byte outside
 `dom(m.dmem)` and the exact mapped domain of `m.dmem`. -/
-theorem Eventually.frame_dmem [NativeRustcArm.Host] {m : MachineData} {pc : Int64} {d₂ : DataMem}
+theorem Eventually.frame_dmem [EthXmss.Model.Arm.Host] {m : MachineData} {pc : Int64} {d₂ : DataMem}
     {Q : MachineState → Prop}
     (hsub : MemSub m.dmem d₂)
-    (hev : Eventually (step1 NativeRustcArm.Host.exe) Q ⟨m, pc⟩) :
-    Eventually (step1 NativeRustcArm.Host.exe)
+    (hev : Eventually (step1 EthXmss.Model.Arm.Host.exe) Q ⟨m, pc⟩) :
+    Eventually (step1 EthXmss.Model.Arm.Host.exe)
       (fun st₂ => ∃ d₁',
         MemFrame m.dmem d₂ d₁' st₂.data.dmem ∧
         Q ⟨{ st₂.data with dmem := d₁' }, st₂.pc⟩)
       ⟨{ m with dmem := d₂ }, pc⟩ := by
   have hgen : ∀ (st : MachineState),
-      Eventually (step1 NativeRustcArm.Host.exe) Q st →
+      Eventually (step1 EthXmss.Model.Arm.Host.exe) Q st →
       ∀ (d₂' : DataMem), MemFrame m.dmem d₂ st.data.dmem d₂' →
-      Eventually (step1 NativeRustcArm.Host.exe)
+      Eventually (step1 EthXmss.Model.Arm.Host.exe)
         (fun st₂ => ∃ d₁',
           MemFrame m.dmem d₂ d₁' st₂.data.dmem ∧
           Q ⟨{ st₂.data with dmem := d₁' }, st₂.pc⟩)
@@ -393,10 +393,10 @@ theorem Eventually.frame_dmem [NativeRustcArm.Host] {m : MachineData} {pc : Int6
   exact hgen ⟨m, pc⟩ hev d₂ (MemFrame.init hsub)
 
 /-- Convenience framing corollary lifting an execution on `restrictMemory d areas` to `d`. -/
-theorem Eventually.frame_restrict [NativeRustcArm.Host] {m : MachineData} {pc : Int64}
+theorem Eventually.frame_restrict [EthXmss.Model.Arm.Host] {m : MachineData} {pc : Int64}
     {areas : List (BitVec 64 × Nat)} {Q : MachineState → Prop}
-    (hev : Eventually (step1 NativeRustcArm.Host.exe) Q ⟨{ m with dmem := restrictMemory m.dmem areas }, pc⟩) :
-    Eventually (step1 NativeRustcArm.Host.exe)
+    (hev : Eventually (step1 EthXmss.Model.Arm.Host.exe) Q ⟨{ m with dmem := restrictMemory m.dmem areas }, pc⟩) :
+    Eventually (step1 EthXmss.Model.Arm.Host.exe)
       (fun st₂ => ∃ d₁',
         MemFrame (restrictMemory m.dmem areas) m.dmem d₁' st₂.data.dmem ∧
         Q ⟨{ st₂.data with dmem := d₁' }, st₂.pc⟩)
@@ -407,4 +407,4 @@ theorem Eventually.frame_restrict [NativeRustcArm.Host] {m : MachineData} {pc : 
 
 end
 
-end NativeRustcArm
+end EthXmss.Model.Arm

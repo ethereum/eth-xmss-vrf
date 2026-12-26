@@ -9,11 +9,11 @@ public import EthXmss.Proofs.Elf.Arm.Sym.Bytes
 Where the symbolic executor places an access at a constant offset (`SState.access`) or at a
 bounded index (`SState.accessIdx`), Kraken's machine accesses the same bytes of the same region:
 the symbolic load's value is the integer Kraken loads (`Match.loadSym`, `Match.load_mem0`);
-`NativeRustcArm.Sym.Slots` assembles the loads and stores (`Match.loadAt`, `Match.storeAt`). Address operands (`Match.addr`, `Match.uaddr`) and the check of SP's alignment
+`EthXmss.Model.Arm.Sym.Slots` assembles the loads and stores (`Match.loadAt`, `Match.storeAt`). Address operands (`Match.addr`, `Match.uaddr`) and the check of SP's alignment
 (`Match.checkSp`, `Match.checkSpU`) are Kraken's.
 -/
 
-namespace NativeRustcArm.Sym
+namespace EthXmss.Model.Arm.Sym
 
 public section
 
@@ -406,11 +406,11 @@ theorem Match.loadSym (hm : Match env S m) (hwf : env.WF) {r o n : Nat} {b : Bit
   rw [List.length_map, List.length_range] at hlt
   cases hf : firstOverlap r o n S.mem with
   | none =>
-    simp only [NativeRustcArm.Sym.loadSym, hf]
+    simp only [EthXmss.Model.Arm.Sym.loadSym, hf]
     exact hm.load_mem0 hwf hb hle hn fun j hj hj' => findWrite_none hf hj hj'
   | some w =>
     by_cases hc : w.off ≤ o ∧ o + n ≤ w.off + w.n
-    · simp only [NativeRustcArm.Sym.loadSym, hf, hc, and_self, ite_true]
+    · simp only [EthXmss.Model.Arm.Sym.loadSym, hf, hc, and_self, ite_true]
       have hget : ∀ i < n, m.dmem.get? (b + BitVec.ofNat 64 o + BitVec.ofNat 64 i) =
           some (byteOf (w.v.eval env) (o - w.off + i)) := by
         intro i hi
@@ -428,7 +428,7 @@ theorem Match.loadSym (hm : Match env S m) (hwf : env.WF) {r o n : Nat} {b : Bit
         omega
       rw [heq]
       exact ⟨rfl, hlt'⟩
-    · simp only [NativeRustcArm.Sym.loadSym, hf, hc, ite_false]
+    · simp only [EthXmss.Model.Arm.Sym.loadSym, hf, hc, ite_false]
       rw [eval_assemble (Env.base_eq hb), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
       exact ⟨hgen, hlt⟩
 
@@ -566,4 +566,4 @@ theorem Match.checkSpU (hm : Match env S m) {ua : UnscaledAddrExpr} (h : S.check
 
 end
 
-end NativeRustcArm.Sym
+end EthXmss.Model.Arm.Sym

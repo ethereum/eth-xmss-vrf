@@ -11,7 +11,7 @@ The loader hypothesis supplies the bytes used to seed symbolic memory, and the o
 protected areas. A slot is not a special memory space: stores obey the usual memory semantics.
 -/
 
-namespace NativeRustcX64
+namespace EthXmss.Model.X64
 
 public section
 
@@ -36,14 +36,14 @@ theorem GotAt.mapped [Labels] {m : MachineData} {n : Nat}
   rfl
 
 /-- A byte of a non-wrapping range cannot lie in a disjoint non-wrapping range. -/
-theorem _root_.NativeRustc.Apart.not_inRange {a b : BitVec 64} {n k i : Nat}
+theorem _root_.EthXmss.Model.Apart.not_inRange {a b : BitVec 64} {n k i : Nat}
     (h : Apart a n b k) (ha : NoWrap a n) (hb : NoWrap b k) (hi : i < n) :
     ¬InRange b k (a + BitVec.ofNat 64 i) := by
   rw [Sym.inRange_iff hb, Sym.toNat_add_ofNat a i (by unfold NoWrap at ha; omega)]
   unfold Apart at h
   omega
 
-export NativeRustc (Apart.not_inRange)
+export EthXmss.Model (Apart.not_inRange)
 
 /-- A callee that writes only the protected stack and areas cannot change any GOT byte. -/
 theorem GotAt.unchanged [Labels] {m m' : MachineData} {n : Nat}
@@ -77,4 +77,4 @@ theorem GotAt.unchanged [Labels] {m m' : MachineData} {n : Nat}
 
 end
 
-end NativeRustcX64
+end EthXmss.Model.X64
