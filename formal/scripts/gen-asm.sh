@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Generates self-contained scalar x86-64 and AArch64 assembly directly from the `eth-xmss-vrf`
-# crate in zero-dependency `no_std` mode (via `formal/verified_asm/{entry,vrf_entry}.rs`),
+# crate in zero-dependency `no_std` mode (via `formal/verified_asm/{xmss_entry,vrf_entry}.rs`),
 # checks that no SIMD/FP instructions or undefined symbols were emitted, assembles each `.s`
 # with `clang`, computes its zero-padding `.aligns` table, and (on matching Linux hosts)
 # executes KATs directly against the assembled machine code.
@@ -58,7 +58,7 @@ configure_arch() {
       clang_flags=(-Wa,-mrelax-relocations=no)
       # Emit standard `.p2align 4` instead of LLVM 23 `.prefalign` so system clang/gas assemble it.
       rustc_extra=(-C llvm-args=-align-all-functions=4)
-      simd_re='^[[:space:]]+[a-z].*%(xmm|ymm|zmm|mm|st)[0-9(]'
+      simd_re='^[[:space:]]+[a-z].*%((xmm|ymm|zmm|mm)[0-9]|k[0-7]([^a-zA-Z0-9_]|$)|st([0-9]|[^a-zA-Z0-9_]|$))'
       ;;
     arm)
       rust_target="aarch64-unknown-none-softfloat"
@@ -67,7 +67,7 @@ configure_arch() {
       clang_flags=()
       rustc_extra=()
       # Check AArch64 instruction operands (after the mnemonic) for FP/NEON/SVE regs.
-      simd_re='^[[:space:]]+[a-z][a-z0-9.]*[[:space:]]+.*([^a-zA-Z0-9_.#]|^)[vqdsbhzp][0-9]+([.,[:space:]\[\]}]|$)'
+      simd_re='^[[:space:]]+[a-z][a-z0-9.]*[[:space:]]+(.*[^a-zA-Z0-9_.#])?[vqdsbhzp][0-9]+([].,[:space:][}]|$)'
       ;;
   esac
 }
@@ -91,6 +91,7 @@ find_llvm_tool() {
 }
 
 nm_bin=$(find_llvm_tool llvm-nm nm)
+ar_bin=$(find_llvm_tool llvm-ar ar)
 
 write_aligns() {
   local s_file="$1" aligns_file="$2" clang_target="$3"
@@ -175,14 +176,14 @@ emit_and_check() {
   local entry crate_name expected_syms=()
   case "$scheme" in
     xmss)
-      entry="$formal/verified_asm/entry.rs"
+      entry="$formal/verified_asm/xmss_entry.rs"
       crate_name="xmss_verify_asm"
       expected_syms=(xmss_verify xmss_verify_checked memcpy memset keccak_f update finalize hash)
       ;;
     vrf)
       entry="$formal/verified_asm/vrf_entry.rs"
       crate_name="vrf_verify_asm"
-      expected_syms=(vrf_verify vrf_verify_checked memcpy memset memcmp keccak_f update shake256)
+      expected_syms=(vrf_verify vrf_verify_checked memcpy memset memcmp keccak_f update finalize_shake shake256)
       ;;
   esac
 
@@ -216,11 +217,16 @@ emit_and_check() {
       exit 1
     fi
   done
-  if grep -E "$simd_re" "$out_s"; then
+  if [ "$arch" = "arm" ]; then
+    if sed 's|//.*||' "$out_s" | grep -E "$simd_re"; then
+      echo "ERROR: SIMD/FP register found in $out_s" >&2
+      exit 1
+    fi
+  elif grep -E "$simd_re" "$out_s"; then
     echo "ERROR: SIMD/FP register found in $out_s" >&2
     exit 1
   fi
-  if grep -E '^[[:space:]]+(ud2|brk)([[:space:]]|$)|rust_begin_unwind' "$out_s"; then
+  if grep -E '^[[:space:]]+(ud2|brk|udf)([[:space:]]|$)|rust_begin_unwind' "$out_s"; then
     echo "ERROR: panic/trap instruction or unwind symbol found in $out_s" >&2
     exit 1
   fi
@@ -273,7 +279,7 @@ run_asm_kat() {
     --keep-global-symbol="__asm_test_${sym}" \
     --keep-global-symbol="__asm_test_${checked_sym}" \
     "$tmp/${scheme}_asm_test.o"
-  ar rcs "$tmp/lib${scheme}_asm_test.a" "$tmp/${scheme}_asm_test.o"
+  "$ar_bin" rcs "$tmp/lib${scheme}_asm_test.a" "$tmp/${scheme}_asm_test.o"
 
   cat > "$tmp/${scheme}_asm_kat_runner.rs"
   rustc --edition=2024 -C opt-level=3 "$tmp/${scheme}_asm_kat_runner.rs" \

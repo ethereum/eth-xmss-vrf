@@ -32,6 +32,7 @@ esac
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 asm_dir="$script_dir/../../../formal/verified_asm"
+clang=${CLANG:-clang}
 llvm_bin="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin"
 llvm_objcopy=${LLVM_OBJCOPY:-$llvm_bin/llvm-objcopy}
 llvm_ar=${LLVM_AR:-$llvm_bin/llvm-ar}
@@ -39,7 +40,7 @@ llvm_readobj=${LLVM_READOBJ:-$llvm_bin/llvm-readobj}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-clang --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/signatures-${arch}.s" -o "$tmp/ref_asm.o"
+"$clang" --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/signatures-${arch}.s" -o "$tmp/ref_asm.o"
 "$llvm_objcopy" \
     --redefine-sym=xmss_verify=__eth_xmss_proved_xmss_verify \
     "$tmp/ref_asm.o"
@@ -48,7 +49,7 @@ clang --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/signatures-${arc
     --set-symbol-visibility=__eth_xmss_proved_xmss_verify=hidden \
     "$tmp/ref_asm.o"
 
-clang --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/xmss-wrapper-${arch}.s" -o "$tmp/ref_xmss_wrapper.o"
+"$clang" --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/xmss-wrapper-${arch}.s" -o "$tmp/ref_xmss_wrapper.o"
 "$llvm_objcopy" \
     --redefine-sym=xmss_verify=__eth_xmss_proved_xmss_verify \
     --redefine-sym=xmss_verify_checked=__eth_xmss_proved_xmss_verify_checked \
@@ -58,7 +59,7 @@ clang --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/xmss-wrapper-${a
     --set-symbol-visibility=__eth_xmss_proved_xmss_verify_checked=hidden \
     "$tmp/ref_xmss_wrapper.o"
 
-clang --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/vrf-verify-${arch}.s" -o "$tmp/ref_vrf_asm.o"
+"$clang" --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/vrf-verify-${arch}.s" -o "$tmp/ref_vrf_asm.o"
 "$llvm_objcopy" \
     --redefine-sym=vrf_verify=__eth_vrf_proved_vrf_verify \
     --redefine-sym=vrf_verify_checked=__eth_vrf_proved_vrf_verify_checked \

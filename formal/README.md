@@ -51,8 +51,9 @@ other dependencies):
   and verification CLIs in `Cli/`).
 - **`verified_asm/`** — pinned rustc 1.99.1 assembly artifacts (`SHA256SUMS`: XMSS
   `signatures-{x86_64,aarch64}.s`, `xmss-wrapper-{x86_64,aarch64}.s`, and VRF
-  `vrf-verify-{x86_64,aarch64}.s`), plus [`verified_asm/entry.rs`](verified_asm/entry.rs),
-  [`verified_asm/vrf_entry.rs`](verified_asm/vrf_entry.rs), and
+  `vrf-verify-{x86_64,aarch64}.s`), plus [`verified_asm/xmss_entry.rs`](verified_asm/xmss_entry.rs),
+  [`verified_asm/vrf_entry.rs`](verified_asm/vrf_entry.rs) (sharing
+  [`verified_asm/runtime.rs`](verified_asm/runtime.rs)), and
   [`scripts/gen-asm.sh`](scripts/gen-asm.sh) to emit clean scalar x86-64 and AArch64 assembly
   directly from `eth-xmss-vrf` in zero-dependency `no_std` mode.
 

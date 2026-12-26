@@ -1,7 +1,8 @@
 # Nim bindings (`eth_xmss_vrf`)
 
-Nim bindings for Ethereum post-quantum leanXMSS signatures and leanVRF. On Linux (`amd64` and
-`arm64`), XMSS verification runs the formally verified `xmss_verify` assembly.
+Nim bindings for Ethereum post-quantum leanXMSS signatures and leanVRF. On Linux (`x86_64` /
+`amd64` and `aarch64` / `arm64`), both leanXMSS and leanVRF verification run the formally verified
+`xmss_verify` and `vrf_verify` assembly.
 
 ## Build and test
 
