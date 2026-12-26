@@ -9,16 +9,22 @@ public import EthXmss.Model.Memory
 
 Definitions-only model over Kraken's AArch64 semantics (`Kraken.AArch64.OmniSemantics`) and the
 shared 64-bit memory predicates (`EthXmss.Model.Memory`): laid-out program host (`Host`), AAPCS64
-register/stack preservation, program placement (`Placed`), and `.rodata` table lookup (`tableAt`).
+register/stack preservation, read-only buffer / call postcondition / confined-execution helpers
+(`ReadOnlyBuf`, `CallPost`, `RunConfined`), program placement (`Placed`), and `.rodata` table
+lookup (`tableAt`).
 -/
 
-namespace NativeRustcArm
+namespace EthXmss.Model.Arm
 
 @[expose] public section
 
-export NativeRustc (Kept Mapped BytesAt InRange SameOutside NoWrap Apart)
+export EthXmss.Model (Kept Mapped BytesAt InRange SameOutside NoWrap Apart ReadRegions restrictMemory)
 
-/-- A program and its layout, in which two directives at the same address are at the same offset. -/
+/-- A program and its layout, in which two directives at the same address are at the same offset.
+
+Mirrors `Kraken.X64.WP.Host` (minus `gotSlot`, as AArch64 uses PC-relative addressing) because the
+pinned Kraken revision does not yet provide `Kraken.AArch64.WP`; this class belongs upstream once
+Kraken adds AArch64 WP support. -/
 class Host where
   /-- The program. -/
   prog : Program
@@ -56,12 +62,40 @@ def StackOk (m : MachineData) (n : Nat) : Prop :=
   m.regs.SP.toNat % 16 = 0 ∧ n ≤ m.regs.SP.toNat ∧
     Mapped m.dmem (m.regs.SP.toBitVec - BitVec.ofNat 64 n) n
 
+/-- Lowest address of the `stackSize`-byte stack frame below entry SP. -/
+abbrev stackBottom (m : MachineData) (stackSize : Nat) : BitVec 64 :=
+  m.regs.SP.toBitVec - BitVec.ofNat 64 stackSize
+
+/-- Non-wrapping read-only byte buffer at `addr`, disjoint from the `stackSize`-byte stack frame. -/
+def ReadOnlyBuf (dmem : DataMem) (addr : BitVec 64) (bytes : List UInt8)
+    (initState : MachineData) (stackSize : Nat) : Prop :=
+  BytesAt dmem addr bytes ∧ NoWrap addr bytes.length ∧
+    Apart addr bytes.length (stackBottom initState stackSize) stackSize
+
+/-- AAPCS64 C-ABI call postcondition:
+returns to `X30`, sets `X0 = expectedRet`, modifies no memory outside the `stackSize`-byte stack
+frame, and preserves AAPCS64 callee-saved registers and SP. -/
+def CallPost (initState : MachineData) (stackSize : Nat)
+    (expectedRet : UInt64) (finalState : MachineState) : Prop :=
+  finalState.pc = retOf initState ∧
+  finalState.data.regs.X0 = expectedRet ∧
+  SameOutside initState.dmem finalState.data.dmem (InRange (stackBottom initState stackSize) stackSize) ∧
+  Saved initState finalState.data
+
+/-- Unmap every byte outside `allowedRegions` and run `entry` to a state satisfying `post`. -/
+def RunConfined [EthXmss.Model.Arm.Host] (entry : Label) (initState : MachineData)
+    (allowedRegions : List (BitVec 64 × Nat))
+    (post : MachineData → MachineState → Prop) : Prop :=
+  let confinedState := { initState with dmem := restrictMemory initState.dmem allowedRegions }
+  (∀ addr, ¬ ReadRegions allowedRegions addr → confinedState.dmem.get? addr = none) ∧
+  Eventually (step1 EthXmss.Model.Arm.Host.exe) (post confinedState) ⟨confinedState, label entry⟩
+
 section
-variable [NativeRustcArm.Host]
+variable [EthXmss.Model.Arm.Host]
 
 /-- Directive `j` of a function placed at `k`: if a label, it is the first of that name in `Host.prog`. -/
 def labelFirst (k j : Nat) : Directive → Prop
-  | .label l => NativeRustcArm.Host.prog.findIdx? (· = .label l) = some (k + j)
+  | .label l => EthXmss.Model.Arm.Host.prog.findIdx? (· = .label l) = some (k + j)
   | _ => True
 
 instance (k j : Nat) : (d : Directive) → Decidable (labelFirst k j d)
@@ -72,10 +106,10 @@ instance (k j : Nat) : (d : Directive) → Decidable (labelFirst k j d)
 
 /-- Function `F` sits in `Host.prog` at directive `k`, with each of its labels uniquely resolved there. -/
 def Placed (F : List Directive) (k : Nat) : Prop :=
-  F.IsInfixAt NativeRustcArm.Host.prog k ∧ ∀ j (h : j < F.length), labelFirst k j F[j]
+  F.IsInfixAt EthXmss.Model.Arm.Host.prog k ∧ ∀ j (h : j < F.length), labelFirst k j F[j]
 
 instance (F : List Directive) (k : Nat) : Decidable (Placed F k) :=
-  inferInstanceAs (Decidable (F.IsPrefix (NativeRustcArm.Host.prog.drop k) ∧
+  inferInstanceAs (Decidable (F.IsPrefix (EthXmss.Model.Arm.Host.prog.drop k) ∧
     ∀ j (h : j < F.length), labelFirst k j F[j]))
 
 end
@@ -96,4 +130,4 @@ def tableAt (l : Label) (ds : List Directive) : List UInt8 := (dataAt l ds).getD
 
 end
 
-end NativeRustcArm
+end EthXmss.Model.Arm

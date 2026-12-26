@@ -12,7 +12,7 @@ bytes in a region (`Match.read`), each as the evaluation of a symbolic value of 
 (`env.regs r`, `env.load r off n`, `env.base r`, `label l`, `env.ret`).
 -/
 
-namespace NativeRustcX64.Sym
+namespace EthXmss.Model.X64.Sym
 
 public section
 
@@ -23,7 +23,7 @@ symbolic load `Sym.loadSym S.mem r o n` (computed from the literal `S` by `rfl`)
 theorem Match.read (hm : Match env S m) (hwf : env.WF) {r o n sz : Nat}
     (hr : S.regions[r]? = some sz) (hle : o + n ≤ sz) (hn : n ≤ 8) :
     Mem.loadInt m.dmem (env.base r + BitVec.ofNat 64 o) n =
-      some (((NativeRustcX64.Sym.loadSym S.mem r o n).eval env).toNat : Int) := by
+      some (((EthXmss.Model.X64.Sym.loadSym S.mem r o n).eval env).toNat : Int) := by
   obtain ⟨b, hb⟩ := hm.regions r sz hr
   rw [Env.base_eq hb]
   exact (hm.loadSym hwf hb hle hn).1
@@ -35,4 +35,4 @@ macro "sym_simp" : tactic =>
   `(tactic| simp only [Sym.eval, SBool.eval, BinOp.apply, UnOp.apply, TernOp.apply, CmpOp.apply,
     low_W64, ext_W64, bytesOf])
 
-end NativeRustcX64.Sym
+end EthXmss.Model.X64.Sym

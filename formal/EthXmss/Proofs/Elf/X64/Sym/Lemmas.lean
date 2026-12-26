@@ -11,7 +11,7 @@ register (`Match.set64`), setting the flags (`Match.setFlags`); and the widths' 
 (`low_ext`, `low_W64`).
 -/
 
-namespace NativeRustcX64.Sym
+namespace EthXmss.Model.X64.Sym
 
 public section
 
@@ -147,4 +147,4 @@ theorem Match.getR (hm : Match env S m) {w : Width} {r : Reg w} {u : Sym}
 
 end
 
-end NativeRustcX64.Sym
+end EthXmss.Model.X64.Sym

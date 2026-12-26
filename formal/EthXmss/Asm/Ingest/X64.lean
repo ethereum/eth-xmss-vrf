@@ -13,7 +13,7 @@ open Ingest
 
 /-- x86-64. -/
 public meta def x64 : Arch Instr ConstExpr where
-  ns := "NativeRustcX64"
+  ns := "EthXmss.Model.X64"
   syntaxModule := "Kraken.X64.Syntax"
   infixModule := "EthXmss.Asm.Ingest.Infix"
   parse := Kraken.X64.Parser.parse

@@ -10,12 +10,12 @@ then checks it with `verifyArmElf`, plus duplicate-copy and caller-existence gat
 the `check-linked-elf-xmss-*` CLI. Not imported by `Statements/` or `Challenge/`.
 -/
 
-namespace NativeRustcArm.BinaryBridge
+namespace EthXmss.Model.Arm.BinaryBridge
 
-open NativeRustc.Binary.Elf64
-open NativeRustc.Binary.Arm
-open NativeRustc.ElfWitness
-open NativeRustcArm
+open EthXmss.Model.Binary.Elf64
+open EthXmss.Model.Binary.Arm
+open EthXmss.Model.ElfWitness
+open EthXmss.Model.Arm
 
 @[expose] public section
 
@@ -203,7 +203,7 @@ references, and `PF_X && !PF_W` segment scanning for stripped binaries. Unverifi
 def discoverArmElfLayout (spec : ArmElfSpec) (elfBytes : ByteArray)
     (entryHints : List (String × Nat) := []) (allowAdrpRelax : Bool := false) :
     Except String ArmElfLayout := do
-  let elf ← NativeRustc.Binary.Elf64.parse elfBytes
+  let elf ← EthXmss.Model.Binary.Elf64.parse elfBytes
   let mut fnMap : List (String × Nat) := entryHints
   -- Seed from uniquely prefixed proved entry symbols first so call-graph traversal discovers
   -- the exact callees (avoiding `.symtab` collisions on local `memcpy`/`memset` across schemes).
@@ -368,4 +368,4 @@ def armCallersOf (elf : File) (target : Nat) (excluded : List (Nat × Nat)) : Li
 
 end
 
-end NativeRustcArm.BinaryBridge
+end EthXmss.Model.Arm.BinaryBridge

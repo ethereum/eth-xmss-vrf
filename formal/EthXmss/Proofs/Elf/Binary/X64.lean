@@ -9,10 +9,10 @@ public import EthXmss.Proofs.Elf.Binary.Layout
 # Layout soundness proofs for linked x86-64 ELF binaries
 -/
 
-namespace NativeRustcX64.BinaryBridge
+namespace EthXmss.Model.X64.BinaryBridge
 
-open NativeRustc.ElfWitness
-open NativeRustcX64
+open EthXmss.Model.ElfWitness
+open EthXmss.Model.X64
 
 public section
 
@@ -153,4 +153,4 @@ theorem checkLinkedElfX64_verify {spec : X64ElfSpec} {elfBytes : ByteArray}
 
 end
 
-end NativeRustcX64.BinaryBridge
+end EthXmss.Model.X64.BinaryBridge

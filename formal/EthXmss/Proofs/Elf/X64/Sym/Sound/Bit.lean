@@ -9,7 +9,7 @@ public import EthXmss.Proofs.Elf.X64.Sym.Operand
 new flags. Every choice of the undefined OF, SF, AF and PF is admitted. Eight-bit forms fail.
 -/
 
-namespace NativeRustcX64.Sym
+namespace EthXmss.Model.X64.Sym
 
 public section
 
@@ -65,4 +65,4 @@ theorem ok_bts (base : Reg w) (offset : BitOffset w) : OpOk env (.bts base offse
 
 end
 
-end NativeRustcX64.Sym
+end EthXmss.Model.X64.Sym

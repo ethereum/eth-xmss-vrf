@@ -2,7 +2,7 @@ module
 
 public import EthVRF.Proofs.Arm.KeccakF.Inv
 public import EthVRF.Proofs.Arm.KeccakF.Blocks
-public import EthXmss.Proofs.NativeRustcArm.KeccakF.RoundLanes
+public import EthXmss.Proofs.Model.Arm.KeccakF.RoundLanes
 
 /-!
 # The two halves of AArch64 `keccak_f`'s loop body compute Theta and Rho+Pi+Chi+Iota
@@ -10,7 +10,7 @@ public import EthXmss.Proofs.NativeRustcArm.KeccakF.RoundLanes
 
 namespace EthVRF.Proofs.Arm.KeccakF
 
-open NativeRustc NativeRustc.Keccak NativeRustcArm NativeRustcArm.Sym NativeRustcArm.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.Arm EthXmss.Model.Arm.Sym EthXmss.Model.Arm.KeccakF
 open EthXmss.Semantics EthVRF.Asm.Arm.Vrf
 
 public section

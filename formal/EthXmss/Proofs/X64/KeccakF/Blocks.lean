@@ -16,7 +16,7 @@ tiny flat trees.
 
 namespace EthXmss.Proofs.X64.KeccakF
 
-open NativeRustcX64.Sym EthXmss.Asm.X64.Xmss
+open EthXmss.Model.X64.Sym EthXmss.Asm.X64.Xmss
 
 set_option Elab.async false
 

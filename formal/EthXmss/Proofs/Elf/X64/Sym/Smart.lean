@@ -9,7 +9,7 @@ Each smart constructor of the symbolic executor has the value of the plain const
 simplifies: `eval_mkBin`, `eval_mkUn`, `eval_mkBytes`, `eval_mkIte`, `eval_mkCmp`, ... .
 -/
 
-namespace NativeRustcX64.Sym
+namespace EthXmss.Model.X64.Sym
 
 public section
 
@@ -383,4 +383,4 @@ theorem bytesOf_eq_of_lt {x : BitVec 64} (h : x.toNat < 2 ^ 32) : bytesOf x 0 4 
 
 end
 
-end NativeRustcX64.Sym
+end EthXmss.Model.X64.Sym

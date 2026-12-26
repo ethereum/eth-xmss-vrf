@@ -18,7 +18,7 @@ Proves all four host-polymorphic theorems for the single C-ABI entry point `xmss
 
 namespace EthXmss.Proofs.X64.XmssVerify
 
-open NativeRustc NativeRustc.Xmss NativeRustcX64 NativeRustcX64.Sym NativeRustcX64.KeccakF
+open EthXmss.Model EthXmss.Model.Xmss EthXmss.Model.X64 EthXmss.Model.X64.Sym EthXmss.Model.X64.KeccakF
 open EthXmss.Asm.X64.Xmss EthXmss.Proofs.X64.Mem EthXmss.Proofs.X64.KeccakF
 open EthXmss.Proofs.X64.Update EthXmss.Proofs.X64.Finalize EthXmss.Proofs.X64.Hash
 open EthXmss.Proofs.X64.VerifyBytes EthXmss.Proofs.Common
@@ -203,7 +203,7 @@ private theorem invalid_raw [Host] {k : Nat} (hp : Placed XmssVerify.code k)
     hkeep0 r (by cases r <;> simp [calleeSaved] at hr ⊢)
   simp only [PcOk, SBool.eval, Sym.eval, Env.ofMachine_regs, eval_test_eq0] at hpc0
   by_cases hrsi : s.regs.get64 .rsi = 0#64
-  · have hcode : errCode = 3 := by unfold checkedErrorCode at hErr; simp [NativeRustcX64.reg, hrsi] at hErr; exact hErr.symm
+  · have hcode : errCode = 3 := by unfold checkedErrorCode at hErr; simp [EthXmss.Model.X64.reg, hrsi] at hErr; exact hErr.symm
     subst hcode; simp only [hrsi, decide_true, ↓reduceIte] at hpc0
     have hpc0' := hpc0.trans (hp.label XmssVerify.label_3_at)
     have hst : st0 = ⟨st0.data, Host.addrOf (k + XmssVerify.b12Offset)⟩ := by cases st0; congr
@@ -221,7 +221,7 @@ private theorem invalid_raw [Host] {k : Nat} (hp : Placed XmssVerify.code k)
       hkeep1 r (by cases r <;> simp [calleeSaved] at hr ⊢)
     simp only [PcOk, SBool.eval, Sym.eval, Env.ofMachine_regs, hkeep0 .rdi (by decide), eval_test_eq0] at hpc1
     by_cases hrdi : s.regs.get64 .rdi = 0#64
-    · have hcode : errCode = 2 := by unfold checkedErrorCode at hErr; simp [NativeRustcX64.reg, hrsi, hrdi] at hErr; exact hErr.symm
+    · have hcode : errCode = 2 := by unfold checkedErrorCode at hErr; simp [EthXmss.Model.X64.reg, hrsi, hrdi] at hErr; exact hErr.symm
       subst hcode; simp only [hrdi, decide_true, ↓reduceIte] at hpc1
       have hpc1' := hpc1.trans (hp.label XmssVerify.label_2_at)
       have hst : st1 = ⟨st1.data, Host.addrOf (k + XmssVerify.b11Offset)⟩ := by cases st1; congr
@@ -238,7 +238,7 @@ private theorem invalid_raw [Host] {k : Nat} (hp : Placed XmssVerify.code k)
         hkeep2 r (by cases r <;> simp [calleeSaved] at hr ⊢)
       simp only [PcOk, SBool.eval, Sym.eval, Env.ofMachine_regs, hkeep1 .rsi (by decide), eval_cmp_ne] at hpc2
       by_cases hpk40 : s.regs.get64 .rsi ≠ 40#64
-      · have hcode : errCode = 3 := by unfold checkedErrorCode at hErr; simp [NativeRustcX64.reg, hrsi, hrdi, hpk40] at hErr; exact hErr.symm
+      · have hcode : errCode = 3 := by unfold checkedErrorCode at hErr; simp [EthXmss.Model.X64.reg, hrsi, hrdi, hpk40] at hErr; exact hErr.symm
         subst hcode; simp only [decide_eq_true hpk40, ↓reduceIte] at hpc2
         have hpc2' := hpc2.trans (hp.label XmssVerify.label_3_at)
         have hst : st2 = ⟨st2.data, Host.addrOf (k + XmssVerify.b12Offset)⟩ := by cases st2; congr
@@ -256,7 +256,7 @@ private theorem invalid_raw [Host] {k : Nat} (hp : Placed XmssVerify.code k)
           hkeep3 r (by cases r <;> simp [calleeSaved] at hr ⊢)
         simp only [PcOk, SBool.eval, Sym.eval, Env.ofMachine_regs, hkeep2 .rcx (by decide), eval_test_eq0] at hpc3
         by_cases hrcx : s.regs.get64 .rcx = 0#64
-        · have hcode : errCode = 5 := by unfold checkedErrorCode at hErr; simp [NativeRustcX64.reg, hrsi, hrdi, hpk40, hrcx] at hErr; exact hErr.symm
+        · have hcode : errCode = 5 := by unfold checkedErrorCode at hErr; simp [EthXmss.Model.X64.reg, hrsi, hrdi, hpk40, hrcx] at hErr; exact hErr.symm
           subst hcode; simp only [hrcx, decide_true, ↓reduceIte] at hpc3
           have hpc3' := hpc3.trans (hp.label XmssVerify.label_3_at)
           have hst : st3 = ⟨st3.data, Host.addrOf (k + XmssVerify.b12Offset)⟩ := by cases st3; congr
@@ -273,7 +273,7 @@ private theorem invalid_raw [Host] {k : Nat} (hp : Placed XmssVerify.code k)
             hkeep4 r (by cases r <;> simp [calleeSaved] at hr ⊢)
           simp only [PcOk, SBool.eval, Sym.eval, Env.ofMachine_regs, hkeep3 .rdx (by decide), eval_test_eq0] at hpc4
           by_cases hrdx : s.regs.get64 .rdx = 0#64
-          · have hcode : errCode = 4 := by unfold checkedErrorCode at hErr; simp [NativeRustcX64.reg, hrsi, hrdi, hpk40, hrcx, hrdx] at hErr; exact hErr.symm
+          · have hcode : errCode = 4 := by unfold checkedErrorCode at hErr; simp [EthXmss.Model.X64.reg, hrsi, hrdi, hpk40, hrcx, hrdx] at hErr; exact hErr.symm
             subst hcode; simp only [hrdx, decide_true, ↓reduceIte] at hpc4
             have hpc4' := hpc4.trans (hp.label XmssVerify.label_7_at)
             have hst : st4 = ⟨st4.data, Host.addrOf (k + XmssVerify.b13Offset)⟩ := by cases st4; congr
@@ -290,7 +290,7 @@ private theorem invalid_raw [Host] {k : Nat} (hp : Placed XmssVerify.code k)
               hkeep5 r (by cases r <;> simp [calleeSaved] at hr ⊢)
             simp only [PcOk, SBool.eval, Sym.eval, Env.ofMachine_regs, hkeep4 .rcx (by decide), eval_cmp_ne] at hpc5
             by_cases hmsg40 : s.regs.get64 .rcx ≠ 40#64
-            · have hcode : errCode = 5 := by unfold checkedErrorCode at hErr; simp [NativeRustcX64.reg, hrsi, hrdi, hpk40, hrcx, hrdx, hmsg40] at hErr; exact hErr.symm
+            · have hcode : errCode = 5 := by unfold checkedErrorCode at hErr; simp [EthXmss.Model.X64.reg, hrsi, hrdi, hpk40, hrcx, hrdx, hmsg40] at hErr; exact hErr.symm
               subst hcode; simp only [decide_eq_true hmsg40, ↓reduceIte] at hpc5
               have hpc5' := hpc5.trans (hp.label XmssVerify.label_3_at)
               have hst : st5 = ⟨st5.data, Host.addrOf (k + XmssVerify.b12Offset)⟩ := by cases st5; congr
@@ -308,7 +308,7 @@ private theorem invalid_raw [Host] {k : Nat} (hp : Placed XmssVerify.code k)
                 hkeep6 r (by cases r <;> simp [calleeSaved] at hr ⊢)
               simp only [PcOk, SBool.eval, Sym.eval, Env.ofMachine_regs, hkeep5 .r9 (by decide), eval_test_eq0] at hpc6
               by_cases hr9 : s.regs.get64 .r9 = 0#64
-              · have hcode : errCode = 7 := by unfold checkedErrorCode at hErr; simp [NativeRustcX64.reg, hrsi, hrdi, hpk40, hrcx, hrdx, hmsg40, hr9] at hErr; exact hErr.symm
+              · have hcode : errCode = 7 := by unfold checkedErrorCode at hErr; simp [EthXmss.Model.X64.reg, hrsi, hrdi, hpk40, hrcx, hrdx, hmsg40, hr9] at hErr; exact hErr.symm
                 subst hcode; simp only [hr9, decide_true, ↓reduceIte] at hpc6
                 have hpc6' := hpc6.trans (hp.label XmssVerify.label_3_at)
                 have hst : st6 = ⟨st6.data, Host.addrOf (k + XmssVerify.b12Offset)⟩ := by cases st6; congr
@@ -325,7 +325,7 @@ private theorem invalid_raw [Host] {k : Nat} (hp : Placed XmssVerify.code k)
                   hkeep7 r (by cases r <;> simp [calleeSaved] at hr ⊢)
                 simp only [PcOk, SBool.eval, Sym.eval, Env.ofMachine_regs, hkeep6 .r8 (by decide), eval_test_eq0] at hpc7
                 by_cases hr8 : s.regs.get64 .r8 = 0#64
-                · have hcode : errCode = 6 := by unfold checkedErrorCode at hErr; simp [NativeRustcX64.reg, hrsi, hrdi, hpk40, hrcx, hrdx, hmsg40, hr9, hr8] at hErr; exact hErr.symm
+                · have hcode : errCode = 6 := by unfold checkedErrorCode at hErr; simp [EthXmss.Model.X64.reg, hrsi, hrdi, hpk40, hrcx, hrdx, hmsg40, hr9, hr8] at hErr; exact hErr.symm
                   subst hcode; simp only [hr8, decide_true, ↓reduceIte] at hpc7
                   have hpc7' := hpc7.trans (hp.label XmssVerify.label_11_at)
                   have hst : st7 = ⟨st7.data, Host.addrOf (k + XmssVerify.b14Offset)⟩ := by cases st7; congr
@@ -343,10 +343,10 @@ private theorem invalid_raw [Host] {k : Nat} (hp : Placed XmssVerify.code k)
                   simp only [PcOk, SBool.eval, Sym.eval, Env.ofMachine_regs, hkeep7 .r9 (by decide), eval_cmp_ne] at hpc8
                   have hsig2264 : s.regs.get64 .r9 ≠ 2264#64 := by
                     intro heq; unfold checkedErrorCode at hErr
-                    simp [NativeRustcX64.reg, hrsi, hrdi, hpk40, hrcx, hrdx, hmsg40, hr8, heq] at hErr
+                    simp [EthXmss.Model.X64.reg, hrsi, hrdi, hpk40, hrcx, hrdx, hmsg40, hr8, heq] at hErr
                   have hcode : errCode = 7 := by
                     unfold checkedErrorCode at hErr
-                    simp [NativeRustcX64.reg, hrsi, hrdi, hpk40, hrcx, hrdx, hmsg40, hr9, hr8, hsig2264] at hErr
+                    simp [EthXmss.Model.X64.reg, hrsi, hrdi, hpk40, hrcx, hrdx, hmsg40, hr9, hr8, hsig2264] at hErr
                     exact hErr.symm
                   subst hcode; simp only [decide_eq_true hsig2264, ↓reduceIte] at hpc8
                   have hpc8' := hpc8.trans (hp.label XmssVerify.label_3_at)

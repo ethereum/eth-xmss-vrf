@@ -5,7 +5,6 @@ public import EthVRF.Statements.BinaryX64
 public import EthXmss.Proofs.Elf.Binary.X64
 public import EthVRF.Proofs.X64.VrfVerify
 public import EthVRF.Proofs.X64.VrfVerifyChecked
-public import EthVRF.Proofs.Common.Util
 public import EthXmss.Proofs.Elf.X64.Frame
 
 /-!
@@ -20,8 +19,8 @@ public section
 namespace VrfAsm.X64
 
 open VrfAsm.Statement VrfAsm.Statement.X64 VrfAsm.Statement.BinaryX64
-open NativeRustcX64 NativeRustcX64.BinaryBridge
-open EthVRF.Proofs.X64.VrfVerify EthVRF.Proofs.X64.VrfVerifyChecked EthVRF.Proofs.Common
+open EthXmss.Model EthXmss.Model.X64 EthXmss.Model.X64.BinaryBridge
+open EthVRF.Proofs.X64.VrfVerify EthVRF.Proofs.X64.VrfVerifyChecked
 
 /-- **Confinement and full-memory correctness of x86-64 `vrf_verify`.** -/
 theorem vrf_verify : VerifyConfined ∧ VerifyCorrect :=
@@ -36,7 +35,7 @@ theorem vrf_verify_checked :
     have ⟨_, hev⟩ := verify_checked_invalid hChk initState retAddr errCode hsp8 hRetAddr hErr
     refine Eventually.mono (Eventually.frame_restrict hev) ?_
     intro st₂ ⟨d₁', hframe, hpc, hrsp, hrax, hdmem, ⟨hsavedRegs, _⟩, hzmms, hdf⟩
-    have hd1 : d₁' = NativeRustc.restrictMemory initState.dmem [(rspOf initState, retAddrSize)] := hdmem
+    have hd1 : d₁' = EthXmss.Model.restrictMemory initState.dmem [(rspOf initState, retAddrSize)] := hdmem
     subst hd1
     exact ⟨hpc, hrsp, hrax, frame_dmemUnchanged hframe,
       ⟨hsavedRegs, frame_memKept hframe⟩, hzmms, hdf⟩

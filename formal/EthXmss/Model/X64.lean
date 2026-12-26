@@ -8,14 +8,16 @@ public import EthXmss.Model.Memory
 
 Definitions-only model over Kraken's x86-64 `Host` (`Kraken.X64.WP`) and the shared 64-bit
 memory predicates (`EthXmss.Model.Memory`): System V AMD64 ABI register/stack preservation,
-program placement (`Placed`), read-only GOT slots (`GotAt`), and `.rodata` table lookup (`tableAt`).
+read-only buffer / call postcondition / confined-execution helpers (`ReadOnlyBuf`, `CallPost`,
+`RunConfined`), program placement (`Placed`), read-only GOT slots (`GotAt`), and `.rodata`
+table lookup (`tableAt`).
 -/
 
-namespace NativeRustcX64
+namespace EthXmss.Model.X64
 
 @[expose] public section
 
-export NativeRustc (Kept Mapped BytesAt InRange SameOutside NoWrap Apart)
+export EthXmss.Model (Kept Mapped BytesAt InRange SameOutside NoWrap Apart ReadRegions restrictMemory)
 
 /-- RSP's value. -/
 def rspOf (m : MachineData) : BitVec 64 := m.regs.get64 .rsp
@@ -40,6 +42,44 @@ def Saved (m m' : MachineData) : Prop :=
 def StackOk (m : MachineData) (n : Nat) : Prop :=
   n ≤ (rspOf m).toNat ∧ (rspOf m).toNat + 8 ≤ 2 ^ 64 ∧
     Mapped m.dmem (rspOf m - BitVec.ofNat 64 n) (n + 8)
+
+/-- Size in bytes of an x86-64 return address pushed by `call`. -/
+abbrev retAddrSize : Nat := 8
+
+/-- Size in bytes of an x86-64 GOT slot. -/
+abbrev gotSlotSize : Nat := 8
+
+/-- Lowest address of the `stackSize`-byte stack frame below entry RSP. -/
+abbrev stackBottom (m : MachineData) (stackSize : Nat) : BitVec 64 :=
+  rspOf m - BitVec.ofNat 64 stackSize
+
+/-- Non-wrapping read-only byte buffer at `addr`, disjoint from the `stackSize`-byte stack frame
+and the 8-byte return address at RSP. -/
+def ReadOnlyBuf (dmem : DataMem) (addr : BitVec 64) (bytes : List UInt8)
+    (initState : MachineData) (stackSize : Nat) : Prop :=
+  BytesAt dmem addr bytes ∧ NoWrap addr bytes.length ∧
+    Apart addr bytes.length (stackBottom initState stackSize) (stackSize + retAddrSize)
+
+/-- System V AMD64 C-ABI call postcondition:
+returns to `retAddr`, pops the return address, sets `RAX = expectedRet`, modifies no memory outside
+the `stackSize`-byte stack frame, and preserves System V callee-saved registers, `zmms`, and `df`. -/
+def CallPost (initState : MachineData) (retAddr : Int64) (stackSize : Nat)
+    (expectedRet : BitVec 64) (finalState : MachineState) : Prop :=
+  finalState.pc = retAddr ∧
+  rspOf finalState.data = rspOf initState + 8#64 ∧
+  reg finalState.data .rax = expectedRet ∧
+  SameOutside initState.dmem finalState.data.dmem (InRange (stackBottom initState stackSize) stackSize) ∧
+  Saved initState finalState.data ∧
+  finalState.data.zmms = initState.zmms ∧
+  finalState.data.df = initState.df
+
+/-- Unmap every byte outside `allowedRegions` and run `entry` to a state satisfying `post`. -/
+def RunConfined [Host] (entry : Label) (initState : MachineData)
+    (allowedRegions : List (BitVec 64 × Nat))
+    (post : MachineData → MachineState → Prop) : Prop :=
+  let confinedState := { initState with dmem := restrictMemory initState.dmem allowedRegions }
+  (∀ addr, ¬ ReadRegions allowedRegions addr → confinedState.dmem.get? addr = none) ∧
+  Eventually (step1 Host.exe) (post confinedState) ⟨confinedState, label entry⟩
 
 section
 variable [Host]
@@ -95,4 +135,4 @@ def tableAt (l : Label) (ds : List Directive) : List UInt8 := (dataAt l ds).getD
 
 end
 
-end NativeRustcX64
+end EthXmss.Model.X64

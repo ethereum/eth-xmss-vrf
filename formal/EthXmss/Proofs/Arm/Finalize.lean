@@ -14,7 +14,7 @@ Proves `finalize_spec`: pads the buffer via `memset` + two `eor` bytes, XORs the
 
 namespace EthXmss.Proofs.Arm.Finalize
 
-open NativeRustc NativeRustc.Keccak NativeRustcArm NativeRustcArm.Sym NativeRustcArm.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.Arm EthXmss.Model.Arm.Sym EthXmss.Model.Arm.KeccakF
 open EthXmss.Asm.Arm.Xmss EthXmss.Proofs.Arm.Mem EthXmss.Proofs.Arm.KeccakF
 open EthXmss.Proofs.Common EthXmss.Proofs.Common.HasherBytes
 
@@ -34,7 +34,7 @@ def FinalizePre [Labels] (a : List UInt8) (m : MachineData) : Prop :=
   Mapped m.dmem h 344 ∧ NoWrap h 344 ∧
   Apart h 344 sb finalizeStack ∧
   Apart xmssRcAddr 192 h 344 ∧
-  HasherHolds (NativeRustcArm.bytesOf m.dmem h 344) a ∧
+  HasherHolds (EthXmss.Model.Arm.bytesOf m.dmem h 344) a ∧
   Mapped m.dmem out 32 ∧ NoWrap out 32 ∧
   Apart out 32 sb finalizeStack ∧
   Apart h 344 out 32
@@ -65,8 +65,8 @@ private theorem b1b_in_code : b1b.IsInfixAt Finalize.code (Finalize.b1Offset + 4
 private theorem b1b_next : Finalize.b1Offset + 4 + b1b.length = Finalize.b2Offset := by decide
 
 private theorem getD_bytesOf (d : DataMem) (a : BitVec 64) {n i : Nat} (hi : i < n) :
-    (NativeRustcArm.bytesOf d a n).getD i 0 = (d.get? (a + BitVec.ofNat 64 i)).getD 0 := by
-  simp [NativeRustcArm.bytesOf, List.getD_eq_getElem?_getD, hi]
+    (EthXmss.Model.Arm.bytesOf d a n).getD i 0 = (d.get? (a + BitVec.ofNat 64 i)).getD 0 := by
+  simp [EthXmss.Model.Arm.bytesOf, List.getD_eq_getElem?_getD, hi]
 
 private theorem byteOf_mod' (x : BitVec 64) (k : Nat) :
     byteOf x k = UInt8.ofNat (x.toNat / 2 ^ (8 * k) % 256) := by
@@ -80,7 +80,7 @@ private theorem byteOf_xor_u64 (x y : BitVec 64) (k : Nat) :
 private theorem byteOf_load8 {env : Env} {r k : Nat} {b : BitVec 64} {sz : Nat}
     (hr : env.regions[r]? = some (b, sz)) (hk : k < 8) :
     byteOf (env.load r 0 8) k = (env.mem0.get? (b + BitVec.ofNat 64 k)).getD 0 := by
-  have h := NativeRustcArm.Sym.byteOf_load (env := env) (r := r) (off := 0) (n := 8) (t := k) hk (by decide)
+  have h := EthXmss.Model.Arm.Sym.byteOf_load (env := env) (r := r) (off := 0) (n := 8) (t := k) hk (by decide)
   rw [show env.base r = b by simp [Env.base, hr], Nat.zero_add] at h; exact h
 
 private theorem load1_eq (env : Env) {r off : Nat} {a : BitVec 64} {sz : Nat}
@@ -94,7 +94,7 @@ private theorem load1_eq (env : Env) {r off : Nat} {a : BitVec 64} {sz : Nat}
   simp only [Int.zero_mul, Int.zero_add, BitVec.toNat_ofInt, BitVec.toNat_ofNat]; omega
 
 private theorem wordAt_of_holds {d : DataMem} {h : BitVec 64} {a : List UInt8}
-    (hmap : Mapped d h 344) (hh : HasherHolds (NativeRustcArm.bytesOf d h 344) a) :
+    (hmap : Mapped d h 344) (hh : HasherHolds (EthXmss.Model.Arm.bytesOf d h 344) a) :
     WordAt d (h + 336#64) (BitVec.ofNat 64 (a.length % 136)) := by
   obtain ⟨rest, hr, hbytes⟩ := hh
   intro j hj
@@ -238,7 +238,7 @@ private theorem pad_spec (hp : Placed Finalize.code k)
     {a : List UInt8} (m0 : MachineData) (hpre : FinalizePre a m0) :
     let h := m0.regs.X1.toBitVec
     let frm := stackBelow m0 32
-    let H0 := NativeRustcArm.bytesOf m0.dmem h 344
+    let H0 := EthXmss.Model.Arm.bytesOf m0.dmem h 344
     let pos := a.length % 136
     Eventually (step1 Host.exe) (fun st1b =>
       st1b.pc = Host.addrOf (k + Finalize.b2Offset) ∧
@@ -261,7 +261,7 @@ private theorem pad_spec (hp : Placed Finalize.code k)
   set h := m0.regs.X1.toBitVec
   set sb := stackBelow m0 finalizeStack
   set frm := stackBelow m0 32
-  set H0 := NativeRustcArm.bytesOf m0.dmem h 344
+  set H0 := EthXmss.Model.Arm.bytesOf m0.dmem h 344
   set pos := a.length % 136
   have hposLt : pos < 136 := Nat.mod_lt _ (by decide)
   have hspAl : m0.regs.SP.toNat % 16 = 0 := hstk.1
@@ -460,7 +460,7 @@ private theorem pad_spec (hp : Placed Finalize.code k)
           add_toNat (by omega), add_toNat (by omega)]; omega),
       hsame0 _ (by unfold NoWrap at hnwH; unfold Apart at hapFrmH; rw [inRange_iff hfrmNw, add_toNat (by omega)]; omega)]
   · intro j hj
-    have htailLen : ((H0.drop 200).take pos).length = pos := by simp [H0, NativeRustcArm.bytesOf]; omega
+    have htailLen : ((H0.drop 200).take pos).length = pos := by simp [H0, EthXmss.Model.Arm.bytesOf]; omega
     rw [getD_finalBlock _ (by change ((H0.drop 200).take pos).length < 136; omega) hj, htailLen]
     have htailGet : ∀ t < pos, ((H0.drop 200).take pos).getD t 0 =
         (m0.dmem.get? (h + BitVec.ofNat 64 (200 + t))).getD 0 := fun t ht => by
@@ -616,8 +616,8 @@ private theorem tail_memcpy_spec (hp : Placed Finalize.code k)
         rw [show hashBytes a = Native.Keccak.wordsBytes (EthXmss.Protocol.KeccakHash.keccak256 a).toList from rfl,
           Native.Keccak.Proof.length_wordsBytes, Vector.length_toList]
       have hj32 : j < 32 := hlenH ▸ hj
-      have hc := hcop6 j (by simp [NativeRustcArm.bytesOf, hj32])
-      simp only [NativeRustcArm.bytesOf, List.getElem_map, List.getElem_range] at hc
+      have hc := hcop6 j (by simp [EthXmss.Model.Arm.bytesOf, hj32])
+      simp only [EthXmss.Model.Arm.bytesOf, List.getElem_map, List.getElem_range] at hc
       rw [hc, hdig4 j hj32, Option.getD_some, List.getD_eq_getElem?_getD,
         List.getElem?_eq_getElem hj, Option.getD_some]
     · intro p hp'
@@ -638,7 +638,7 @@ theorem finalize_spec (hp : Placed Finalize.code k)
   set h := m0.regs.X1.toBitVec
   set sb := stackBelow m0 finalizeStack
   set frm := stackBelow m0 32
-  set H0 := NativeRustcArm.bytesOf m0.dmem h 344
+  set H0 := EthXmss.Model.Arm.bytesOf m0.dmem h 344
   set pos := a.length % 136
   have hsp224 : 224 ≤ m0.regs.SP.toNat := hstk.2.1
   have hspLt : m0.regs.SP.toNat < 2 ^ 64 := m0.regs.SP.toNat_lt
@@ -670,11 +670,11 @@ theorem finalize_spec (hp : Placed Finalize.code k)
     rw [hsame3_1b p (fun h1 => hp' (.inl (by unfold NoWrap at hnwH; rw [inRange_iff (by omega)] at h1; rw [inRange_iff hnwH]; omega))),
       hsame1b p (fun h1 => h1.elim (fun ha => hp' (.inl ha))
         (fun hb => hp' (.inr (by rw [inRange_iff hfrmNw] at hb; rw [inRange_iff hsbNw224]; omega))))]
-  have hxor200 : NativeRustcArm.bytesOf st3.data.dmem h 200 =
+  have hxor200 : EthXmss.Model.Arm.bytesOf st3.data.dmem h 200 =
       xorBlock (H0.take 200) (finalBlock ((H0.drop 200).take pos)) := by
-    apply ext_getD (by simp [NativeRustcArm.bytesOf, xorBlock, length_stateBytes])
+    apply ext_getD (by simp [EthXmss.Model.Arm.bytesOf, xorBlock, length_stateBytes])
     intro j hj
-    have hj200 : j < 200 := by simpa [NativeRustcArm.bytesOf] using hj
+    have hj200 : j < 200 := by simpa [EthXmss.Model.Arm.bytesOf] using hj
     rw [getD_bytesOf _ _ hj200, getD_xorBlock _ _ hj200]
     have hstGet : (H0.take 200).getD j 0 = (m0.dmem.get? (h + BitVec.ofNat 64 j)).getD 0 := by
       rw [List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hj200, ← List.getD_eq_getElem?_getD,

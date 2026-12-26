@@ -11,7 +11,7 @@ unsigned comparison and its zero flag as an equality; a symbolic condition is Kr
 code on the flags (`eval_condSym`).
 -/
 
-namespace NativeRustcArm.Sym
+namespace EthXmss.Model.Arm.Sym
 
 public section
 
@@ -78,4 +78,4 @@ theorem eval_nzcvFlags [Labels] (nzcv : Nat) : (nzcvFlags nzcv).eval env = Statu
 
 end
 
-end NativeRustcArm.Sym
+end EthXmss.Model.Arm.Sym

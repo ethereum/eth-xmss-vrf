@@ -10,7 +10,7 @@ pairs `LDP`/`STP`: one lemma per symbolic step (`Step.load`, `Step.store`, ...) 
 Kraken loads or stores, then one per `Operation` constructor.
 -/
 
-namespace NativeRustcArm.Sym
+namespace EthXmss.Model.Arm.Sym
 
 public section
 
@@ -263,4 +263,4 @@ theorem ok_STP (src1 src2 : RegOrZr w) (ae : AddrExpr) : OpOk env (.STP src1 src
 
 end
 
-end NativeRustcArm.Sym
+end EthXmss.Model.Arm.Sym

@@ -8,10 +8,10 @@ public import EthXmss.Proofs.Elf.X64.Sym.Tactic
 /-!
 # The verified symbolic executor for Kraken's x86-64
 
-`Sym.exec ds S` runs a basic block on a symbolic state (`NativeRustcX64.Sym.Exec`);
-`Sym.exec_sound` makes its result a fact about the machine (`NativeRustcX64.Sym.Sound`);
-`sym_block` computes the result as a literal, checked by the kernel (`NativeRustcX64.Sym.Tactic`);
-`Match.read` and `sym_simp` read it (`NativeRustcX64.Sym.Simp`).
+`Sym.exec ds S` runs a basic block on a symbolic state (`EthXmss.Model.X64.Sym.Exec`);
+`Sym.exec_sound` makes its result a fact about the machine (`EthXmss.Model.X64.Sym.Sound`);
+`sym_block` computes the result as a literal, checked by the kernel (`EthXmss.Model.X64.Sym.Tactic`);
+`Match.read` and `sym_simp` read it (`EthXmss.Model.X64.Sym.Simp`).
 
 Memory accesses: at a constant offset in a region (a region pointer, a label at a region's base, a
 value with an alias), at a bounded index in an area no write touches (loads), or over the slots

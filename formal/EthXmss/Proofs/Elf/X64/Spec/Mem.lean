@@ -6,7 +6,7 @@ public import EthXmss.Proofs.Elf.X64.Basic
 # Internal proof contracts of x86-64 `memcpy` and `memset`
 -/
 
-namespace NativeRustcX64
+namespace EthXmss.Model.X64
 
 @[expose] public section
 
@@ -40,4 +40,4 @@ def MemsetPost (m m' : MachineData) : Prop :=
 
 end
 
-end NativeRustcX64
+end EthXmss.Model.X64

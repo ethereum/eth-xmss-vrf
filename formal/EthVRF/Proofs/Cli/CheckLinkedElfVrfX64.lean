@@ -1,7 +1,7 @@
 module
 
 import EthVRF.Statements.BinaryX64
-import EthVRF.Proofs.Common.CliArgs
+import EthXmss.Proofs.Elf.Binary.CliArgs
 import EthXmss.Proofs.Elf.Binary.DiscoverX64
 
 /-!
@@ -14,10 +14,10 @@ Zero invocations of `clang`, `ld`, `objdump`, or `.s` text parsing.
 
 namespace CheckLinkedElfVrfX64
 
-open NativeRustc.Binary.Elf64
-open NativeRustcX64.BinaryBridge
+open EthXmss.Model.Binary.Elf64
+open EthXmss.Model.X64.BinaryBridge
 open VrfAsm.Statement VrfAsm.Statement.BinaryX64
-open EthVRF.Proofs.Common.CliArgs
+open EthXmss.Proofs.Elf.Binary.CliArgs
 
 def usage : String :=
   "usage: check-linked-elf-vrf-x64 [--no-require-caller] [--entry-hint NAME=ADDR] ELF...\n\
@@ -27,7 +27,7 @@ def usage : String :=
 def checkBytes (elfBytes : ByteArray) (cli : ElfCliArgs) : Except String String := do
   let spec := vrfX64ElfSpec
   let lay ← checkLinkedElfX64 spec elfBytes cli.entryHints
-  let elf ← NativeRustc.Binary.Elf64.parse elfBytes
+  let elf ← EthXmss.Model.Binary.Elf64.parse elfBytes
   -- Entry points: `vrf_verify` (index 0) and `vrf_verify_checked` (index 7).
   for (name, copies) in x64DuplicateCopies (spec.codeFns.take 1 ++ spec.codeFns.drop 7) elf
       [] none do
@@ -56,4 +56,4 @@ def checkBytes (elfBytes : ByteArray) (cli : ElfCliArgs) : Except String String 
 end CheckLinkedElfVrfX64
 
 public def main (args : List String) : IO UInt32 :=
-  EthVRF.Proofs.Common.CliArgs.runElfCli false CheckLinkedElfVrfX64.usage CheckLinkedElfVrfX64.checkBytes args
+  EthXmss.Proofs.Elf.Binary.CliArgs.runElfCli false CheckLinkedElfVrfX64.usage CheckLinkedElfVrfX64.checkBytes args

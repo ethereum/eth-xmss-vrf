@@ -10,7 +10,7 @@ return address pushed: the environment's `ret`, which the exit's `retOf` reads b
 the address popped), `NOP` and alignment padding.
 -/
 
-namespace NativeRustcX64.Sym
+namespace EthXmss.Model.X64.Sym
 
 public section
 
@@ -213,4 +213,4 @@ theorem ok_nopalign (a : Nat) (pad : Option Nat) : OpOk env (.nopalign a pad : O
 
 end
 
-end NativeRustcX64.Sym
+end EthXmss.Model.X64.Sym

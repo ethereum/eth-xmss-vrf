@@ -21,9 +21,9 @@ Decodes raw linked x86-64 machine-code bytes directly into Kraken's `Instr` AST
   per-instruction byte-size list (`List Nat`) verified 1-to-1 against a proved Kraken `Program`.
 -/
 
-namespace NativeRustc.Binary.X64
+namespace EthXmss.Model.Binary.X64
 
-open NativeRustc.Binary.Elf64
+open EthXmss.Model.Binary.Elf64
 
 @[expose] public section
 
@@ -807,4 +807,4 @@ def matchX64Program (bytes : ByteArray) (vaddr : Nat) (prog : Program)
 
 end
 
-end NativeRustc.Binary.X64
+end EthXmss.Model.Binary.X64

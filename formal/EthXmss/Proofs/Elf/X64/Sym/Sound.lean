@@ -17,7 +17,7 @@ ends in a call pushes the environment's return address `env.ret`, which must be 
 the block. `Sym.match_init`: the initial symbolic state of a machine state describes it.
 -/
 
-namespace NativeRustcX64.Sym
+namespace EthXmss.Model.X64.Sym
 
 public section
 
@@ -202,4 +202,4 @@ theorem match_init [Labels] {env : Env} {regions : List Nat} {known : List (Reg6
 
 end
 
-end NativeRustcX64.Sym
+end EthXmss.Model.X64.Sym

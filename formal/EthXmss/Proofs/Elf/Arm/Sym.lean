@@ -8,10 +8,10 @@ public import EthXmss.Proofs.Elf.Arm.Sym.Run
 /-!
 # The verified symbolic executor for Kraken's AArch64
 
-`Sym.exec ds S` runs a basic block on a symbolic state (`NativeRustcArm.Sym.Exec`);
-`Sym.exec_sound` makes its result a fact about the machine (`NativeRustcArm.Sym.Sound`);
-`sym_block` computes the result as a literal, checked by the kernel (`NativeRustcArm.Sym.Tactic`);
-`Match.read` and `sym_simp` read it (`NativeRustcArm.Sym.Simp`).
+`Sym.exec ds S` runs a basic block on a symbolic state (`EthXmss.Model.Arm.Sym.Exec`);
+`Sym.exec_sound` makes its result a fact about the machine (`EthXmss.Model.Arm.Sym.Sound`);
+`sym_block` computes the result as a literal, checked by the kernel (`EthXmss.Model.Arm.Sym.Tactic`);
+`Match.read` and `sym_simp` read it (`EthXmss.Model.Arm.Sym.Simp`).
 
 A block proof: an environment `env` (often `Sym.Env.ofMachine m regions`, with its regions'
 bases), a start state (`Sym.init`, its `Match` by `Sym.match_init`), `sym_block h := exec ds S`,

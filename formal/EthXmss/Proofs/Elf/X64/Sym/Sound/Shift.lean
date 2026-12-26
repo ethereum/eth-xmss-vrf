@@ -11,7 +11,7 @@ flags `shiftFlags` keeps are Kraken's, whatever Kraken chooses for the flags it 
 (`all_choice`).
 -/
 
-namespace NativeRustcX64.Sym
+namespace EthXmss.Model.X64.Sym
 
 public section
 
@@ -318,4 +318,4 @@ theorem ok_shrd (dst : Dst w) (src : Reg w) (c : ShiftCountExpr) : OpOk env (.sh
 
 end
 
-end NativeRustcX64.Sym
+end EthXmss.Model.X64.Sym

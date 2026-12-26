@@ -18,7 +18,7 @@ Proves:
 
 namespace EthVRF.Proofs.X64.VrfVerifyChecked
 
-open NativeRustc NativeRustcX64 NativeRustcX64.Sym
+open EthXmss.Model EthXmss.Model.X64 EthXmss.Model.X64.Sym
 open EthVRF.Asm.X64.Vrf EthVRF.Proofs.X64.Mem EthVRF.Proofs.X64.VrfVerify EthVRF.Proofs.Common
 open VrfAsm.Statement VrfAsm.Statement.X64
 
@@ -193,7 +193,7 @@ private theorem invalid_raw [Host] {k : Nat} (hp : Placed VrfVerifyChecked.code 
     all_goals exact keep (match_nil _) hm0 _ rfl rfl
   simp only [PcOk, SBool.eval, Sym.eval, Env.ofMachine_regs, eval_test_eq0] at hpc0
   by_cases hrsi : s.regs.get64 .rsi = 0#64
-  · have hcode : errCode = 3 := by unfold checkedErrorCode at hErr; simp [NativeRustcX64.reg, hrsi] at hErr; exact hErr.symm
+  · have hcode : errCode = 3 := by unfold checkedErrorCode at hErr; simp [EthXmss.Model.X64.reg, hrsi] at hErr; exact hErr.symm
     subst hcode
     simp only [hrsi, decide_true, ↓reduceIte] at hpc0
     have hpc0' : st0.pc = Host.addrOf (k + VrfVerifyChecked.b9Offset) :=
@@ -216,7 +216,7 @@ private theorem invalid_raw [Host] {k : Nat} (hp : Placed VrfVerifyChecked.code 
       all_goals exact (keep (match_nil _) hm1 _ rfl rfl).trans (hcal0 _ hr)
     simp only [PcOk, SBool.eval, Sym.eval, Env.ofMachine_regs, hrdi0, eval_test_eq0] at hpc1'
     by_cases hrdi : s.regs.get64 .rdi = 0#64
-    · have hcode : errCode = 2 := by unfold checkedErrorCode at hErr; simp [NativeRustcX64.reg, hrsi, hrdi] at hErr; exact hErr.symm
+    · have hcode : errCode = 2 := by unfold checkedErrorCode at hErr; simp [EthXmss.Model.X64.reg, hrsi, hrdi] at hErr; exact hErr.symm
       subst hcode
       simp only [hrdi, decide_true, ↓reduceIte] at hpc1'
       have hpc1'' : st1.pc = Host.addrOf (k + VrfVerifyChecked.b8Offset) :=
@@ -238,7 +238,7 @@ private theorem invalid_raw [Host] {k : Nat} (hp : Placed VrfVerifyChecked.code 
         all_goals exact (keep (match_nil _) hm2 _ rfl rfl).trans (hcal1 _ hr)
       simp only [PcOk, SBool.eval, Sym.eval, Env.ofMachine_regs, hrsi1, eval_cmp_ne] at hpc2'
       by_cases hpk40 : s.regs.get64 .rsi ≠ 40#64
-      · have hcode : errCode = 3 := by unfold checkedErrorCode at hErr; simp [NativeRustcX64.reg, hrsi, hrdi, hpk40] at hErr; exact hErr.symm
+      · have hcode : errCode = 3 := by unfold checkedErrorCode at hErr; simp [EthXmss.Model.X64.reg, hrsi, hrdi, hpk40] at hErr; exact hErr.symm
         subst hcode
         simp only [decide_eq_true hpk40, ↓reduceIte] at hpc2'
         have hpc2'' : st2.pc = Host.addrOf (k + VrfVerifyChecked.b9Offset) :=
@@ -260,7 +260,7 @@ private theorem invalid_raw [Host] {k : Nat} (hp : Placed VrfVerifyChecked.code 
           all_goals exact (keep (match_nil _) hm3 _ rfl rfl).trans (hcal2 _ hr)
         simp only [PcOk, SBool.eval, Sym.eval, Env.ofMachine_regs, hr8_2, eval_test_eq0] at hpc3'
         by_cases hr8 : s.regs.get64 .r8 = 0#64
-        · have hcode : errCode = 5 := by unfold checkedErrorCode at hErr; simp [NativeRustcX64.reg, hrsi, hrdi, hpk40, hr8] at hErr; exact hErr.symm
+        · have hcode : errCode = 5 := by unfold checkedErrorCode at hErr; simp [EthXmss.Model.X64.reg, hrsi, hrdi, hpk40, hr8] at hErr; exact hErr.symm
           subst hcode
           simp only [hr8, decide_true, ↓reduceIte] at hpc3'
           have hpc3'' : st3.pc = Host.addrOf (k + VrfVerifyChecked.b9Offset) :=
@@ -281,7 +281,7 @@ private theorem invalid_raw [Host] {k : Nat} (hp : Placed VrfVerifyChecked.code 
             all_goals exact (keep (match_nil _) hm4 _ rfl rfl).trans (hcal3 _ hr)
           simp only [PcOk, SBool.eval, Sym.eval, Env.ofMachine_regs, hrcx3, eval_test_eq0] at hpc4'
           by_cases hrcx : s.regs.get64 .rcx = 0#64
-          · have hcode : errCode = 4 := by unfold checkedErrorCode at hErr; simp [NativeRustcX64.reg, hrsi, hrdi, hpk40, hr8, hrcx] at hErr; exact hErr.symm
+          · have hcode : errCode = 4 := by unfold checkedErrorCode at hErr; simp [EthXmss.Model.X64.reg, hrsi, hrdi, hpk40, hr8, hrcx] at hErr; exact hErr.symm
             subst hcode
             simp only [hrcx, decide_true, ↓reduceIte] at hpc4'
             have hpc4'' : st4.pc = Host.addrOf (k + VrfVerifyChecked.b10Offset) :=
@@ -293,10 +293,10 @@ private theorem invalid_raw [Host] {k : Nat} (hp : Placed VrfVerifyChecked.code 
               rw [hpc4', Nat.add_assoc, VrfVerifyChecked.b4_next]
             have hpf1320 : s.regs.get64 .r8 ≠ 1320#64 := by
               intro heq; unfold checkedErrorCode at hErr
-              simp [NativeRustcX64.reg, hrsi, hrdi, hpk40, hrcx, heq] at hErr
+              simp [EthXmss.Model.X64.reg, hrsi, hrdi, hpk40, hrcx, heq] at hErr
             have hcode : errCode = 5 := by
               unfold checkedErrorCode at hErr
-              simp [NativeRustcX64.reg, hrsi, hrdi, hpk40, hr8, hrcx, hpf1320] at hErr
+              simp [EthXmss.Model.X64.reg, hrsi, hrdi, hpk40, hr8, hrcx, hpf1320] at hErr
               exact hErr.symm
             subst hcode
             refine exec_at (infix_of VrfVerifyChecked.b5_in_code (by decide) hp) chk_b5 (Env.wf_nil _) nofun

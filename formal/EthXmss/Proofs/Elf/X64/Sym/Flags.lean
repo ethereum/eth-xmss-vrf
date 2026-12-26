@@ -11,7 +11,7 @@ subtraction as an unsigned comparison and its zero flag as an equality; a symbol
 Kraken's condition code on the flags (`eval_condSym`).
 -/
 
-namespace NativeRustcX64.Sym
+namespace EthXmss.Model.X64.Sym
 
 public section
 
@@ -160,4 +160,4 @@ theorem eval_condSym {cc : CondCode} {f : SFlags} {c : SBool} {st : StatusFlags}
 
 end
 
-end NativeRustcX64.Sym
+end EthXmss.Model.X64.Sym

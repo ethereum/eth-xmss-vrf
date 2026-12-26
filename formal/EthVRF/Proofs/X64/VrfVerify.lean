@@ -18,7 +18,7 @@ Proves:
 
 namespace EthVRF.Proofs.X64.VrfVerify
 
-open NativeRustc NativeRustcX64 NativeRustcX64.Sym NativeRustcX64.KeccakF
+open EthXmss.Model EthXmss.Model.X64 EthXmss.Model.X64.Sym EthXmss.Model.X64.KeccakF
 open EthVRF.Asm.X64.Vrf EthVRF.Proofs.X64.Mem EthVRF.Proofs.X64.KeccakF
 open EthVRF.Proofs.X64.Update EthVRF.Proofs.X64.Shake256 EthVRF.Proofs.Common
 open VrfAsm.Statement VrfAsm.Statement.X64
@@ -153,7 +153,7 @@ private theorem testb1_eq_bit0 (x : BitVec 64) :
 
 private theorem shr1_iter (slot : BitVec 64) (lvl : Nat) :
     BinOp.apply .shr .W64 (slot >>> lvl) 1#64 = slot >>> (lvl + 1) := by
-  simp only [BinOp.apply, low_W64, ext_W64, NativeRustcX64.KeccakF.shiftCount_lit (by decide : 1 < 64)]
+  simp only [BinOp.apply, low_W64, ext_W64, EthXmss.Model.X64.KeccakF.shiftCount_lit (by decide : 1 < 64)]
   apply BitVec.eq_of_toNat_eq
   change ((slot >>> lvl) >>> 1).toNat = (slot >>> (lvl + 1)).toNat
   rw [BitVec.toNat_ushiftRight, BitVec.toNat_ushiftRight, BitVec.toNat_ushiftRight,
@@ -194,10 +194,10 @@ private theorem bytesAt_wordAt_slot (slot : BitVec 64) {d : DataMem} {a : BitVec
 
 private theorem bytesOf_eq_of_bytesAt {d : DataMem} {a : BitVec 64} {bs : List UInt8} {n : Nat}
     (hb : BytesAt d a bs) (hl : bs.length = n) :
-    NativeRustcX64.bytesOf d a n = bs := by
-  apply List.ext_getElem (by simp [NativeRustcX64.bytesOf, hl])
+    EthXmss.Model.X64.bytesOf d a n = bs := by
+  apply List.ext_getElem (by simp [EthXmss.Model.X64.bytesOf, hl])
   intro i hi1 hi2
-  simp only [NativeRustcX64.bytesOf, List.getElem_map, List.getElem_range]
+  simp only [EthXmss.Model.X64.bytesOf, List.getElem_map, List.getElem_range]
   rw [hb i hi2, Option.getD_some]
 
 private theorem ReadOnlyBuf.restrict {d : DataMem} {addr : BitVec 64} {bytes : List UInt8}
@@ -269,7 +269,7 @@ private theorem setup_phase (hp : Placed VrfVerify.code k)
       ⟨m0, Labels.label VrfVerify.entryLabel⟩ := by
   obtain ⟨hstk, -, ⟨hldB, hldNw, hldAp⟩, ⟨hrcB, hrcNw, hrcAp⟩,
           ⟨hpkB, hpkNw, hpkAp⟩, ⟨hpfB, hpfNw, hpfAp⟩, hgot⟩ := id hpre
-  dsimp only [NativeRustcX64.reg] at hpkB hpkNw hpkAp hpfB hpfNw hpfAp
+  dsimp only [EthXmss.Model.X64.reg] at hpkB hpkNw hpkAp hpfB hpfNw hpfAp
   have hpkLen : pkBytes.toList.length = 40 := pkBytes.length_toList
   have hpfLen : proofBytes.toList.length = 1320 := proofBytes.length_toList
   have hldLen : leafDomainBytes.length = 8 := by decide
@@ -430,7 +430,7 @@ private theorem setup_phase (hp : Placed VrfVerify.code k)
       rw [add_toNat (by omega)]; omega
   refine call_then hpc0b' hmemcpy hmcPre fun st1 hpc1 hrsp1 hmcPost => ?_
   obtain ⟨-, hsibs1', hsame1_0b, hsav1⟩ := hmcPost
-  dsimp only [NativeRustcX64.reg] at hsibs1' hsame1_0b
+  dsimp only [EthXmss.Model.X64.reg] at hsibs1' hsame1_0b
   rw [hrdi0b, hrsi0b, hrdx0b, show (1280#64).toNat = 1280 from rfl] at hsibs1'
   rw [hrdi0b, hrdx0b, show (1280#64).toNat = 1280 from rfl] at hsame1_0b
   have hpc1' : st1.pc = Host.addrOf (k + VrfVerify.b1Offset) := by
@@ -446,11 +446,11 @@ private theorem setup_phase (hp : Placed VrfVerify.code k)
       rw [inRange_iff (by rw [add_toNat (by omega)]; omega), add_toNat (by omega)] at h
       rw [inRange_iff hsbNw2560]; omega)), hsame0b p hp']
   have hsibs1 : BytesAt st1.data.dmem (frm + 184#64) (proofBytes.toList.drop 40) := by
-    have hsrc : NativeRustcX64.bytesOf st0b.data.dmem (pfPtr + 40#64) 1280 = proofBytes.toList.drop 40 := by
-      apply List.ext_getElem (by simp [NativeRustcX64.bytesOf, hpfLen])
+    have hsrc : EthXmss.Model.X64.bytesOf st0b.data.dmem (pfPtr + 40#64) 1280 = proofBytes.toList.drop 40 := by
+      apply List.ext_getElem (by simp [EthXmss.Model.X64.bytesOf, hpfLen])
       intro i hi1 hi2
-      simp only [NativeRustcX64.bytesOf, List.getElem_map, List.getElem_range, List.getElem_drop]
-      have hi1280 : i < 1280 := by simpa [NativeRustcX64.bytesOf] using hi1
+      simp only [EthXmss.Model.X64.bytesOf, List.getElem_map, List.getElem_range, List.getElem_drop]
+      have hi1280 : i < 1280 := by simpa [EthXmss.Model.X64.bytesOf] using hi1
       rw [addr_add, hsame0b _ (by rw [inRange_iff hsbNw2560, add_toNat (by omega)]; omega),
           hpfB (40 + i) (by rw [hpfLen]; omega), Option.getD_some]
     rwa [hsrc] at hsibs1'
@@ -1104,7 +1104,7 @@ private theorem epilogue_phase (hp : Placed VrfVerify.code k)
   have hrdx5 : st5.data.regs.get64 .rdx = 40#64 := hm5'.regs .rdx _ rfl
   have hrbp5 := (keep hm5 hm5' .rbp rfl rfl).trans hAC.rbp
   have hcmpPre : MemcmpPre st5.data := by
-    unfold MemcmpPre; dsimp only [NativeRustcX64.reg]
+    unfold MemcmpPre; dsimp only [EthXmss.Model.X64.reg]
     rw [hrdi5, hrsi5, hrdx5, show (40#64).toNat = 40 from rfl]
     refine ⟨⟨by rw [hrsp5]; omega, by rw [hrsp5]; omega, fun i hi => by
         rw [hrsp5, BitVec.sub_zero]; exact hke5 _ (hb0Map0 i (by omega))⟩,
@@ -1117,7 +1117,7 @@ private theorem epilogue_phase (hp : Placed VrfVerify.code k)
       by unfold Apart; rw [add_toNat (by omega), add_toNat (by omega)]; omega⟩
   refine call_then hpc5 hmemcmp hcmpPre fun st6 hpc6 hrsp6 hcmpPost => ?_
   obtain ⟨hdmem6, heqIff, hsav6⟩ := hcmpPost
-  dsimp only [NativeRustcX64.reg] at heqIff
+  dsimp only [EthXmss.Model.X64.reg] at heqIff
   rw [hrdi5, hrsi5, hrdx5, show (40#64).toNat = 40 from rfl] at heqIff
   have hpc6' : st6.pc = Host.addrOf (k + VrfVerify.b6Offset) := by
     rw [hpc6, Nat.add_assoc, VrfVerify.b5_next]
@@ -1130,13 +1130,13 @@ private theorem epilogue_phase (hp : Placed VrfVerify.code k)
       unfold LeanVrf.leaf
       exact length_shake40_short (by simp [LeanVrf.leafDomain, hpfLen, LeanVrf.littleEndian])
     exact length_climbTo hleafLen slot.toNat proofBytes.toList hpfLen 32 (by omega)
-  have hbytesRoot : NativeRustcX64.bytesOf st5.data.dmem (frm + 96#64) 40 =
+  have hbytesRoot : EthXmss.Model.X64.bytesOf st5.data.dmem (frm + 96#64) 40 =
       climbTo (LeanVrf.leaf (proofBytes.toList.take 40) slot.toNat) slot.toNat proofBytes.toList 32 :=
     bytesOf_eq_of_bytesAt (fun i hi => by
       rw [hrootLen] at hi
       rw [hsame5_AC _ (by rw [inRange_iff (by unfold NoWrap at hb0Nw; omega), addr_add, add_toNat (by omega)]; omega)]
       exact hAC.root i (by rw [hrootLen]; exact hi)) hrootLen
-  have hbytesPk : NativeRustcX64.bytesOf st5.data.dmem (frm + 144#64) 40 = pkBytes.toList :=
+  have hbytesPk : EthXmss.Model.X64.bytesOf st5.data.dmem (frm + 144#64) 40 = pkBytes.toList :=
     bytesOf_eq_of_bytesAt (fun i hi => by
       rw [hpkLen] at hi
       rw [hsame5_AC _ (by rw [inRange_iff (by unfold NoWrap at hb0Nw; omega), addr_add, add_toNat (by omega)]; omega)]

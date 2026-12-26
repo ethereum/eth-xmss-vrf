@@ -2,7 +2,7 @@ module
 
 public import EthXmss.Proofs.Arm.MemBlocks
 public import EthXmss.Proofs.Common.Util
-public import EthXmss.Proofs.NativeRustcArm.Mem.Common
+public import EthXmss.Proofs.Model.Arm.Mem.Common
 
 /-!
 # AArch64 `memcmp`, `memcpy`, and `memset` specifications for leanXMSS
@@ -12,7 +12,7 @@ All three routines are single-byte scalar loops using 0 bytes of stack.
 
 namespace EthXmss.Proofs.Arm.Mem
 
-open NativeRustcArm NativeRustcArm.Sym NativeRustcArm.Mem EthXmss.Asm.Arm.Xmss EthXmss.Proofs.Common
+open EthXmss.Model.Arm EthXmss.Model.Arm.Sym EthXmss.Model.Arm.Mem EthXmss.Asm.Arm.Xmss EthXmss.Proofs.Common
 
 @[expose] public section
 
@@ -25,7 +25,7 @@ def MemcmpPre (m : MachineData) : Prop :=
 def MemcmpPost (m m' : MachineData) : Prop :=
   let a := m.regs.X0.toBitVec; let b := m.regs.X1.toBitVec; let n := m.regs.X2.toNat
   (BitVec.setWidth 32 m'.regs.X0.toBitVec = 0#32 ↔
-    NativeRustcArm.bytesOf m.dmem a n = NativeRustcArm.bytesOf m.dmem b n) ∧
+    EthXmss.Model.Arm.bytesOf m.dmem a n = EthXmss.Model.Arm.bytesOf m.dmem b n) ∧
     m'.dmem = m.dmem ∧ Saved m m'
 
 end
@@ -38,17 +38,17 @@ theorem infix_of [Host] {code b : List Directive} {k j : Nat}
   hb.trans hp.1 hne
 
 private theorem bytesOf_eq_iff {d : DataMem} {a b : BitVec 64} {n : Nat} :
-    NativeRustcArm.bytesOf d a n = NativeRustcArm.bytesOf d b n ↔
+    EthXmss.Model.Arm.bytesOf d a n = EthXmss.Model.Arm.bytesOf d b n ↔
       ∀ i < n, (d.get? (a + BitVec.ofNat 64 i)).getD 0 = (d.get? (b + BitVec.ofNat 64 i)).getD 0 := by
   constructor
   · intro h i hi
     have := congrArg (fun l => l[i]?) h
-    simpa [NativeRustcArm.bytesOf, hi] using this
+    simpa [EthXmss.Model.Arm.bytesOf, hi] using this
   · intro h
-    apply List.ext_getElem (by simp [NativeRustcArm.bytesOf])
+    apply List.ext_getElem (by simp [EthXmss.Model.Arm.bytesOf])
     intro i hi1 _
-    have hi : i < n := by simpa [NativeRustcArm.bytesOf] using hi1
-    simpa [NativeRustcArm.bytesOf, hi] using h i hi
+    have hi : i < n := by simpa [EthXmss.Model.Arm.bytesOf] using hi1
+    simpa [EthXmss.Model.Arm.bytesOf, hi] using h i hi
 
 private theorem load1_eq (env : Env) {r : Nat} {a : BitVec 64} {sz : Nat}
     (hr : env.regions[r]? = some (a, sz)) :
@@ -97,8 +97,8 @@ private theorem cmp_finish_b4 [Host] {k : Nat} {m : MachineData} {st : MachineSt
     (hdm : st.data.dmem = m.dmem)
     (hsav : Saved m st.data)
     (hx8 : (BitVec.setWidth 64 (BitVec.setWidth 32 st.data.regs.X8.toBitVec) = 0#64) ↔
-      NativeRustcArm.bytesOf m.dmem m.regs.X0.toBitVec m.regs.X2.toNat =
-      NativeRustcArm.bytesOf m.dmem m.regs.X1.toBitVec m.regs.X2.toNat) :
+      EthXmss.Model.Arm.bytesOf m.dmem m.regs.X0.toBitVec m.regs.X2.toNat =
+      EthXmss.Model.Arm.bytesOf m.dmem m.regs.X1.toBitVec m.regs.X2.toNat) :
     Eventually (step1 Host.exe) (CmpPost m) st := by
   refine exec_at (infix_of Memcmp.b4_in_code (by decide) hp) cmp_e4 (Env.wf_nil _) hpc (match_nil _)
     fun st' hm' hpc' => .done _ ⟨?_, ?_, ?_, ?_⟩
@@ -124,8 +124,8 @@ private theorem cmp_finish_zero [Host] {k : Nat} {m : MachineData} {st : Machine
     (hx30 : st.data.regs.X30 = m.regs.X30)
     (hdm : st.data.dmem = m.dmem)
     (hsav : Saved m st.data)
-    (heq : NativeRustcArm.bytesOf m.dmem m.regs.X0.toBitVec m.regs.X2.toNat =
-      NativeRustcArm.bytesOf m.dmem m.regs.X1.toBitVec m.regs.X2.toNat) :
+    (heq : EthXmss.Model.Arm.bytesOf m.dmem m.regs.X0.toBitVec m.regs.X2.toNat =
+      EthXmss.Model.Arm.bytesOf m.dmem m.regs.X1.toBitVec m.regs.X2.toNat) :
     Eventually (step1 Host.exe) (CmpPost m) st := by
   refine exec_at (infix_of Memcmp.b3_in_code (by decide) hp) cmp_e3 (Env.wf_nil _) hpc (match_nil _)
     fun st' hm' hpc' => ?_
@@ -288,7 +288,7 @@ theorem memcmp_spec [Host] {k : Nat} (hp : Placed Memcmp.code k) :
   · have hz : m.regs.X2.toBitVec = 0#64 := BitVec.eq_of_toNat_eq (by simpa [UInt64.toNat_toBitVec] using hn0)
     simp only [hz, beq_self_eq_true, ↓reduceIte] at hpc0
     exact cmp_finish_zero hp (hpc0.trans (hp.label Memcmp.label_3_at)) hx30_0 hd0 hsav0
-      (by simp [NativeRustcArm.bytesOf, hn0])
+      (by simp [EthXmss.Model.Arm.bytesOf, hn0])
   · have hnz : (m.regs.X2.toBitVec == 0#64) = false := by
       rw [beq_eq_false_iff_ne]
       intro hz; exact hn0 (by have := congrArg BitVec.toNat hz; simpa [UInt64.toNat_toBitVec] using this)
@@ -316,7 +316,7 @@ private structure CpyInv [Host] (m : MachineData) (k i : Nat) (st : MachineState
   x8 : st.data.regs.X8.toBitVec = m.regs.X0.toBitVec + BitVec.ofNat 64 i
   x30 : st.data.regs.X30 = m.regs.X30
   saved : Saved m st.data
-  copied : BytesAt st.data.dmem m.regs.X0.toBitVec (NativeRustcArm.bytesOf m.dmem m.regs.X1.toBitVec i)
+  copied : BytesAt st.data.dmem m.regs.X0.toBitVec (EthXmss.Model.Arm.bytesOf m.dmem m.regs.X1.toBitVec i)
   same : SameOutside m.dmem st.data.dmem (InRange m.regs.X0.toBitVec i)
 
 private abbrev CpyPost (m : MachineData) (st : MachineState) : Prop :=
@@ -327,7 +327,7 @@ private theorem cpy_finish [Host] {k : Nat} {m : MachineData} {st : MachineState
     (hpc : st.pc = Host.addrOf (k + Memcpy.b3Offset))
     (hx0 : st.data.regs.X0 = m.regs.X0) (hx30 : st.data.regs.X30 = m.regs.X30)
     (hsav : Saved m st.data)
-    (hcop : BytesAt st.data.dmem m.regs.X0.toBitVec (NativeRustcArm.bytesOf m.dmem m.regs.X1.toBitVec m.regs.X2.toNat))
+    (hcop : BytesAt st.data.dmem m.regs.X0.toBitVec (EthXmss.Model.Arm.bytesOf m.dmem m.regs.X1.toBitVec m.regs.X2.toNat))
     (hsame : SameOutside m.dmem st.data.dmem (InRange m.regs.X0.toBitVec m.regs.X2.toNat)) :
     Eventually (step1 Host.exe) (CpyPost m) st := by
   refine exec_at (infix_of Memcpy.b3_in_code (by decide) hp) cpy_e3 (Env.wf_nil _) hpc (match_nil _)
@@ -435,7 +435,7 @@ theorem memcpy_spec [Host] {k : Nat} (hp : Placed Memcpy.code k) :
   · have hz : m.regs.X2.toBitVec = 0#64 := BitVec.eq_of_toNat_eq (by simpa [UInt64.toNat_toBitVec] using hn0)
     simp only [hz, beq_self_eq_true, ↓reduceIte] at hpc0
     exact cpy_finish hp (hpc0.trans (hp.label Memcpy.label_3_at)) hx0_0 hx30_0 hsav0
-      (by simp [NativeRustcArm.bytesOf, hn0]; exact bytesAt_nil _ _) (sameOutside_of_eq hd0 _)
+      (by simp [EthXmss.Model.Arm.bytesOf, hn0]; exact bytesAt_nil _ _) (sameOutside_of_eq hd0 _)
   · have hnz : (m.regs.X2.toBitVec == 0#64) = false := by
       rw [beq_eq_false_iff_ne]
       intro hz; exact hn0 (by have := congrArg BitVec.toNat hz; simpa [UInt64.toNat_toBitVec] using this)
@@ -460,7 +460,7 @@ theorem memcpy_spec [Host] {k : Nat} (hp : Placed Memcpy.code k) :
     have hI0 : CpyInv m k 0 st1 := ⟨hpc2, by omega, hx0_1,
       by rw [hx1_1, BitVec.add_zero], by rw [hx2_1, Nat.sub_zero],
       by rw [hx8_1, BitVec.add_zero], hx30_1, hsav1,
-      by simp [NativeRustcArm.bytesOf]; exact bytesAt_nil _ _, sameOutside_of_eq hd1 _⟩
+      by simp [EthXmss.Model.Arm.bytesOf]; exact bytesAt_nil _ _, sameOutside_of_eq hd1 _⟩
     exact Sym.loop (fun n st => ∃ i, n = m.regs.X2.toNat - i ∧ CpyInv m k i st)
       (fun n st ⟨i, hn, hI⟩ => Eventually.mono (cpy_step hp hpre hI) fun st' hr =>
         hr.imp id fun hI' => ⟨m.regs.X2.toNat - (i + 1), by have := hI.lt; omega, i + 1, rfl, hI'⟩)

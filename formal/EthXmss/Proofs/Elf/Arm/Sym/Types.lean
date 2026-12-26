@@ -7,11 +7,11 @@ meta import Lean.Elab.Deriving.ToExpr
 # Symbolic values
 
 Symbolic 64-bit values `Sym` and booleans `SBool` of the symbolic executor
-(`NativeRustcArm.Sym.exec`); their meaning is `NativeRustcArm.Sym.Basic`'s. Their decidable
-equality is `NativeRustcArm.Sym.State`'s.
+(`EthXmss.Model.Arm.Sym.exec`); their meaning is `EthXmss.Model.Arm.Sym.Basic`'s. Their decidable
+equality is `EthXmss.Model.Arm.Sym.State`'s.
 -/
 
-namespace NativeRustcArm
+namespace EthXmss.Model.Arm
 
 @[expose] public section
 
@@ -105,4 +105,4 @@ end
 
 end
 
-end NativeRustcArm
+end EthXmss.Model.Arm

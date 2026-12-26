@@ -4,7 +4,6 @@ public import EthXmss.Statements.Arm
 public import EthXmss.Statements.BinaryArm
 public import EthXmss.Proofs.Elf.Binary.Arm
 public import EthXmss.Proofs.Arm.XmssVerify
-public import EthXmss.Proofs.Common.Util
 public import EthXmss.Proofs.Elf.Arm.Frame
 
 /-!
@@ -19,8 +18,8 @@ public section
 namespace XmssAsm.Arm
 
 open XmssAsm.Statement XmssAsm.Statement.Arm XmssAsm.Statement.BinaryArm
-open NativeRustcArm NativeRustcArm.BinaryBridge
-open EthXmss.Proofs.Arm.XmssVerify EthXmss.Proofs.Common
+open EthXmss.Model EthXmss.Model.Arm EthXmss.Model.Arm.BinaryBridge
+open EthXmss.Proofs.Arm.XmssVerify
 
 /-- **Confinement and full-memory correctness of AArch64 `xmss_verify` (invalid and valid inputs).** -/
 theorem xmss_verify :
@@ -31,7 +30,7 @@ theorem xmss_verify :
   have ⟨_, hev⟩ := verify_invalid hp initState errCode hErr
   refine Eventually.mono (Eventually.frame_restrict hev) ?_
   intro st₂ ⟨d₁', hframe, hpc, hx0, hdmem, ⟨hsavedRegs, hsp, _⟩⟩
-  have hd1 : d₁' = NativeRustc.restrictMemory initState.dmem [] := hdmem
+  have hd1 : d₁' = EthXmss.Model.restrictMemory initState.dmem [] := hdmem
   subst hd1
   exact ⟨hpc, hx0, frame_dmemUnchanged hframe,
     ⟨hsavedRegs, hsp, frame_memKept hframe⟩⟩

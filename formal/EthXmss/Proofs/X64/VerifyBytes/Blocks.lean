@@ -13,7 +13,7 @@ Splits the long unrolled codeword blocks (`b4`, `b5`) and dynamic-pointer blocks
 
 namespace EthXmss.Proofs.X64.VerifyBytes
 
-open NativeRustcX64.Sym EthXmss.Asm.X64.Xmss
+open EthXmss.Model.X64.Sym EthXmss.Asm.X64.Xmss
 
 set_option Elab.async false
 

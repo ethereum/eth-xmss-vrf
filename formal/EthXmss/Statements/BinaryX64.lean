@@ -15,7 +15,7 @@ and states `LinkedElfVerifyConfined`.
 
 namespace XmssAsm.Statement.BinaryX64
 
-open NativeRustc NativeRustcX64 NativeRustcX64.BinaryBridge
+open EthXmss.Model EthXmss.Model.X64 EthXmss.Model.X64.BinaryBridge
 open EthXmss.Asm.X64.Xmss XmssAsm.Statement XmssAsm.Statement.X64
 
 /-- Binary ELF64 specification for x86-64 `xmss_verify`. -/

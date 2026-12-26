@@ -9,7 +9,7 @@ Architecture-independent predicates on Kraken's byte-addressed 64-bit data memor
 shared by the x86-64 and AArch64 machine models (`EthXmss.Model.X64`, `EthXmss.Model.Arm`).
 -/
 
-namespace NativeRustc
+namespace EthXmss.Model
 
 @[expose] public section
 
@@ -52,4 +52,4 @@ noncomputable def restrictMemory (d : Mem 64) (areas : List (BitVec 64 × Nat)) 
 
 end
 
-end NativeRustc
+end EthXmss.Model

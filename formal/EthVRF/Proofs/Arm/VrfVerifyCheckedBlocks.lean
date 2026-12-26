@@ -11,7 +11,7 @@ meta import EthVRF.Asm.Arm.VrfVerifyChecked
 
 namespace EthVRF.Proofs.Arm.VrfVerifyChecked
 
-open NativeRustcArm.Sym EthVRF.Asm.Arm.Vrf
+open EthXmss.Model.Arm.Sym EthVRF.Asm.Arm.Vrf
 
 set_option Elab.async false
 

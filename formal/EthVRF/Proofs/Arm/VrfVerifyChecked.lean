@@ -18,7 +18,7 @@ Proves:
 
 namespace EthVRF.Proofs.Arm.VrfVerifyChecked
 
-open NativeRustc NativeRustcArm NativeRustcArm.Sym NativeRustcArm.KeccakF
+open EthXmss.Model EthXmss.Model.Arm EthXmss.Model.Arm.Sym EthXmss.Model.Arm.KeccakF
 open EthVRF.Asm.Arm.Vrf EthVRF.Proofs.Arm.Mem EthVRF.Proofs.Arm.VrfVerify EthVRF.Proofs.Common
 open VrfAsm.Statement VrfAsm.Statement.Arm
 
@@ -210,7 +210,7 @@ private theorem valid_raw [Host] {k : Nat} (hp : Placed VrfVerifyChecked.code k)
     (hValid : checkedErrorCode s.regs.X0.toBitVec s.regs.X1.toBitVec s.regs.X3.toBitVec s.regs.X4.toBitVec = none)
     (hpre : VerifyPre checkedStackSize (·.regs.X0.toBitVec) (·.regs.X3.toBitVec) pkBytes proofBytes s) :
     Eventually (step1 Host.exe)
-      (VerifyPost s checkedStackSize (if LeanVrf.verify ⟨pkBytes⟩ s.regs.X2 ⟨proofBytes⟩ then 0 else 1))
+      (CallPost s checkedStackSize (if LeanVrf.verify ⟨pkBytes⟩ s.regs.X2 ⟨proofBytes⟩ then 0 else 1))
       ⟨s, Labels.label VrfVerifyChecked.entryLabel⟩ := by
   obtain ⟨hx1_40, hx0Ne, hx4_1320, hx3Ne⟩ := checkedErrorCode_none_spec hValid
   have hx1Ne : s.regs.X1.toBitVec ≠ 0#64 := by rw [hx1_40]; decide

@@ -12,7 +12,7 @@ literal `S'`; and a bound it adds for the next block (`Match.addBound`). `sym_si
 atoms (`env.regs r`, `env.load r off n`, `env.base r`, `label l`).
 -/
 
-namespace NativeRustcArm.Sym
+namespace EthXmss.Model.Arm.Sym
 
 public section
 
@@ -23,7 +23,7 @@ symbolic load `Sym.loadSym S.mem r o n` (computed from the literal `S` by `rfl`)
 theorem Match.read (hm : Match env S m) (hwf : env.WF) {r o n sz : Nat} {al : Bool}
     (hr : S.regions[r]? = some (sz, al)) (hle : o + n ≤ sz) (hn : n ≤ 8) :
     Mem.loadInt m.dmem (env.base r + BitVec.ofNat 64 o) n =
-      some (((NativeRustcArm.Sym.loadSym S.mem r o n).eval env).toNat : Int) := by
+      some (((EthXmss.Model.Arm.Sym.loadSym S.mem r o n).eval env).toNat : Int) := by
   obtain ⟨b, hb, -⟩ := hm.regions r sz al hr
   rw [Env.base_eq hb]
   exact (hm.loadSym hwf hb hle hn).1
@@ -46,10 +46,10 @@ syntax "sym_simp" (Lean.Parser.Tactic.location)? : tactic
 
 macro_rules
   | `(tactic| sym_simp $[$loc]?) =>
-    `(tactic| simp only [NativeRustcArm.Sym.eval, NativeRustcArm.SBool.eval,
-      NativeRustcArm.SFlags.eval, NativeRustcArm.BinOp.apply, NativeRustcArm.UnOp.apply,
-      NativeRustcArm.CmpOp.apply, NativeRustcArm.Sym.low_W64, NativeRustcArm.Sym.ext_W64,
-      NativeRustcArm.Sym.low_W32, NativeRustcArm.Sym.ext_W32, NativeRustcArm.shiftW,
-      NativeRustcArm.Sym.bytesOf, NativeRustcArm.revW] $[$loc]?)
+    `(tactic| simp only [EthXmss.Model.Arm.Sym.eval, EthXmss.Model.Arm.SBool.eval,
+      EthXmss.Model.Arm.SFlags.eval, EthXmss.Model.Arm.BinOp.apply, EthXmss.Model.Arm.UnOp.apply,
+      EthXmss.Model.Arm.CmpOp.apply, EthXmss.Model.Arm.Sym.low_W64, EthXmss.Model.Arm.Sym.ext_W64,
+      EthXmss.Model.Arm.Sym.low_W32, EthXmss.Model.Arm.Sym.ext_W32, EthXmss.Model.Arm.shiftW,
+      EthXmss.Model.Arm.Sym.bytesOf, EthXmss.Model.Arm.revW] $[$loc]?)
 
-end NativeRustcArm.Sym
+end EthXmss.Model.Arm.Sym

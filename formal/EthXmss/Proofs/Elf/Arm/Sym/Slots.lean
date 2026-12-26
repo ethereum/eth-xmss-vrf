@@ -5,7 +5,7 @@ public import EthXmss.Proofs.Elf.Arm.Sym.Mem
 /-!
 # Whole loads and stores are sound
 
-A load or store the executor places at a constant offset in a region (`NativeRustcArm.Sym.Mem`),
+A load or store the executor places at a constant offset in a region (`EthXmss.Model.Arm.Sym.Mem`),
 at an index in a region no write overlaps, or over the slots of an index with a bound: a symbolic
 load's value is the integer Kraken loads (`Match.loadAt`); a symbolic store's state matches the
 machine after Kraken's store, whose bytes are all mapped (`Match.storeAt`).
@@ -16,7 +16,7 @@ at slot `x` and the bytes already there at the others (`Match.storeSlots`); a lo
 conditional over the slots (`Match.loadSlots`).
 -/
 
-namespace NativeRustcArm.Sym
+namespace EthXmss.Model.Arm.Sym
 
 public section
 
@@ -259,7 +259,7 @@ theorem Match.slots (hm : Match env S m) (hwf : env.WF) {a x : Sym} {n r o s B :
 /-- Byte `t` of a symbolic load is the byte of memory there. -/
 theorem Match.byteOf_loadSym (hm : Match env S m) (hwf : env.WF) {r o n : Nat} {b : BitVec 64}
     {sz : Nat} (hb : env.regions[r]? = some (b, sz)) (hle : o + n ≤ sz) (hn : n ≤ 8) {t : Nat}
-    (ht : t < n) : byteOf ((NativeRustcArm.Sym.loadSym S.mem r o n).eval env) t = memByteD env S.mem r b (o + t) := by
+    (ht : t < n) : byteOf ((EthXmss.Model.Arm.Sym.loadSym S.mem r o n).eval env) t = memByteD env S.mem r b (o + t) := by
   obtain ⟨hl, -⟩ := hm.loadSym hwf hb hle hn
   rw [loadInt_of_get? _ _ n (fun i => memByteD env S.mem r b (o + i)) (fun i hi => by
     rw [addr_add, hm.mem r b sz hb (o + i) (by omega), memByte_eq hwf hb (by omega)]),
@@ -550,4 +550,4 @@ theorem Match.storeAt (hm : Match env S m) (hwf : env.WF) {a u : Sym} {n : Nat} 
 
 end
 
-end NativeRustcArm.Sym
+end EthXmss.Model.Arm.Sym

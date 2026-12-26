@@ -17,9 +17,9 @@ Decodes little-endian 32-bit AArch64 instruction words directly into Kraken's `I
   `ADRP` / `:lo12:` page+offset pairs against the ELF label table.
 -/
 
-namespace NativeRustc.Binary.Arm
+namespace EthXmss.Model.Binary.Arm
 
-open NativeRustc.Binary.Elf64
+open EthXmss.Model.Binary.Elf64
 
 @[expose] public section
 
@@ -750,4 +750,4 @@ def matchArmProgram (bytes : ByteArray) (vaddr : Nat) (prog : Program)
 
 end
 
-end NativeRustc.Binary.Arm
+end EthXmss.Model.Binary.Arm

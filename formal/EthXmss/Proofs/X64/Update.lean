@@ -18,7 +18,7 @@ Proves `update_spec`: for any non-empty input `data` (`0 < len`) and any hasher 
 
 namespace EthXmss.Proofs.X64.Update
 
-open NativeRustc NativeRustc.Keccak NativeRustcX64 NativeRustcX64.Sym NativeRustcX64.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.X64 EthXmss.Model.X64.Sym EthXmss.Model.X64.KeccakF
 open EthXmss.Asm.X64.Xmss EthXmss.Proofs.X64.Mem EthXmss.Proofs.X64.KeccakF
 open EthXmss.Proofs.Common EthXmss.Proofs.Common.HasherBytes
 
@@ -41,7 +41,7 @@ def UpdatePre [Labels] (a : List UInt8) (m : MachineData) : Prop :=
   Mapped m.dmem h 344 ∧ NoWrap h 344 ∧
   Apart h 344 sb (updateStack + 8) ∧
   Apart xmssRcAddr 192 h 344 ∧
-  HasherHolds (NativeRustcX64.bytesOf m.dmem h 344) a ∧
+  HasherHolds (EthXmss.Model.X64.bytesOf m.dmem h 344) a ∧
   Mapped m.dmem data len ∧ NoWrap data len ∧
   Apart data len sb (updateStack + 8) ∧
   Apart h 344 data len
@@ -51,8 +51,8 @@ def UpdatePost (a : List UInt8) (m m' : MachineData) : Prop :=
   let h := m.regs.get64 .rdi
   let data := m.regs.get64 .rsi
   let len := (m.regs.get64 .rdx).toNat
-  HasherHolds (NativeRustcX64.bytesOf m'.dmem h 344)
-    (a ++ NativeRustcX64.bytesOf m.dmem data len) ∧
+  HasherHolds (EthXmss.Model.X64.bytesOf m'.dmem h 344)
+    (a ++ EthXmss.Model.X64.bytesOf m.dmem data len) ∧
   SameOutside m.dmem m'.dmem (fun p =>
     InRange h 344 p ∨ InRange (stackBelow m updateStack) updateStack p) ∧
   Saved m m'
@@ -62,22 +62,22 @@ end
 public section
 
 private theorem length_bytesOf (d : DataMem) (a : BitVec 64) (n : Nat) :
-    (NativeRustcX64.bytesOf d a n).length = n := by
-  simp [NativeRustcX64.bytesOf]
+    (EthXmss.Model.X64.bytesOf d a n).length = n := by
+  simp [EthXmss.Model.X64.bytesOf]
 
 private theorem getD_bytesOf (d : DataMem) (a : BitVec 64) {n i : Nat} (hi : i < n) :
-    (NativeRustcX64.bytesOf d a n).getD i 0 = (d.get? (a + BitVec.ofNat 64 i)).getD 0 := by
-  simp [NativeRustcX64.bytesOf, List.getD_eq_getElem?_getD, hi]
+    (EthXmss.Model.X64.bytesOf d a n).getD i 0 = (d.get? (a + BitVec.ofNat 64 i)).getD 0 := by
+  simp [EthXmss.Model.X64.bytesOf, List.getD_eq_getElem?_getD, hi]
 
 private theorem bytesOf_congr {d d' : DataMem} {a : BitVec 64} {n : Nat}
     (h : ∀ i < n, d'.get? (a + BitVec.ofNat 64 i) = d.get? (a + BitVec.ofNat 64 i)) :
-    NativeRustcX64.bytesOf d' a n = NativeRustcX64.bytesOf d a n := by
-  unfold NativeRustcX64.bytesOf
+    EthXmss.Model.X64.bytesOf d' a n = EthXmss.Model.X64.bytesOf d a n := by
+  unfold EthXmss.Model.X64.bytesOf
   apply List.map_congr_left
   intro i hi; rw [h i (List.mem_range.mp hi)]
 
 private theorem wordAt_of_holds {d : DataMem} {h : BitVec 64} {a : List UInt8}
-    (hmap : Mapped d h 344) (hh : HasherHolds (NativeRustcX64.bytesOf d h 344) a) :
+    (hmap : Mapped d h 344) (hh : HasherHolds (EthXmss.Model.X64.bytesOf d h 344) a) :
     WordAt d (h + 336#64) (BitVec.ofNat 64 (a.length % 136)) := by
   obtain ⟨rest, hr, hbytes⟩ := hh
   intro j hj
@@ -186,8 +186,8 @@ private structure LoopInv [Host] (m0 : MachineData) (a : List UInt8) (k off : Na
   rbp : st.data.regs.get64 .rbp = (Labels.label "memcpy").toBitVec
   rsi : st.data.regs.get64 .rsi = BitVec.ofNat 64 off
   rdi : st.data.regs.get64 .rdi = BitVec.ofNat 64 ((a.length + off) % 136)
-  holds : HasherHolds (NativeRustcX64.bytesOf st.data.dmem (m0.regs.get64 .rdi) 344)
-    (a ++ (NativeRustcX64.bytesOf m0.dmem (m0.regs.get64 .rsi) (m0.regs.get64 .rdx).toNat).take off)
+  holds : HasherHolds (EthXmss.Model.X64.bytesOf st.data.dmem (m0.regs.get64 .rdi) 344)
+    (a ++ (EthXmss.Model.X64.bytesOf m0.dmem (m0.regs.get64 .rsi) (m0.regs.get64 .rdx).toNat).take off)
   slots : SavedSlots m0 st.data.dmem
   same : SameOutside m0.dmem st.data.dmem (fun p =>
     InRange (m0.regs.get64 .rdi) 344 p ∨ InRange (stackBelow m0 updateStack) updateStack p)
@@ -203,8 +203,8 @@ private theorem epilogue_spec (hp : Placed Update.code k) {a : List UInt8} {m0 :
     (hpre : UpdatePre a m0) {st : MachineState}
     (hpc : st.pc = Host.addrOf (k + Update.b12Offset))
     (hrsp : st.data.regs.get64 .rsp = stackBelow m0 56)
-    (hholds : HasherHolds (NativeRustcX64.bytesOf st.data.dmem (m0.regs.get64 .rdi) 344)
-      (a ++ NativeRustcX64.bytesOf m0.dmem (m0.regs.get64 .rsi) (m0.regs.get64 .rdx).toNat))
+    (hholds : HasherHolds (EthXmss.Model.X64.bytesOf st.data.dmem (m0.regs.get64 .rdi) 344)
+      (a ++ EthXmss.Model.X64.bytesOf m0.dmem (m0.regs.get64 .rsi) (m0.regs.get64 .rdx).toNat))
     (hslots : SavedSlots m0 st.data.dmem)
     (hsame : SameOutside m0.dmem st.data.dmem (fun p =>
       InRange (m0.regs.get64 .rdi) 344 p ∨ InRange (stackBelow m0 updateStack) updateStack p))
@@ -288,8 +288,8 @@ private theorem b3_step (hp : Placed Update.code k) {a : List UInt8} {m0 : Machi
     (hrbp : st.data.regs.get64 .rbp = (Labels.label "memcpy").toBitVec)
     (hr13 : st.data.regs.get64 .r13 = BitVec.ofNat 64 off')
     (hrdi : st.data.regs.get64 .rdi = BitVec.ofNat 64 ((a.length + off') % 136))
-    (hholds : HasherHolds (NativeRustcX64.bytesOf st.data.dmem (m0.regs.get64 .rdi) 344)
-      (a ++ (NativeRustcX64.bytesOf m0.dmem (m0.regs.get64 .rsi) (m0.regs.get64 .rdx).toNat).take off'))
+    (hholds : HasherHolds (EthXmss.Model.X64.bytesOf st.data.dmem (m0.regs.get64 .rdi) 344)
+      (a ++ (EthXmss.Model.X64.bytesOf m0.dmem (m0.regs.get64 .rsi) (m0.regs.get64 .rdx).toNat).take off'))
     (hslots : SavedSlots m0 st.data.dmem)
     (hsame : SameOutside m0.dmem st.data.dmem (fun p =>
       InRange (m0.regs.get64 .rdi) 344 p ∨ InRange (stackBelow m0 updateStack) updateStack p))
@@ -317,11 +317,11 @@ private theorem b3_step (hp : Placed Update.code k) {a : List UInt8} {m0 : Machi
   simp only [PcOk] at hpc'; rw [hult] at hpc'
   by_cases heq : off' = (m0.regs.get64 .rdx).toNat
   · simp only [decide_eq_true heq, ↓reduceIte] at hpc'
-    have hholds' : HasherHolds (NativeRustcX64.bytesOf st'.data.dmem (m0.regs.get64 .rdi) 344)
-        (a ++ NativeRustcX64.bytesOf m0.dmem (m0.regs.get64 .rsi) (m0.regs.get64 .rdx).toNat) := by
+    have hholds' : HasherHolds (EthXmss.Model.X64.bytesOf st'.data.dmem (m0.regs.get64 .rdi) 344)
+        (a ++ EthXmss.Model.X64.bytesOf m0.dmem (m0.regs.get64 .rsi) (m0.regs.get64 .rdx).toNat) := by
       rw [hd']
-      have htk : (NativeRustcX64.bytesOf m0.dmem (m0.regs.get64 .rsi) (m0.regs.get64 .rdx).toNat).take off' =
-          NativeRustcX64.bytesOf m0.dmem (m0.regs.get64 .rsi) (m0.regs.get64 .rdx).toNat :=
+      have htk : (EthXmss.Model.X64.bytesOf m0.dmem (m0.regs.get64 .rsi) (m0.regs.get64 .rdx).toNat).take off' =
+          EthXmss.Model.X64.bytesOf m0.dmem (m0.regs.get64 .rsi) (m0.regs.get64 .rdx).toNat :=
         List.take_of_length_le (by rw [length_bytesOf]; omega)
       rwa [htk] at hholds
     exact Eventually.mono (epilogue_spec hp hpre (hpc'.trans (hp.label Update.label_8_at))
@@ -351,7 +351,7 @@ private theorem loop_step (hp : Placed Update.code k)
   set sb := stackBelow m0 updateStack
   set frm := stackBelow m0 56
   set b8 := stackBelow m0 64
-  set D := NativeRustcX64.bytesOf m0.dmem data len
+  set D := EthXmss.Model.X64.bytesOf m0.dmem data len
   set pos := (a.length + off) % 136
   set take := min (136 - pos) (len - off)
   have hlt := hI.lt
@@ -545,7 +545,7 @@ private theorem loop_step (hp : Placed Update.code k)
       rw [add_toNat (by omega), sub_toNat (by omega)]; omega
   refine call_then hpc8' hmemcpy hmcPre fun st9 hpc9 hrsp9 hmcPost => ?_
   obtain ⟨-, hcop9, hsame9_8, hsav9⟩ := hmcPost
-  dsimp only [NativeRustcX64.reg] at hcop9 hsame9_8
+  dsimp only [EthXmss.Model.X64.reg] at hcop9 hsame9_8
   rw [hrdi8, hrsi8, hrdx8N] at hcop9
   rw [hrdi8, hrdx8N, show stackBelow st8.data 8 = b8 - 8#64 by unfold stackBelow; rw [hrsp8]] at hsame9_8
   have hpc9' : st9.pc = Host.addrOf (k + Update.b9Offset) := by
@@ -632,7 +632,7 @@ private theorem loop_step (hp : Placed Update.code k)
     simp only [Sym.eval, BinOp.apply, low_W64, ext_W64, Env.ofMachine_regs, env9]
     exact hsum9
   -- Characterize the 344 bytes of `h` in `st9'` right after copy + pos update!
-  set H := NativeRustcX64.bytesOf st.data.dmem h 344
+  set H := EthXmss.Model.X64.bytesOf st.data.dmem h 344
   set Hmid := writeAt (writeAt H (200 + pos) ((D.drop off).take take)) 336
     (EthXmss.Protocol.KeccakHash.wordBytes (pos + take).toUInt64)
   have hbufLenH : bufLen H = pos := by
@@ -642,7 +642,7 @@ private theorem loop_step (hp : Placed Update.code k)
     (length_writeAt (by simp [H, length_bytesOf, hDlen]; omega)).trans (length_bytesOf _ _ _)
   have hHmidLen : Hmid.length = 344 :=
     (length_writeAt (by rw [hL1]; simp [EthXmss.Protocol.KeccakHash.wordBytes])).trans hL1
-  have hHmidEq : NativeRustcX64.bytesOf st9'.data.dmem h 344 = Hmid := by
+  have hHmidEq : EthXmss.Model.X64.bytesOf st9'.data.dmem h 344 = Hmid := by
     apply ext_getD (by rw [length_bytesOf, hHmidLen])
     intro j hj
     rw [length_bytesOf] at hj
@@ -664,7 +664,7 @@ private theorem loop_step (hp : Placed Update.code k)
         have hc := hcop9 (j - (200 + pos)) (by rw [length_bytesOf]; omega)
         rw [addr_add, show 200 + pos + (j - (200 + pos)) = j by omega] at hc
         rw [hc, Option.getD_some]
-        simp only [NativeRustcX64.bytesOf, List.getElem_map, List.getElem_range]
+        simp only [EthXmss.Model.X64.bytesOf, List.getElem_map, List.getElem_range]
         rw [addr_add, hsame8_4 _ (by
             unfold NoWrap at hnwD; unfold Apart at hapD
             change data.toNat + len ≤ sb.toNat ∨ sb.toNat + (336 + 8) ≤ data.toNat at hapD
@@ -677,7 +677,7 @@ private theorem loop_step (hp : Placed Update.code k)
               change data.toNat + len ≤ sb.toNat ∨ sb.toNat + (336 + 8) ≤ data.toNat at hapD
               rw [inRange_iff hsbNw336, add_toNat (by omega)] at h2; omega)]
         rw [List.getD_eq_getElem?_getD, List.getElem?_take_of_lt (by omega), List.getElem?_drop,
-          show D = NativeRustcX64.bytesOf m0.dmem data len from rfl,
+          show D = EthXmss.Model.X64.bytesOf m0.dmem data len from rfl,
           ← List.getD_eq_getElem?_getD, getD_bytesOf m0.dmem data (by omega)]
       · rw [if_neg_eq (by omega)]
         rw [hsame9_8 _ (by
@@ -720,7 +720,7 @@ private theorem loop_step (hp : Placed Update.code k)
     have hupdEq : (updateStep H (D.drop off)).1 = Hmid := by
       dsimp only [updateStep, Hmid, take]
       rw [hbufLenH, List.length_drop, hDlen, if_neg_eq (by omega)]
-    have hholds9' : HasherHolds (NativeRustcX64.bytesOf st9'.data.dmem h 344) (a ++ D.take (off + take)) := by
+    have hholds9' : HasherHolds (EthXmss.Model.X64.bytesOf st9'.data.dmem h 344) (a ++ D.take (off + take)) := by
       rw [hHmidEq, ← hupdEq]; exact hholdsStep
     have hmod9' : (a.length + (off + take)) % 136 = pos + take := by
       have : (a.length + (off + take)) % 136 = ((a.length + off) % 136 + take) % 136 := by omega
@@ -800,7 +800,7 @@ private theorem loop_step (hp : Placed Update.code k)
         rw [byteOf_xor_u64, byteOf_load ht (by decide), byteOf_load ht (by decide), hwOff, hbOff]
         rfl
       interval_cases q <;> exact hbyteEq hm10' _ _ rfl rfl rfl
-    have hxor200 : NativeRustcX64.bytesOf st10.data.dmem h 200 =
+    have hxor200 : EthXmss.Model.X64.bytesOf st10.data.dmem h 200 =
         xorBlock (Hmid.take 200) ((Hmid.drop 200).take 136) := by
       apply ext_getD (by simp [length_bytesOf, xorBlock, length_stateBytes])
       intro j hj
@@ -910,7 +910,7 @@ private theorem loop_step (hp : Placed Update.code k)
     have hpos12W : WordAt st12.data.dmem (h + 336#64) (BitVec.ofNat 64 0) :=
       wordAt_of_eq (wordAt_write hm12 hb11_0 (o := 336) (by decide) rfl) rfl
     -- Show the 344 bytes of `h` in `st12` equal `(updateStep H (D.drop off)).1`!
-    have hH12Eq : NativeRustcX64.bytesOf st12.data.dmem h 344 = (updateStep H (D.drop off)).1 := by
+    have hH12Eq : EthXmss.Model.X64.bytesOf st12.data.dmem h 344 = (updateStep H (D.drop off)).1 := by
       have hupdEq : (updateStep H (D.drop off)).1 =
           writeAt (writeAt Hmid 0 (absorb (Hmid.take 200) ((Hmid.drop 200).take 136))) 336
             (EthXmss.Protocol.KeccakHash.wordBytes 0) := by
@@ -954,7 +954,7 @@ private theorem loop_step (hp : Placed Update.code k)
             · unfold NoWrap at hnwH; unfold Apart at hapB8H
               rw [inRange_iff (by unfold NoWrap at hb8Nw72; omega), add_toNat (by omega)] at h2; omega),
             ← hHmidEq, getD_bytesOf _ _ hj]
-    have hholds12 : HasherHolds (NativeRustcX64.bytesOf st12.data.dmem h 344) (a ++ D.take (off + take)) := by
+    have hholds12 : HasherHolds (EthXmss.Model.X64.bytesOf st12.data.dmem h 344) (a ++ D.take (off + take)) := by
       rw [hH12Eq]; exact hholdsStep
     simp only [PcOk] at hpc12
     exact Eventually.mono (b3_step hp hpre (hpc12.trans (hp.label Update.label_7_at)) htakeLe2
@@ -1064,7 +1064,7 @@ theorem update_spec (hp : Placed Update.code k)
   refine exec_at (infix_of Update.b1_in_code (by simp [Update.b1]) hp) upd_b1 hwf1 nofun hpc1 hm1
     fun st1 hm1' hpc1' => ?_
   have hd1 : st1.data.dmem = st0.data.dmem := hm1'.dmem_eq hwf1 (by decide)
-  have hH1 : NativeRustcX64.bytesOf st1.data.dmem h 344 = NativeRustcX64.bytesOf m0.dmem h 344 := by
+  have hH1 : EthXmss.Model.X64.bytesOf st1.data.dmem h 344 = EthXmss.Model.X64.bytesOf m0.dmem h 344 := by
     rw [hd1]; exact bytesOf_congr fun j hj => hsame0 _ (by
       unfold NoWrap at hnwH; unfold Apart at hapFrmH
       rw [inRange_iff (by unfold NoWrap at hfrmNw; omega), add_toNat (by omega)]; omega)

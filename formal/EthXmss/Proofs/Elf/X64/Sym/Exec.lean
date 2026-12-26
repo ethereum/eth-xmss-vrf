@@ -11,14 +11,14 @@ know, an access it cannot place in a region, a branch before the last directive,
 other than 64 bits). Each instruction form's symbolic step mirrors Kraken's semantics
 (`Operation.interp`); the smart constructors (`mkBin`, `mkUn`, `mkCmp`, ...) fold constants and
 keep addresses of the form `ptr r off` (a region's base plus a constant), which
-`NativeRustcX64.Sym.Smart` proves sound; a load at a conditional address (from `CMOV`) is the
+`EthXmss.Model.X64.Sym.Smart` proves sound; a load at a conditional address (from `CMOV`) is the
 conditional of the loads. Flags Kraken leaves undefined, or that the executor does not follow (the
 overflow of shifts, the carry and overflow of rotations, the flags of `IMUL`, `SHLD`, `SHRD` and
 of shifts by `%cl`, the flags of `MUL` but CF and OF), become unknown. All functions are structural,
 for the kernel to evaluate.
 -/
 
-namespace NativeRustcX64
+namespace EthXmss.Model.X64
 
 @[expose] public section
 
@@ -919,4 +919,4 @@ end Sym
 
 end
 
-end NativeRustcX64
+end EthXmss.Model.X64

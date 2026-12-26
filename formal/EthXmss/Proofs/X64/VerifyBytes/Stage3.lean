@@ -8,8 +8,8 @@ public import EthXmss.Proofs.X64.VerifyBytes.Stage12
 
 namespace EthXmss.Proofs.X64.VerifyBytes
 
-open NativeRustc NativeRustc.Keccak NativeRustc.Xmss NativeRustcX64 NativeRustcX64.Sym
-open NativeRustcX64.KeccakF
+open EthXmss.Model EthXmss.Model.Keccak EthXmss.Model.Xmss EthXmss.Model.X64 EthXmss.Model.X64.Sym
+open EthXmss.Model.X64.KeccakF
 open EthXmss.Asm.X64.Xmss EthXmss.Proofs.X64.Mem EthXmss.Proofs.Common
 open EthXmss.Proofs.Common.XmssModel
 
@@ -75,7 +75,7 @@ private theorem byteOf0_trunc8_load8 [Labels] {env : Env} {frmM8 : BitVec 64} {o
     (hr0 : env.regions[0]? = some (frmM8, 2840)) :
     byteOf (Sym.eval env (.un .trunc .W8 (.load 0 off 8))) 0 =
       (env.mem0.get? (frmM8 + BitVec.ofNat 64 off)).getD 0 := by
-  have h := NativeRustcX64.Sym.byteOf_load (env := env) (r := 0) (off := off) (n := 8) (t := 0)
+  have h := EthXmss.Model.X64.Sym.byteOf_load (env := env) (r := 0) (off := off) (n := 8) (t := 0)
     (by decide) (by decide)
   rw [show env.base 0 = frmM8 by simp [Env.base, hr0], Nat.add_zero] at h
   have ht : byteOf (Sym.eval env (.un .trunc .W8 (.load 0 off 8))) 0 = byteOf (env.load 0 off 8) 0 := by
@@ -562,7 +562,7 @@ private theorem step_b4e (hp : Placed VerifyBytes.code k)
     rw [show memByte env _ 0 frmM8 (100 + j) = some (byteOf (Sym.eval env (.un .trunc .W32 (.un .bswap .W32 (.load 0 96 4)))) j) by
       interval_cases j <;> rfl]
     sym_simp; rw [byteOf_bswap32 _ hj4]
-    have hld := NativeRustcX64.Sym.byteOf_load (env := env) (r := 0) (off := 96) (n := 4) (t := 3 - j)
+    have hld := EthXmss.Model.X64.Sym.byteOf_load (env := env) (r := 0) (off := 96) (n := 4) (t := 3 - j)
       (by omega) (by decide)
     rw [hld, show env.base 0 = frmM8 from rfl,
       show frmM8 + BitVec.ofNat 64 (96 + (3 - j)) = frm + 88#64 + BitVec.ofNat 64 (3 - j) by
@@ -931,7 +931,7 @@ theorem stage3_codeword_spec (hp : Placed VerifyBytes.code k)
     · rw [hm4.regs .r15 _ rfl]; sym_simp
     · rw [hm4.regs .r14 _ rfl]; exact hldPk
     · intro j hj; rw [hm4.regs .rbp _ rfl]; sym_simp
-      have hld := NativeRustcX64.Sym.byteOf_load (env := envD) (r := 0) (off := 96) (n := 4) (t := j) hj (by decide)
+      have hld := EthXmss.Model.X64.Sym.byteOf_load (env := envD) (r := 0) (off := 96) (n := 4) (t := j) hj (by decide)
       rw [hld, show envD.base 0 = frmM8 from rfl,
         show frmM8 + BitVec.ofNat 64 (96 + j) = frmM8 + 96#64 + BitVec.ofNat 64 j by rw [addr_add]]
       simp only [envD, Env.ofMachine_mem0, get?_of_bytesAt hsig4_3 (by rw [hs4L]; omega), Option.getD_some,

@@ -6,7 +6,7 @@ public import EthXmss.Proofs.Elf.X64.Spec.Mem
 # Framing and transport lemmas for `GotAt`
 -/
 
-namespace NativeRustcX64
+namespace EthXmss.Model.X64
 
 public section
 
@@ -59,4 +59,4 @@ theorem GotAt.transport [Labels] {m m' : MachineData} {n n' : Nat}
 
 end
 
-end NativeRustcX64
+end EthXmss.Model.X64

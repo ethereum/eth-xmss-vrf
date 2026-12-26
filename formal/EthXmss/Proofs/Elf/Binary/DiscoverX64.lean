@@ -10,12 +10,12 @@ then checks it with `verifyX64Elf`, plus duplicate-copy and caller-existence gat
 the `check-linked-elf-xmss-*` CLI. Not imported by `Statements/` or `Challenge/`.
 -/
 
-namespace NativeRustcX64.BinaryBridge
+namespace EthXmss.Model.X64.BinaryBridge
 
-open NativeRustc.Binary.Elf64
-open NativeRustc.Binary.X64
-open NativeRustc.ElfWitness
-open NativeRustcX64
+open EthXmss.Model.Binary.Elf64
+open EthXmss.Model.Binary.X64
+open EthXmss.Model.ElfWitness
+open EthXmss.Model.X64
 
 @[expose] public section
 
@@ -242,7 +242,7 @@ directly from a linked x86-64 ELF binary (using `.symtab`, `entryHints`, call-gr
 `PF_X && !PF_W` segment scanning for stripped binaries). Unverified until passed to `verifyX64Elf`. -/
 def discoverX64ElfLayout (spec : X64ElfSpec) (elfBytes : ByteArray)
     (entryHints : List (String × Nat) := []) : Except String X64ElfLayout := do
-  let elf ← NativeRustc.Binary.Elf64.parse elfBytes
+  let elf ← EthXmss.Model.Binary.Elf64.parse elfBytes
   let mut fnMap : List (String × Nat) := entryHints
   -- Seed from uniquely prefixed proved entry symbols first so call-graph traversal discovers
   -- the exact callees (avoiding `.symtab` collisions on local `memcpy`/`memset` across schemes).
@@ -391,4 +391,4 @@ def x64CallersOf (elf : File) (target : Nat) (excluded : List (Nat × Nat)) : Li
 
 end
 
-end NativeRustcX64.BinaryBridge
+end EthXmss.Model.X64.BinaryBridge

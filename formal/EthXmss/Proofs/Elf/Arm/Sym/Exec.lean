@@ -10,14 +10,14 @@ where the executor cannot follow it (an instruction form it does not know, an op
 know, an access it cannot place in a region, a branch before the last directive). Each instruction
 form's symbolic step mirrors Kraken's semantics (`Operation.interp`); the smart constructors
 (`mkBin`, `mkUn`, `mkCmp`, ...) fold constants and keep addresses of the form `ptr r off`
-(a region's base plus a constant), which `NativeRustcArm.Sym.Smart` proves sound. An access is at
+(a region's base plus a constant), which `EthXmss.Model.Arm.Sym.Smart` proves sound. An access is at
 a constant offset in a region (a pointer, or a label at a region's base, plus a constant); a load
 may also be at a bounded index (`SState.bounds`) in a region no write of the block touches. A load
 takes the bytes of the newest write covering them, else `env.mem0`'s (`loadSym`). All functions
 are structural, for the kernel to evaluate.
 -/
 
-namespace NativeRustcArm
+namespace EthXmss.Model.Arm
 
 @[expose] public section
 
@@ -935,4 +935,4 @@ end Sym
 
 end
 
-end NativeRustcArm
+end EthXmss.Model.Arm

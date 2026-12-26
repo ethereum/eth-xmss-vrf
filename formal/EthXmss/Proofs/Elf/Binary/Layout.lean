@@ -7,10 +7,10 @@ public import EthXmss.Elf.Layout
 
 Proves section-infix placement (`flat_isInfixAt`), exact starting virtual address
 (`flatSecsOk_addrOf`), and unique label resolution (`findIdx?_label_of_nodup`) for
-`NativeRustc.ElfWitness`.
+`EthXmss.Model.ElfWitness`.
 -/
 
-namespace NativeRustc.ElfWitness
+namespace EthXmss.Model.ElfWitness
 
 open Kraken
 
@@ -179,4 +179,4 @@ theorem findIdx?_label_of_nodup {Instr Const : Type} [DecidableEq Instr] [Decida
 
 end
 
-end NativeRustc.ElfWitness
+end EthXmss.Model.ElfWitness

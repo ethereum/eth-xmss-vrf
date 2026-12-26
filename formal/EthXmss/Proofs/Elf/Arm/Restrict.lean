@@ -7,12 +7,12 @@ public import EthXmss.Proofs.Elf.ReadRegions
 # Memory restriction helpers for AArch64 confinement proofs
 -/
 
-namespace NativeRustcArm
+namespace EthXmss.Model.Arm
 
 public section
 
-export NativeRustc (BytesAt.restrict Mapped.restrict)
+export EthXmss.Model (BytesAt.restrict Mapped.restrict)
 
 end
 
-end NativeRustcArm
+end EthXmss.Model.Arm

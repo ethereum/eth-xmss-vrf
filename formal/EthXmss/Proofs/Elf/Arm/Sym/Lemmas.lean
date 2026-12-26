@@ -11,7 +11,7 @@ reading a register operand (`Match.getZr`, `Match.getSp`), writing one (`Match.s
 (`low_ext`, `low_W64`).
 -/
 
-namespace NativeRustcArm.Sym
+namespace EthXmss.Model.Arm.Sym
 
 public section
 
@@ -175,4 +175,4 @@ theorem Match.flagsEq (hm : Match env S m) {f : SFlags} (h : S.flags = some f) :
 
 end
 
-end NativeRustcArm.Sym
+end EthXmss.Model.Arm.Sym

@@ -10,7 +10,7 @@ public import EthXmss.Proofs.Elf.Arm.Sym.Operand
 label, possibly plus a constant, and `NOP`.
 -/
 
-namespace NativeRustcArm.Sym
+namespace EthXmss.Model.Arm.Sym
 
 public section
 
@@ -123,4 +123,4 @@ theorem ok_NOP : OpOk env (.NOP : Operation w) :=
 
 end
 
-end NativeRustcArm.Sym
+end EthXmss.Model.Arm.Sym

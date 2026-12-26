@@ -18,7 +18,7 @@ The glue a function proof uses around `Sym.exec_sound`:
 - the registers a block keeps (`Match.reg_eq`, `Match.saved`, `Saved.trans`).
 -/
 
-namespace NativeRustcX64.Sym
+namespace EthXmss.Model.X64.Sym
 
 public section
 
@@ -364,9 +364,9 @@ theorem Match.kept (hm : Match env S m) (hwf : env.WF) : Kept env.mem0 m.dmem :=
 /-- The `n` bytes at `o` in region `r` after a block, as `bytesOf` reads them. -/
 theorem Match.bytesOf (hm : Match env S m) (hwf : env.WF) {r o n : Nat} {b : BitVec 64} {sz : Nat}
     (hb : env.regions[r]? = some (b, sz)) (hle : o + n ≤ sz) :
-    NativeRustcX64.bytesOf m.dmem (b + BitVec.ofNat 64 o) n =
+    EthXmss.Model.X64.bytesOf m.dmem (b + BitVec.ofNat 64 o) n =
       (List.range n).map fun i => memByteD env S.mem r b (o + i) := by
-  unfold NativeRustcX64.bytesOf
+  unfold EthXmss.Model.X64.bytesOf
   apply List.map_congr_left
   intro i hi
   rw [List.mem_range] at hi
@@ -573,14 +573,14 @@ theorem Match.saved {S₀ : SState} {m₀ : MachineData} (hm₀ : Match env S₀
   exact Match.reg_eq hm₀ hm hv (hS.trans hv)
 
 omit [Labels] in
-theorem _root_.NativeRustcX64.Saved.refl (m : MachineData) : Saved m m :=
+theorem _root_.EthXmss.Model.X64.Saved.refl (m : MachineData) : Saved m m :=
   ⟨fun _ _ => rfl, fun _ h => h⟩
 
 omit [Labels] in
-theorem _root_.NativeRustcX64.Saved.trans {m₀ m₁ m₂ : MachineData} (h₁ : Saved m₀ m₁)
+theorem _root_.EthXmss.Model.X64.Saved.trans {m₀ m₁ m₂ : MachineData} (h₁ : Saved m₀ m₁)
     (h₂ : Saved m₁ m₂) : Saved m₀ m₂ :=
   ⟨fun r hr => (h₂.1 r hr).trans (h₁.1 r hr), fun p hp => h₂.2 p (h₁.2 p hp)⟩
 
 end
 
-end NativeRustcX64.Sym
+end EthXmss.Model.X64.Sym

@@ -39,9 +39,12 @@ other dependencies):
   3. `XmssAsm.{X64,Arm}.linked_elf_verify_confined` — any raw ELF64 binary accepted by
      `verify{X64,Arm}Elf` satisfies the confined verification theorems.
 - **`EthXmss/Spec/`** — pure Lean verifier specification (`LeanXmss.verify`).
-- **`EthXmss/Model/`** — definitions-only machine models
+- **`EthXmss/Model/`** — definitions-only machine and ABI models
   ([`Memory.lean`](EthXmss/Model/Memory.lean), [`X64.lean`](EthXmss/Model/X64.lean),
-  [`Arm.lean`](EthXmss/Model/Arm.lean) — ~250 lines total, zero proofs).
+  [`Arm.lean`](EthXmss/Model/Arm.lean) — ~330 lines total under `EthXmss.Model`,
+  `EthXmss.Model.X64`, and `EthXmss.Model.Arm`). This directory **is part of the trusted computing
+  base**; it is kept definitions-only so an auditor can inspect every line of the ABI/memory model
+  without wading through proofs.
 - **`EthXmss/Asm/`** — pinned rustc assembly ingestion (`Ingest/`) and ingested x86-64/AArch64
   programs (`X64/`, `Arm/`), cross-checked byte-for-byte by [`scripts/faithful.sh`](scripts/faithful.sh).
 - **`EthXmss/Elf/`** — pure Lean linked-ELF64 parser, x86-64/AArch64 instruction decoders, and
@@ -79,6 +82,39 @@ other dependencies):
 - **`EthVRF/Proofs/`** — proves `LeanVrf.verify_prove_correct` and the x86-64 / AArch64 assembly
   and linked-ELF theorems (`EthVRF/Proofs/{Common,X64,Arm,VrfAsm}/`), plus CLIs (`check-vrf-kat`,
   `print-vrf-code-{x64,arm}`, `check-linked-elf-vrf-{x64,arm}`).
+
+## Trusted Computing Base (TCB)
+
+To trust the end-to-end guarantee from the mathematical specs down to the linked ELF binaries, an
+auditor only needs to inspect the following components (everything under `EthXmss/Proofs/` and
+`EthVRF/Proofs/` is untrusted and machine-checked by Lean's kernel):
+
+1. **Normative specifications** — [`ethereum/lean-xmss-specs`](https://github.com/ethereum/lean-xmss-specs)
+   (`v0.2`, `leanXMSS.Spec.scheme`) for leanXMSS, and [`EthVRF/Spec/`](EthVRF/Spec/)
+   (`EthVRF/Spec/Shake.lean`, `EthVRF/Spec/LeanVrf.lean`) for leanVRF.
+2. **Kraken operational semantics** — Kraken's x86-64 and AArch64 instruction semantics (`step1`,
+   `Eventually`, `Executable`, `Layout`, and x86-64 `Host`). Headline theorems state execution
+   directly via `Eventually (step1 Host.exe)` from the entry label with `Placed` as a hypothesis,
+   so Kraken's `Program.wp` weakest-precondition layer is **not** in the TCB.
+3. **Machine & ABI models (`EthXmss/Model/`)** — ~330 lines defining `Saved`, `StackOk`, `BytesAt`,
+   `SameOutside`, `ReadOnlyBuf`, `CallPost`, `RunConfined`, `Placed`, `GotAt`, `tableAt`, and
+   AArch64 `Host` across
+   [`Memory.lean`](EthXmss/Model/Memory.lean), [`X64.lean`](EthXmss/Model/X64.lean), and
+   [`Arm.lean`](EthXmss/Model/Arm.lean). These definitions **are** in the TCB and are kept
+   definitions-only specifically so an auditor can read every line of the ABI/memory model without
+   wading through proofs.
+4. **Theorem statements & comparator challenges** — [`EthXmss/Statements/`](EthXmss/Statements/),
+   [`EthXmss/Challenge/`](EthXmss/Challenge/), [`EthVRF/Statements/`](EthVRF/Statements/), and
+   [`EthVRF/Challenge/`](EthVRF/Challenge/), which formulate the C-ABI preconditions, postconditions,
+   confinement regions, and linked-ELF statements.
+5. **Linked-ELF binary verifier (`EthXmss/Elf/`)** — pure Lean ELF64 parser, x86-64/AArch64
+   instruction decoders, and executable validators (`verifyX64Elf`, `verifyArmElf`, `mkX64Host`,
+   `mkArmHost`) that link raw shared-library bytes to the verified programs, `.rodata`, and RELRO
+   GOT slots (together with the pinned `.s` ingestion faithfulness check in
+   [`scripts/faithful.sh`](scripts/faithful.sh)).
+6. **Lean 4 kernel & `lake comparator`** — Lean 4's kernel (standard axioms
+   `[propext, Quot.sound, Classical.choice]` only) and `lake comparator` (sandboxed statement and
+   axiom verification).
 
 ## How the Pinned Assembly Is Checked
 

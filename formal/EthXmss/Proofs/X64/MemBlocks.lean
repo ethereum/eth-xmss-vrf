@@ -1,7 +1,7 @@
 module
 
-public import EthXmss.Proofs.NativeRustcX64.Mem.Common
-meta import EthXmss.Proofs.NativeRustcX64.Mem.Common
+public import EthXmss.Proofs.Model.X64.Mem.Common
+meta import EthXmss.Proofs.Model.X64.Mem.Common
 public import EthXmss.Asm.X64.Memcmp
 meta import EthXmss.Asm.X64.Memcmp
 public import EthXmss.Asm.X64.Memcpy
@@ -15,7 +15,7 @@ meta import EthXmss.Asm.X64.Memset
 
 namespace EthXmss.Proofs.X64.Mem
 
-open NativeRustcX64.Sym NativeRustcX64.Mem EthXmss.Asm.X64.Xmss
+open EthXmss.Model.X64.Sym EthXmss.Model.X64.Mem EthXmss.Asm.X64.Xmss
 
 @[expose] public section
 

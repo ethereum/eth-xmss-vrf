@@ -18,7 +18,7 @@ between adjacent sections. Discharges the three structural obligations of a real
    in every section resolves to its exact directive index (`Placed`) and exact virtual address.
 -/
 
-namespace NativeRustc.ElfWitness
+namespace EthXmss.Model.ElfWitness
 
 open Kraken
 
@@ -306,4 +306,4 @@ theorem flatSecsOk_addr_determines_offset {Instr Const : Type} (l : Layout Instr
 
 end
 
-end NativeRustc.ElfWitness
+end EthXmss.Model.ElfWitness

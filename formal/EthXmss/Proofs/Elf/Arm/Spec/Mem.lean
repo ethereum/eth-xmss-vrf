@@ -6,7 +6,7 @@ public import EthXmss.Proofs.Elf.Arm.Basic
 # Internal proof contracts of AArch64 `memcpy` and `memset`
 -/
 
-namespace NativeRustcArm
+namespace EthXmss.Model.Arm
 
 @[expose] public section
 
@@ -38,4 +38,4 @@ def MemsetPost (m m' : MachineData) : Prop :=
 
 end
 
-end NativeRustcArm
+end EthXmss.Model.Arm
