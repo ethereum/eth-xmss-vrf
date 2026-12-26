@@ -470,7 +470,7 @@ pub fn vrf_verify(
         let public_key = vrf::PublicKey::from_bytes(&public_key).map_err(api_error)?;
         let slot = uint64(slot, "slot")?;
         let proof = vrf::Proof::from_bytes(&proof).map_err(api_error)?;
-        match public_key.verify(slot, &proof) {
+        match proved_vrf::verify(&public_key, slot, &proof) {
             Ok(_) => Ok(true),
             Err(CoreError::VrfVerificationFailed { .. }) => Ok(false),
             Err(error) => Err(api_error(error)),

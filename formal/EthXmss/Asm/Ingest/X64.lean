@@ -49,3 +49,6 @@ elab "ingest_x64 " ns:str path:str : command =>
 
 elab "ingest_x64_fn " stem:str ns:str dir:str fnSym:str short:str : command =>
   Ingest.elaborateSingleFn x64 stem.getString "x86_64" ns.getString dir.getString fnSym.getString short.getString
+
+elab "ingest_x64_rodata " stem:str ns:str : command =>
+  Ingest.elaborateRodata x64 stem.getString "x86_64" ns.getString

@@ -1,0 +1,18 @@
+[package]
+name = "proved-vrf"
+# Internal and never published: its version does not follow the workspace release version.
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Internal bridge to the formally verified leanVRF assembly"
+license.workspace = true
+
+[dependencies]
+eth-xmss-vrf = { workspace = true }
+
+[dev-dependencies]
+proptest = "1.11.0"
+
+[lints]
+workspace = true

@@ -1,8 +1,8 @@
 #!/bin/sh
-# Check that a Linux static bridge archive holds the proved leanXMSS objects that
-# bindings/proved_xmss/build.rs makes from formal/verified_asm/: assemble the reference objects the same way,
-# then compare each archive member with its reference outside the debug sections (code, data,
-# relocations and symbols, byte for byte).
+# Check that a Linux static bridge archive holds the proved leanXMSS and leanVRF objects that
+# bindings/proved_xmss/build.rs and bindings/proved_vrf/build.rs make from formal/verified_asm/:
+# assemble the reference objects the same way, then compare each archive member with its reference
+# outside the debug sections (code, data, relocations and symbols, byte for byte).
 #
 #   check-proved-objects.sh ARCHIVE ARCH          ARCH: x86_64 or aarch64
 #   check-proved-objects.sh --reference DIR ARCH  writes the reference objects to DIR
@@ -58,18 +58,29 @@ clang --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/xmss-wrapper-${a
     --set-symbol-visibility=__eth_xmss_proved_xmss_verify_checked=hidden \
     "$tmp/ref_xmss_wrapper.o"
 
+clang --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/vrf-verify-${arch}.s" -o "$tmp/ref_vrf_asm.o"
+"$llvm_objcopy" \
+    --redefine-sym=vrf_verify=__eth_vrf_proved_vrf_verify \
+    --redefine-sym=vrf_verify_checked=__eth_vrf_proved_vrf_verify_checked \
+    "$tmp/ref_vrf_asm.o"
+"$llvm_objcopy" \
+    --keep-global-symbol=__eth_vrf_proved_vrf_verify_checked \
+    --set-symbol-visibility=__eth_vrf_proved_vrf_verify_checked=hidden \
+    "$tmp/ref_vrf_asm.o"
+
 if [ -n "$reference" ]; then
     mkdir -p "$reference"
     cp "$tmp/ref_asm.o" "$reference/proved_xmss_asm.o"
     cp "$tmp/ref_xmss_wrapper.o" "$reference/proved_xmss_wrapper.o"
+    cp "$tmp/ref_vrf_asm.o" "$reference/proved_vrf_asm.o"
     exit 0
 fi
 
 archive=$(CDPATH= cd -- "$(dirname -- "$target")" && pwd)/$(basename -- "$target")
 mkdir "$tmp/ext"
-(cd "$tmp/ext" && "$llvm_ar" x "$archive" proved_xmss_asm.o proved_xmss_wrapper.o)
+(cd "$tmp/ext" && "$llvm_ar" x "$archive" proved_xmss_asm.o proved_xmss_wrapper.o proved_vrf_asm.o)
 
-for pair in "proved_xmss_asm.o:ref_asm.o" "proved_xmss_wrapper.o:ref_xmss_wrapper.o"; do
+for pair in "proved_xmss_asm.o:ref_asm.o" "proved_xmss_wrapper.o:ref_xmss_wrapper.o" "proved_vrf_asm.o:ref_vrf_asm.o"; do
     member=${pair%%:*}
     ref=${pair#*:}
     for obj in "$tmp/ext/$member" "$tmp/$ref"; do
@@ -82,4 +93,4 @@ for pair in "proved_xmss_asm.o:ref_asm.o" "proved_xmss_wrapper.o:ref_xmss_wrappe
     "$llvm_objcopy" --strip-debug --keep-file-symbols "$tmp/$ref" "$tmp/want_$member"
     cmp "$tmp/got_$member" "$tmp/want_$member"
 done
-echo "proved leanXMSS objects in $target match $arch reference"
+echo "proved leanXMSS and leanVRF objects in $target match $arch reference"

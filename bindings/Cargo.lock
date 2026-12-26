@@ -179,6 +179,7 @@ name = "eth-xmss-vrf-native"
 version = "0.1.0"
 dependencies = [
  "eth-xmss-vrf",
+ "proved-vrf",
  "proved-xmss",
  "zeroize",
 ]
@@ -191,6 +192,7 @@ dependencies = [
  "napi",
  "napi-build",
  "napi-derive",
+ "proved-vrf",
  "proved-xmss",
  "zeroize",
 ]
@@ -200,6 +202,7 @@ name = "eth-xmss-vrf-py"
 version = "0.1.0"
 dependencies = [
  "eth-xmss-vrf",
+ "proved-vrf",
  "proved-xmss",
  "pyo3",
  "zeroize",
@@ -532,6 +535,14 @@ dependencies = [
  "rusty-fork",
  "tempfile",
  "unarray",
+]
+
+[[package]]
+name = "proved-vrf"
+version = "0.0.0"
+dependencies = [
+ "eth-xmss-vrf",
+ "proptest",
 ]
 
 [[package]]

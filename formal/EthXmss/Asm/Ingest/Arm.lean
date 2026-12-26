@@ -39,3 +39,6 @@ elab "ingest_arm " ns:str path:str : command =>
 
 elab "ingest_arm_fn " stem:str ns:str dir:str fnSym:str short:str : command =>
   Ingest.elaborateSingleFn arm stem.getString "aarch64" ns.getString dir.getString fnSym.getString short.getString
+
+elab "ingest_arm_rodata " stem:str ns:str : command =>
+  Ingest.elaborateRodata arm stem.getString "aarch64" ns.getString
