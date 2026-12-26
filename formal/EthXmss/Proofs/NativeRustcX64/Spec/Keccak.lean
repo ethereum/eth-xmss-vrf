@@ -1,32 +1,13 @@
 module
 
-public import EthXmss.Asm.X64.Rodata.Names
-
 public import EthXmss.Proofs.Elf.X64.Spec.Mem
 public import EthXmss.Proofs.Elf.X64.Spec.Got
 public import EthXmss.Proofs.Elf.X64.Data
-public import EthXmss.Asm.X64.Code.Common.Program
+public import EthXmss.Asm.X64.Rodata
 public import EthXmss.Proofs.NativeRustc.Keccak.Hasher
 
 /-!
-# The contracts of `keccak_f`, `Hasher::update`, `Hasher::finalize` and `keccak256::hash`
-
-Each reads the round constants, 192 bytes at the label `NativeRustcX64.roundConstantsLabel` (`RcAt`), and uses the stack
-below RSP (`keccakFStack`, `updateStack`, `finalizeStack`, `hashStack` bytes: its pushes, its frame, its red
-zone and its callees' stacks with their return addresses; `StackOk` also maps the return address
-at RSP). Each returns with the callee-saved registers kept (and RSP 8 above, `Spec`), and changes no
-byte outside its outputs and its stack.
-The hasher entry points also require the loader's GOT slots, disjoint from their full stack
-budget and their input/output areas. `keccak_f` does not use the GOT.
-
-- `keccak_f(a)` (RDI): the 200 bytes at `a` become `Keccak.keccakF` of them.
-- `Hasher::update(h, data, n)` (RDI, RSI, RDX): a hasher at `h` (344 bytes) that has absorbed
-  `absorbed` becomes one that has absorbed `absorbed ++ data` (`Keccak.HasherHolds`); returns `h`
-  in RAX.
-- `Hasher::finalize(out, h)` (RDI, RSI): the 32 bytes at `out` become `Keccak.finalize` of the
-  hasher at `h`, `keccak256` of what it has absorbed (`Keccak.finalize_eq`).
-- `keccak256::hash(out, data, n)` (RDI, RSI, RDX), `n < 136`: the 32 bytes at `out` become
-  `Keccak.hashBytes` of the `n` bytes at `data`, their Keccak-256.
+# Shared Keccak-f[1600] contracts and stack budgets (x86-64)
 -/
 
 namespace NativeRustcX64
@@ -35,25 +16,26 @@ open NativeRustc
 
 @[expose] public section
 
+/-- Label of the Keccak round constants in `xmss-verify-x86_64.s`. -/
+def roundConstantsLabel : String := EthXmss.Asm.X64.Xmss.data1Label
 
 /-- The round constants' bytes: the 24 constants, little-endian. -/
 def rcBytes : List UInt8 := EthXmss.Parameters.keccakRC.flatMap EthXmss.Protocol.KeccakHash.wordBytes
 
 /-- The bytes rustc's assembly holds at the round constants' label. -/
-def rcTable : List UInt8 := tableAt NativeRustcX64.roundConstantsLabel NativeRustcX64.Common.rodata
+def rcTable : List UInt8 := tableAt roundConstantsLabel EthXmss.Asm.X64.Xmss.rodata
 
-/-- The stack `keccak_f` uses: 6 pushes, a 112-byte frame and the 128-byte red zone below it. -/
-def keccakFStack : Nat := 48 + 112 + 128
-/-- The stack `Hasher::update` uses: 6 pushes, a 56-byte frame, then `keccak_f`'s return address
-and stack (`memcpy` uses only its return address). -/
-def updateStack : Nat := 48 + 56 + 8 + keccakFStack
-/-- The stack `Hasher::finalize` uses: 4 pushes, a 344-byte frame, then `keccak_f`'s return
-address and stack. -/
-def finalizeStack : Nat := 32 + 344 + 8 + keccakFStack
+/-- The stack `keccak_f` uses: 6 pushes (48) + 224-byte frame. -/
+def keccakFStack : Nat := 272
 
-/-- The stack `keccak256::hash` uses: 3 pushes, a 336-byte frame, then a callee's return address
-and `keccak_f`'s stack (`memset` and `memcpy` use only their return address). -/
-def hashStack : Nat := 24 + 336 + 8 + keccakFStack
+/-- The stack `Hasher::update` uses: 7 pushes (56) + `keccak_f`'s return address (8) + stack (272). -/
+def updateStack : Nat := 336
+
+/-- The stack `Hasher::finalize` uses: 3 pushes (24) + `keccak_f`'s return address (8) + stack (272). -/
+def finalizeStack : Nat := 304
+
+/-- The stack `keccak256::hash` uses: 3 pushes (24) + 352-byte frame + `update`'s return address (8) + stack (336). -/
+def hashStack : Nat := 720
 
 /-- The `n` bytes below RSP. -/
 def stackBelow (m : MachineData) (n : Nat) : BitVec 64 := rspOf m - BitVec.ofNat 64 n
@@ -62,7 +44,7 @@ section
 variable [Labels]
 
 /-- The address of the round constants. -/
-def rcAddr : BitVec 64 := (label NativeRustcX64.roundConstantsLabel).toBitVec
+def rcAddr : BitVec 64 := (label roundConstantsLabel).toBitVec
 
 /-- The round constants are at their label, apart from the `n` bytes below RSP and the return
 address at RSP. -/
@@ -82,11 +64,10 @@ def KeccakFPost (m m' : MachineData) : Prop :=
     SameOutside m.dmem m'.dmem (fun p ↦ InRange a 200 p ∨ InRange (stackBelow m keccakFStack)
       keccakFStack p) ∧ Saved m m'
 
-/-- `Hasher::update`'s precondition, including the read-only `memcpy` GOT slot (which only needs to
-be disjoint from the writable stack and hasher state `h`, not from the read-only input buffer `d`). -/
+/-- `Hasher::update`'s precondition (for non-empty input `n > 0` or arbitrary `n`). -/
 def UpdatePre (m : MachineData) : Prop :=
   let h := reg m .rdi; let d := reg m .rsi; let n := (reg m .rdx).toNat
-  StackOk m updateStack ∧ RcAt m updateStack ∧ (∃ a, Keccak.HasherHolds (bytesOf m.dmem h 344) a) ∧
+  0 < n ∧ StackOk m updateStack ∧ RcAt m updateStack ∧ (∃ a, Keccak.HasherHolds (bytesOf m.dmem h 344) a) ∧
     Mapped m.dmem h 344 ∧ NoWrap h 344 ∧ Mapped m.dmem d n ∧ NoWrap d n ∧ Apart h 344 d n ∧
     Apart h 344 (stackBelow m updateStack) (updateStack + 8) ∧
     Apart d n (stackBelow m updateStack) (updateStack + 8) ∧ Apart h 344 rcAddr 192 ∧
@@ -95,13 +76,12 @@ def UpdatePre (m : MachineData) : Prop :=
 /-- `Hasher::update`'s postcondition. -/
 def UpdatePost (m m' : MachineData) : Prop :=
   let h := reg m .rdi; let d := reg m .rsi; let n := (reg m .rdx).toNat
-  reg m' .rax = h ∧
-    (∀ a, Keccak.HasherHolds (bytesOf m.dmem h 344) a →
-      Keccak.HasherHolds (bytesOf m'.dmem h 344) (a ++ bytesOf m.dmem d n)) ∧
+  (∀ a, Keccak.HasherHolds (bytesOf m.dmem h 344) a →
+    Keccak.HasherHolds (bytesOf m'.dmem h 344) (a ++ bytesOf m.dmem d n)) ∧
     SameOutside m.dmem m'.dmem (fun p ↦ InRange h 344 p ∨ InRange (stackBelow m updateStack)
       updateStack p) ∧ Saved m m'
 
-/-- `Hasher::finalize`'s precondition, including the read-only memory-routine GOT slots. -/
+/-- `Hasher::finalize`'s precondition. -/
 def FinalizePre (m : MachineData) : Prop :=
   let o := reg m .rdi; let h := reg m .rsi
   StackOk m finalizeStack ∧ RcAt m finalizeStack ∧
@@ -109,27 +89,29 @@ def FinalizePre (m : MachineData) : Prop :=
     Mapped m.dmem o 32 ∧ NoWrap o 32 ∧ Apart o 32 h 344 ∧
     Apart h 344 (stackBelow m finalizeStack) (finalizeStack + 8) ∧
     Apart o 32 (stackBelow m finalizeStack) (finalizeStack + 8) ∧ Apart o 32 rcAddr 192 ∧
-    GotAt m finalizeStack [(o, 32), (h, 344)] ["memcpy", "memset"]
+    Apart h 344 rcAddr 192 ∧
+    GotAt m finalizeStack [(o, 32), (h, 344)] ["memset"]
 
 /-- `Hasher::finalize`'s postcondition. -/
 def FinalizePost (m m' : MachineData) : Prop :=
   let o := reg m .rdi; let h := reg m .rsi
   BytesAt m'.dmem o (Keccak.finalize (bytesOf m.dmem h 344)) ∧
-    SameOutside m.dmem m'.dmem (fun p ↦ InRange o 32 p ∨ InRange (stackBelow m finalizeStack)
-      finalizeStack p) ∧ Saved m m'
+    SameOutside m.dmem m'.dmem (fun p ↦ InRange o 32 p ∨ InRange h 344 p ∨
+      InRange (stackBelow m finalizeStack) finalizeStack p) ∧ Saved m m'
 
-/-- `keccak256::hash`'s precondition: the input shorter than a block (rustc compiles it as one
-block), the read-only `memcpy` and `memset` GOT slots apart from the stack. -/
+/-- `keccak256::hash(out, data)`'s precondition (fixed 124-byte input). -/
 def HashPre (m : MachineData) : Prop :=
-  let o := reg m .rdi; let d := reg m .rsi; let n := (reg m .rdx).toNat
-  n < 136 ∧ StackOk m hashStack ∧ RcAt m hashStack ∧ Mapped m.dmem d n ∧ NoWrap d n ∧
-    Mapped m.dmem o 32 ∧ NoWrap o 32 ∧ Apart d n (stackBelow m hashStack) (hashStack + 8) ∧
-    Apart o 32 (stackBelow m hashStack) (hashStack + 8) ∧ GotAt m hashStack [] ["memcpy", "memset"]
+  let o := reg m .rdi; let d := reg m .rsi
+  StackOk m hashStack ∧ RcAt m hashStack ∧ Mapped m.dmem d 124 ∧ NoWrap d 124 ∧
+    Mapped m.dmem o 32 ∧ NoWrap o 32 ∧ Apart d 124 (stackBelow m hashStack) (hashStack + 8) ∧
+    Apart o 32 (stackBelow m hashStack) (hashStack + 8) ∧ Apart o 32 d 124 ∧
+    Apart o 32 rcAddr 192 ∧
+    GotAt m hashStack [(o, 32)] ["memcpy", "memset"]
 
-/-- `keccak256::hash`'s postcondition. -/
+/-- `keccak256::hash(out, data)`'s postcondition (fixed 124-byte input). -/
 def HashPost (m m' : MachineData) : Prop :=
-  let o := reg m .rdi; let d := reg m .rsi; let n := (reg m .rdx).toNat
-  BytesAt m'.dmem o (Keccak.hashBytes (bytesOf m.dmem d n)) ∧
+  let o := reg m .rdi; let d := reg m .rsi
+  BytesAt m'.dmem o (Keccak.hashBytes (bytesOf m.dmem d 124)) ∧
     SameOutside m.dmem m'.dmem (fun p ↦ InRange o 32 p ∨ InRange (stackBelow m hashStack)
       hashStack p) ∧ Saved m m'
 

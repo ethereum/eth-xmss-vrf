@@ -1,23 +1,27 @@
 module
 
 import Kraken.AArch64.Print
-import EthXmss.Asm.Arm.Code.Xmss
-import EthXmss.Asm.Arm.Code.XmssAlign
-import EthXmss.Asm.Arm.Code.Xmss.XmssVerifyChecked
-import EthXmss.Asm.Arm.Code.Common.Program
+import EthXmss.Asm.Arm.Memcmp
+import EthXmss.Asm.Arm.Memcpy
+import EthXmss.Asm.Arm.Memset
+import EthXmss.Asm.Arm.KeccakF
+import EthXmss.Asm.Arm.Update
+import EthXmss.Asm.Arm.Finalize
+import EthXmss.Asm.Arm.Hash
+import EthXmss.Asm.Arm.XmssVerify
+import EthXmss.Asm.Arm.VerifyBytes
+import EthXmss.Asm.Arm.Rodata
 
 /-!
 # `print-rustc-code-arm`
 
-`lake exe print-rustc-code-arm xmss FILE.s` (or `xmss_wrapper_checked`, `common`)
-writes an ingested rustc program as an assembly file, each directive printed by Kraken's printer
-(`Kraken.AArch64.Print.directive`). Sections and alignment are added: each function (a label
-not starting with `.L`) opens a section `.text.<name>`, as rustc's do, and each data label of `rodata`
-a section `.rodata.<label>` with rustc's alignment from its separate `Align` module. `Proofs/lean_sig_asm/ingest/faithful.sh`
-assembles the file and compares it with rustc's object file.
+Writes the ingested AArch64 leanXMSS verifier program (all 9 functions plus `.rodata`) using
+Kraken's AArch64 printer (`Kraken.AArch64.Print.directive`), so `formal/scripts/faithful.sh` can
+check byte-for-byte + relocation identity against `formal/verified_asm/xmss-verify-aarch64.s`.
 -/
 
-/-- The directives printed, each label for which `opens` gives a section directive opening it. -/
+open EthXmss.Asm.Arm.Xmss
+
 def printWithSections (ds : Program) (opens : String → Option String) : Except String String := do
   let mut out := ""
   let mut opened := false
@@ -31,34 +35,26 @@ def printWithSections (ds : Program) (opens : String → Option String) : Except
     out := out ++ indent ++ Kraken.AArch64.Print.directive d ++ "\n"
   return out
 
-/-- The assembly of `code`, whose last directives are `rodata`: a section `.text.<f>` at each label `f`
-not starting with `.L` before `rodata`, a section `.rodata.<l>` at each label `l` of `rodata`. -/
-def asmFile (code rodata : Program) (dataAlign : String → Nat) : Except String String := do
-  let n := code.length - rodata.length
-  unless code.drop n == rodata do throw "the program does not end with its data"
-  let text ← printWithSections (code.take n) fun l =>
+def allCode : Program :=
+  List.flatten [
+    Memcmp.code, Memcpy.code, Memset.code,
+    XmssVerify.code,
+    Update.code, KeccakF.code, Hash.code, Finalize.code, VerifyBytes.code
+  ]
+
+def asmFile : Except String String := do
+  let text ← printWithSections allCode fun l =>
     if l.startsWith ".L" then none else some s!"\t.section .text.{l},\"ax\",@progbits\n\t.p2align 2\n"
   let data ← printWithSections rodata fun l =>
     some s!"\t.section .rodata.{l},\"a\",@progbits\n\t.p2align {dataAlign l}\n"
   return text ++ data
 
 public def main (args : List String) : IO UInt32 := do
-  if args == ["common-entries"] then
-    for l in [NativeRustcArm.Common.Memcpy.entryLabel, NativeRustcArm.Common.Memset.entryLabel,
-        NativeRustcArm.Common.KeccakF.entryLabel, NativeRustcArm.Common.Update.entryLabel,
-        NativeRustcArm.Common.Finalize.entryLabel, NativeRustcArm.Common.Hash.entryLabel] do
-      IO.println l
-    return 0
-  let prog? : Option (Program × Program × (String → Nat)) := match args with
-    | ["xmss", _] => some (NativeRustcArm.Xmss.code, NativeRustcArm.Xmss.rodata, NativeRustcArm.Xmss.dataAlign)
-    | ["xmss_wrapper_checked", _] => some (NativeRustcArm.Xmss.XmssVerifyChecked.code, [], fun _ => 0)
-    | ["common", _] => some (NativeRustcArm.Common.code, NativeRustcArm.Common.rodata, fun _ => 0)
-    | _ => none
-  match prog?, args with
-  | some (code, rodata, dataAlign), [_, path] =>
-    match asmFile code rodata dataAlign with
+  match args with
+  | [path] =>
+    match asmFile with
     | .ok s => IO.FS.writeFile path s; return 0
     | .error e => IO.eprintln e; return 1
-  | _, _ =>
-    IO.eprintln "usage: print-rustc-code-arm ((xmss|xmss_wrapper_checked|common) FILE.s | common-entries)"
+  | _ =>
+    IO.eprintln "usage: print-rustc-code-arm FILE.s"
     return 2

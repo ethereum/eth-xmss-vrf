@@ -75,8 +75,8 @@ void exv_xmss_secret_key_destroy(exv_xmss_secret_key *key);
  * the call returns (no other thread writes it), does not wrap around the end of the address space,
  * and does not overlap the stack that the call uses below the caller's stack pointer.
  *
- * There the proved wrapper uses wrapperStackSize bytes of stack below its entry stack pointer:
- * 7344 on x86-64 and 7216 on AArch64.
+ * There the proved verifier uses xmssStackSize bytes of stack below its entry stack pointer:
+ * 3584 on x86-64 and 3456 on AArch64.
  */
 int32_t exv_xmss_verify(const uint8_t *public_key, size_t public_key_len, const uint8_t *message, size_t message_len, const uint8_t *signature, size_t signature_len);
 

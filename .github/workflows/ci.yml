@@ -42,18 +42,20 @@ jobs:
           cargo doc --release --no-deps
 
   asm-gen:
-    name: Scalar assembly generation (Rust -> asm)
+    name: Scalar assembly generation & reproducibility (Rust -> asm)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Ensure clang is available
         run: command -v clang >/dev/null || (sudo apt-get update && sudo apt-get install -y clang)
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.1
         with:
           components: llvm-tools
           targets: x86_64-unknown-none, aarch64-unknown-none-softfloat
-      - name: Emit and verify scalar assembly from src/{xmss,vrf}
-        run: ./formal/scripts/gen-asm.sh
+      - name: Verify pinned XMSS assembly is byte-for-byte reproducible from src/xmss
+        run: ./formal/scripts/gen-asm.sh --scheme xmss --verify-pinned
+      - name: Emit and verify scalar VRF assembly from src/vrf
+        run: ./formal/scripts/gen-asm.sh --scheme vrf
 
   bindings-rust:
     name: Bindings Rust & C ABI (${{ matrix.name }})

@@ -1,11 +1,10 @@
 //! Build script that verifies, assembles, and localizes the proved leanXMSS and leanVRF assembly
 //! on Linux.
 //!
-//! Three objects are archived into `libproved.a`:
-//! - `proved_xmss_asm.o` (`signatures-*.s`): leanXMSS verifier and shared primitives, exposing
-//!   only `__eth_xmss_proved_xmss_verify` (global, hidden) for the wrapper.
-//! - `proved_xmss_wrapper.o` (`xmss-wrapper-*.s`): leanXMSS checked C-ABI wrapper, exposing only
-//!   `__eth_xmss_proved_xmss_verify_checked` (global, hidden).
+//! Two objects are archived into `libproved.a`:
+//! - `proved_xmss_asm.o` (`xmss-verify-*.s`): leanXMSS checked C-ABI verifier and
+//!   self-contained Keccak-256/memory primitives, exposing only
+//!   `__eth_xmss_proved_xmss_verify` (global, hidden).
 //! - `proved_vrf_asm.o` (`vrf-verify-*.s`): leanVRF verifier, checked C-ABI wrapper, and
 //!   self-contained SHAKE256/memory primitives, exposing only
 //!   `__eth_vrf_proved_vrf_verify_checked` (global, hidden).
@@ -42,16 +41,14 @@ fn main() {
         return;
     }
 
-    let (xmss_asm_rel, xmss_wrapper_rel, vrf_asm_rel, clang_target) = match target_arch.as_str() {
+    let (xmss_asm_rel, vrf_asm_rel, clang_target) = match target_arch.as_str() {
         "x86_64" => (
-            "signatures-x86_64.s",
-            "xmss-wrapper-x86_64.s",
+            "xmss-verify-x86_64.s",
             "vrf-verify-x86_64.s",
             "x86_64-unknown-linux-musl",
         ),
         "aarch64" => (
-            "signatures-aarch64.s",
-            "xmss-wrapper-aarch64.s",
+            "xmss-verify-aarch64.s",
             "vrf-verify-aarch64.s",
             "aarch64-unknown-linux-musl",
         ),
@@ -62,12 +59,10 @@ fn main() {
     let asm_dir = manifest_dir.join("../../formal/verified_asm");
     let sha_path = asm_dir.join("SHA256SUMS");
     let xmss_asm_path = asm_dir.join(xmss_asm_rel);
-    let xmss_wrapper_path = asm_dir.join(xmss_wrapper_rel);
     let vrf_asm_path = asm_dir.join(vrf_asm_rel);
 
     println!("cargo:rerun-if-changed={}", sha_path.display());
     println!("cargo:rerun-if-changed={}", xmss_asm_path.display());
-    println!("cargo:rerun-if-changed={}", xmss_wrapper_path.display());
     println!("cargo:rerun-if-changed={}", vrf_asm_path.display());
 
     let sums = fs::read_to_string(&sha_path)
@@ -78,12 +73,10 @@ fn main() {
         "internal SHA-256 self-test failed"
     );
     verify_sha256(&sums, &sha_path, xmss_asm_rel, &xmss_asm_path);
-    verify_sha256(&sums, &sha_path, xmss_wrapper_rel, &xmss_wrapper_path);
     verify_sha256(&sums, &sha_path, vrf_asm_rel, &vrf_asm_path);
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let xmss_obj_path = out_dir.join("proved_xmss_asm.o");
-    let xmss_wrapper_obj_path = out_dir.join("proved_xmss_wrapper.o");
     let vrf_obj_path = out_dir.join("proved_vrf_asm.o");
     let archive_path = out_dir.join("libproved.a");
 
@@ -97,12 +90,7 @@ fn main() {
         (
             &xmss_asm_path,
             &xmss_obj_path,
-            "assemble proved signatures assembly",
-        ),
-        (
-            &xmss_wrapper_path,
-            &xmss_wrapper_obj_path,
-            "assemble proved leanXMSS wrapper assembly",
+            "assemble proved leanXMSS verifier assembly",
         ),
         (
             &vrf_asm_path,
@@ -139,22 +127,6 @@ fn main() {
 
     run(
         Command::new(&llvm_objcopy)
-            .arg("--redefine-sym=xmss_verify=__eth_xmss_proved_xmss_verify")
-            .arg("--redefine-sym=xmss_verify_checked=__eth_xmss_proved_xmss_verify_checked")
-            .arg(&xmss_wrapper_obj_path),
-        "rename entry and callee symbols in proved_xmss_wrapper.o",
-    );
-
-    run(
-        Command::new(&llvm_objcopy)
-            .arg("--keep-global-symbol=__eth_xmss_proved_xmss_verify_checked")
-            .arg("--set-symbol-visibility=__eth_xmss_proved_xmss_verify_checked=hidden")
-            .arg(&xmss_wrapper_obj_path),
-        "hide wrapper entry symbol in proved_xmss_wrapper.o",
-    );
-
-    run(
-        Command::new(&llvm_objcopy)
             .arg("--redefine-sym=vrf_verify=__eth_vrf_proved_vrf_verify")
             .arg("--redefine-sym=vrf_verify_checked=__eth_vrf_proved_vrf_verify_checked")
             .arg(&vrf_obj_path),
@@ -175,7 +147,6 @@ fn main() {
             .arg("rcs")
             .arg(&archive_path)
             .arg(&xmss_obj_path)
-            .arg(&xmss_wrapper_obj_path)
             .arg(&vrf_obj_path),
         "archive libproved.a",
     );
