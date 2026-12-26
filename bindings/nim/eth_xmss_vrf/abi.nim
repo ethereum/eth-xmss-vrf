@@ -1,13 +1,19 @@
 ## Declarations of the internal `exv_*` bridge ABI and the link flags for its static archive.
 ##
-## Pass `-d:ethXmssVrfNativeDir=DIR` to link `libeth_xmss_vrf_native.a` from `DIR`.
+## The archive is `native/<target>/libeth_xmss_vrf_native.a` inside this package. The first build
+## downloads it from this version's GitHub Release (`eth-xmss-vrf-native-<target>.a`); pass
+## `-d:ethXmssVrfNativeUrl=URL` to override the download base URL, or `-d:ethXmssVrfNativeDir=DIR`
+## to link a local `libeth_xmss_vrf_native.a` directly (offline builds / custom targets).
 
 {.push raises: [], gcsafe.}
 
 from std/os import parentDir, `/`, quoteShell, fileExists
 
 const
+  ethXmssVrfVersion = "0.1.0" # x-release-please-version
   ethXmssVrfNativeDir {.strdefine.} = ""
+  ethXmssVrfNativeUrl {.strdefine, used.} =
+    "https://github.com/ethereum/eth-xmss-vrf/releases/download/v" & ethXmssVrfVersion
   packageDir = currentSourcePath().parentDir().parentDir()
   exvHeader = packageDir / "include" / "eth_xmss_vrf_native.h"
 
@@ -25,7 +31,24 @@ const nativeArchive =
   (when ethXmssVrfNativeDir.len > 0: ethXmssVrfNativeDir
    else: packageDir / "native" / bundledTarget) / "libeth_xmss_vrf_native.a"
 
-when not fileExists(nativeArchive):
+when ethXmssVrfNativeDir.len == 0 and not fileExists(nativeArchive):
+  const
+    nativeUrl = ethXmssVrfNativeUrl & "/eth-xmss-vrf-native-" & bundledTarget & ".a"
+    partial = nativeArchive & ".part"
+    # Download to a temp file and rename atomically so an interrupted download is never linked.
+    fetch =
+      when defined(windows):
+        "cmd /c curl -fsSL --retry 3 --create-dirs -o " & quoteShell(partial) & " " &
+          quoteShell(nativeUrl) & " && move /y " & quoteShell(partial) & " " & quoteShell(nativeArchive)
+      else:
+        "curl -fsSL --retry 3 --create-dirs -o " & quoteShell(partial) & " " & quoteShell(nativeUrl) &
+          " && mv " & quoteShell(partial) & " " & quoteShell(nativeArchive)
+    fetched = gorgeEx(fetch)
+  when fetched.exitCode != 0 or not fileExists(nativeArchive):
+    {.error: "eth_xmss_vrf could not download " & nativeUrl & ": " & fetched.output &
+      "; pass -d:ethXmssVrfNativeDir=DIR to link a local libeth_xmss_vrf_native.a".}
+
+when ethXmssVrfNativeDir.len > 0 and not fileExists(nativeArchive):
   {.error: "missing native archive: " & nativeArchive & " (pass -d:ethXmssVrfNativeDir=DIR)".}
 
 {.passl: quoteShell(nativeArchive).}

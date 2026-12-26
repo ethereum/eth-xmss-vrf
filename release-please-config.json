@@ -64,6 +64,10 @@
         },
         {
           "type": "generic",
+          "path": "bindings/nim/eth_xmss_vrf/abi.nim"
+        },
+        {
+          "type": "generic",
           "path": "bindings/zig/build.zig.zon"
         },
         {
