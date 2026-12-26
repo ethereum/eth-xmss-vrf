@@ -157,7 +157,6 @@ build_rlib() {
       --crate-name=eth_xmss_vrf \
       --crate-type=rlib \
       --target="$rust_target" \
-      --cfg kraken_asm \
       -C opt-level=3 \
       -C codegen-units=1 \
       -C panic=abort \
