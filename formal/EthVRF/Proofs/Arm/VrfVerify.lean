@@ -1073,7 +1073,7 @@ private theorem epilogue_phase (hp : Placed VrfVerify.code k)
     (hpre : VerifyPre vrfStackSize (·.regs.X0.toBitVec) (·.regs.X2.toBitVec) pkBytes proofBytes m0)
     {st8 : MachineState} (hA : AfterClimb m0 k pkBytes.toList proofBytes.toList st8) :
     Eventually (step1 Host.exe)
-      (VerifyPost m0 vrfStackSize (if LeanVrf.verify ⟨pkBytes⟩ m0.regs.X1 ⟨proofBytes⟩ then 1 else 0)) st8 := by
+      (CallPost m0 vrfStackSize (if LeanVrf.verify ⟨pkBytes⟩ m0.regs.X1 ⟨proofBytes⟩ then 1 else 0)) st8 := by
   obtain ⟨hstk, -, -, -, -⟩ := id hpre
   have hpkLen : pkBytes.toList.length = 40 := pkBytes.length_toList
   have hpfLen : proofBytes.toList.length = 1320 := proofBytes.length_toList

@@ -1,7 +1,7 @@
 module
 
 import EthVRF.Statements.BinaryX64
-import EthVRF.Proofs.Common.CliArgs
+import EthXmss.Proofs.Elf.Binary.CliArgs
 import EthXmss.Proofs.Elf.Binary.DiscoverX64
 
 /-!
@@ -17,7 +17,7 @@ namespace CheckLinkedElfVrfX64
 open EthXmss.Model.Binary.Elf64
 open EthXmss.Model.X64.BinaryBridge
 open VrfAsm.Statement VrfAsm.Statement.BinaryX64
-open EthVRF.Proofs.Common.CliArgs
+open EthXmss.Proofs.Elf.Binary.CliArgs
 
 def usage : String :=
   "usage: check-linked-elf-vrf-x64 [--no-require-caller] [--entry-hint NAME=ADDR] ELF...\n\
@@ -56,4 +56,4 @@ def checkBytes (elfBytes : ByteArray) (cli : ElfCliArgs) : Except String String 
 end CheckLinkedElfVrfX64
 
 public def main (args : List String) : IO UInt32 :=
-  EthVRF.Proofs.Common.CliArgs.runElfCli false CheckLinkedElfVrfX64.usage CheckLinkedElfVrfX64.checkBytes args
+  EthXmss.Proofs.Elf.Binary.CliArgs.runElfCli false CheckLinkedElfVrfX64.usage CheckLinkedElfVrfX64.checkBytes args

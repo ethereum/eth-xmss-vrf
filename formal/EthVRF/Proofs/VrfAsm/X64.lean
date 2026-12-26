@@ -5,7 +5,6 @@ public import EthVRF.Statements.BinaryX64
 public import EthXmss.Proofs.Elf.Binary.X64
 public import EthVRF.Proofs.X64.VrfVerify
 public import EthVRF.Proofs.X64.VrfVerifyChecked
-public import EthVRF.Proofs.Common.Util
 public import EthXmss.Proofs.Elf.X64.Frame
 
 /-!
@@ -20,8 +19,8 @@ public section
 namespace VrfAsm.X64
 
 open VrfAsm.Statement VrfAsm.Statement.X64 VrfAsm.Statement.BinaryX64
-open EthXmss.Model.X64 EthXmss.Model.X64.BinaryBridge
-open EthVRF.Proofs.X64.VrfVerify EthVRF.Proofs.X64.VrfVerifyChecked EthVRF.Proofs.Common
+open EthXmss.Model EthXmss.Model.X64 EthXmss.Model.X64.BinaryBridge
+open EthVRF.Proofs.X64.VrfVerify EthVRF.Proofs.X64.VrfVerifyChecked
 
 /-- **Confinement and full-memory correctness of x86-64 `vrf_verify`.** -/
 theorem vrf_verify : VerifyConfined ∧ VerifyCorrect :=

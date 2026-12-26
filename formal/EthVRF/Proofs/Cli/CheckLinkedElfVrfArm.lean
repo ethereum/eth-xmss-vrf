@@ -1,7 +1,7 @@
 module
 
 import EthVRF.Statements.BinaryArm
-import EthVRF.Proofs.Common.CliArgs
+import EthXmss.Proofs.Elf.Binary.CliArgs
 import EthXmss.Proofs.Elf.Binary.DiscoverArm
 
 /-!
@@ -18,7 +18,7 @@ open EthXmss.Model.Binary.Elf64
 open EthXmss.Model.Binary.Arm
 open EthXmss.Model.Arm.BinaryBridge
 open VrfAsm.Statement VrfAsm.Statement.BinaryArm
-open EthVRF.Proofs.Common.CliArgs
+open EthXmss.Proofs.Elf.Binary.CliArgs
 
 def usage : String :=
   "usage: check-linked-elf-vrf-arm [--allow-aarch64-adrp-relax] [--no-require-caller] [--entry-hint NAME=ADDR] ELF...\n\
@@ -55,4 +55,4 @@ def checkBytes (elfBytes : ByteArray) (cli : ElfCliArgs) : Except String String 
 end CheckLinkedElfVrfArm
 
 public def main (args : List String) : IO UInt32 :=
-  EthVRF.Proofs.Common.CliArgs.runElfCli true CheckLinkedElfVrfArm.usage CheckLinkedElfVrfArm.checkBytes args
+  EthXmss.Proofs.Elf.Binary.CliArgs.runElfCli true CheckLinkedElfVrfArm.usage CheckLinkedElfVrfArm.checkBytes args

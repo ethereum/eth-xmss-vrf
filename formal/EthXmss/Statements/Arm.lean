@@ -53,16 +53,6 @@ abbrev framedContextAddr [Labels] : BitVec 64 := (label framedContextLabel).toBi
 /-- Address of the Keccak round constants table in `.rodata`. -/
 abbrev roundConstsAddr [Labels] : BitVec 64 := (label roundConstsLabel).toBitVec
 
-/-- Lowest address of the `stackSize`-byte stack frame below entry SP. -/
-abbrev stackBottom (m : MachineData) (stackSize : Nat) : BitVec 64 :=
-  m.regs.SP.toBitVec - BitVec.ofNat 64 stackSize
-
-/-- Non-wrapping read-only byte buffer at `addr`, disjoint from the `stackSize`-byte stack frame. -/
-def ReadOnlyBuf (dmem : DataMem) (addr : BitVec 64) (bytes : List UInt8)
-    (initState : MachineData) (stackSize : Nat) : Prop :=
-  BytesAt dmem addr bytes ∧ NoWrap addr bytes.length ∧
-    Apart addr bytes.length (stackBottom initState stackSize) stackSize
-
 /-- All nine functions (`xmss_verify` and its eight callees) are placed in `Host.prog`. -/
 structure CorePlaced [EthXmss.Model.Arm.Host] : Prop where
   verify      : ∃ k, Placed XmssVerify.code k
@@ -94,24 +84,6 @@ def verifyRegions [Labels] (stackSize : Nat)
   [ (stackBottom initState stackSize, stackSize),
     (pkAddr initState, pkSize), (msgAddr initState, msgSize), (sigAddr initState, sigSize),
     (roundConstsAddr, roundConstsSize), (framedContextAddr, framedContextSize) ]
-
-/-- Postcondition for valid-length/non-null AArch64 `xmss_verify`:
-returns to `X30`, sets `X0 = expectedRet`, modifies no memory outside the `stackSize`-byte stack
-frame, and preserves AAPCS64 callee-saved registers and SP. -/
-def VerifyPost (initState : MachineData) (stackSize : Nat)
-    (expectedRet : UInt64) (finalState : MachineState) : Prop :=
-  finalState.pc = retOf initState ∧
-  finalState.data.regs.X0 = expectedRet ∧
-  SameOutside initState.dmem finalState.data.dmem (InRange (stackBottom initState stackSize) stackSize) ∧
-  Saved initState finalState.data
-
-/-- Unmap every byte outside `allowedRegions` and run `entry` to a state satisfying `post`. -/
-def RunConfined [EthXmss.Model.Arm.Host] (entry : Label) (initState : MachineData)
-    (allowedRegions : List (BitVec 64 × Nat))
-    (post : MachineData → MachineState → Prop) : Prop :=
-  let confinedState := { initState with dmem := restrictMemory initState.dmem allowedRegions }
-  (∀ addr, ¬ ReadRegions allowedRegions addr → confinedState.dmem.get? addr = none) ∧
-  Eventually (step1 EthXmss.Model.Arm.Host.exe) (post confinedState) ⟨confinedState, label entry⟩
 
 /-! ## Per-host conclusions (shared by assembly and linked-ELF statements) -/
 
@@ -157,7 +129,7 @@ def VerifyValidConfinedOn [EthXmss.Model.Arm.Host] : Prop :=
       pkBytes msgBytes sigBytes initState →
     RunConfined XmssVerify.entryLabel initState
       (verifyRegions xmssStackSize (·.regs.X0.toBitVec) (·.regs.X2.toBitVec) (·.regs.X4.toBitVec) initState)
-      (fun s => VerifyPost s xmssStackSize
+      (fun s => CallPost s xmssStackSize
         (if LeanXmss.verify ⟨pkBytes⟩ ⟨msgBytes⟩ ⟨sigBytes⟩ then 0 else 1))
 
 /-- Full-memory valid-argument execution of AArch64 `xmss_verify` on `Host`. -/
@@ -171,7 +143,7 @@ def VerifyValidCorrectOn [EthXmss.Model.Arm.Host] : Prop :=
       (·.regs.X0.toBitVec) (·.regs.X2.toBitVec) (·.regs.X4.toBitVec)
       pkBytes msgBytes sigBytes initState →
     Eventually (step1 EthXmss.Model.Arm.Host.exe)
-      (VerifyPost initState xmssStackSize
+      (CallPost initState xmssStackSize
         (if LeanXmss.verify ⟨pkBytes⟩ ⟨msgBytes⟩ ⟨sigBytes⟩ then 0 else 1))
       ⟨initState, label XmssVerify.entryLabel⟩
 

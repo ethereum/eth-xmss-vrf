@@ -36,25 +36,12 @@ abbrev roundConstsLabel : String := EthXmss.Asm.X64.Xmss.data1Label
 abbrev roundConstsBytes : List UInt8 := tableAt roundConstsLabel rodata
 
 abbrev roundConstsSize : Nat := roundConstsBytes.length
-abbrev retAddrSize : Nat := 8
-abbrev gotSlotSize : Nat := 8
 
 /-- Stack bytes below entry RSP used by `xmss_verify` and its callees. -/
 abbrev xmssStackSize : Nat := 3584
 
 /-- Address of the Keccak round constants table in `.rodata`. -/
 abbrev roundConstsAddr [Labels] : BitVec 64 := (label roundConstsLabel).toBitVec
-
-/-- Lowest address of the `stackSize`-byte stack frame below entry RSP. -/
-abbrev stackBottom (m : MachineData) (stackSize : Nat) : BitVec 64 :=
-  rspOf m - BitVec.ofNat 64 stackSize
-
-/-- Non-wrapping read-only byte buffer at `addr`, disjoint from the `stackSize`-byte stack frame
-and the 8-byte return address at RSP. -/
-def ReadOnlyBuf (dmem : DataMem) (addr : BitVec 64) (bytes : List UInt8)
-    (initState : MachineData) (stackSize : Nat) : Prop :=
-  BytesAt dmem addr bytes ∧ NoWrap addr bytes.length ∧
-    Apart addr bytes.length (stackBottom initState stackSize) (stackSize + retAddrSize)
 
 /-- All nine functions (`xmss_verify` and its eight callees) are placed in `Host.prog`. -/
 structure CorePlaced [Host] : Prop where
@@ -87,27 +74,6 @@ def verifyRegions [Labels] (stackSize : Nat) (pkReg msgReg sigReg : Reg64) (gotS
     (reg initState pkReg, pkSize), (reg initState msgReg, msgSize), (reg initState sigReg, sigSize),
     (roundConstsAddr, roundConstsSize) ] ++
   gotSyms.map fun sym => (gotAddr sym, gotSlotSize)
-
-/-- Postcondition for valid-length/non-null `xmss_verify`:
-returns to `retAddr`, pops the return address, sets `RAX = expectedRet`, modifies no memory outside
-the `stackSize`-byte stack frame, and preserves System V callee-saved registers, `zmms`, and `df`. -/
-def VerifyPost (initState : MachineData) (retAddr : Int64) (stackSize : Nat)
-    (expectedRet : BitVec 64) (finalState : MachineState) : Prop :=
-  finalState.pc = retAddr ∧
-  rspOf finalState.data = rspOf initState + 8#64 ∧
-  reg finalState.data .rax = expectedRet ∧
-  SameOutside initState.dmem finalState.data.dmem (InRange (stackBottom initState stackSize) stackSize) ∧
-  Saved initState finalState.data ∧
-  finalState.data.zmms = initState.zmms ∧
-  finalState.data.df = initState.df
-
-/-- Unmap every byte outside `allowedRegions` and run `entry` to a state satisfying `post`. -/
-def RunConfined [Host] (entry : Label) (initState : MachineData)
-    (allowedRegions : List (BitVec 64 × Nat))
-    (post : MachineData → MachineState → Prop) : Prop :=
-  let confinedState := { initState with dmem := restrictMemory initState.dmem allowedRegions }
-  (∀ addr, ¬ ReadRegions allowedRegions addr → confinedState.dmem.get? addr = none) ∧
-  Eventually (step1 Host.exe) (post confinedState) ⟨confinedState, label entry⟩
 
 /-! ## Per-host conclusions (shared by assembly and linked-ELF statements) -/
 
@@ -158,7 +124,7 @@ def VerifyValidConfinedOn [Host] : Prop :=
       pkBytes msgBytes sigBytes initState retAddr →
     RunConfined XmssVerify.entryLabel initState
       (verifyRegions xmssStackSize .rdi .rdx .r8 ["memcpy", "memset", "memcmp"] initState)
-      (fun s => VerifyPost s retAddr xmssStackSize
+      (fun s => CallPost s retAddr xmssStackSize
         (if LeanXmss.verify ⟨pkBytes⟩ ⟨msgBytes⟩ ⟨sigBytes⟩ then 0 else 1))
 
 /-- Full-memory valid-argument execution of x86-64 `xmss_verify` on `Host`. -/
@@ -170,7 +136,7 @@ def VerifyValidCorrectOn [Host] : Prop :=
     VerifyPre xmssStackSize .rdi .rdx .r8 ["memcpy", "memset", "memcmp"]
       pkBytes msgBytes sigBytes initState retAddr →
     Eventually (step1 Host.exe)
-      (VerifyPost initState retAddr xmssStackSize
+      (CallPost initState retAddr xmssStackSize
         (if LeanXmss.verify ⟨pkBytes⟩ ⟨msgBytes⟩ ⟨sigBytes⟩ then 0 else 1))
       ⟨initState, label XmssVerify.entryLabel⟩
 

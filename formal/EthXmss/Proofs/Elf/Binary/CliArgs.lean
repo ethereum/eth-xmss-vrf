@@ -1,13 +1,13 @@
 module
 
 /-!
-# Shared CLI argument parsing and runner for `check-linked-elf-vrf-{x64,arm}`
+# Shared CLI argument parsing and runner for `check-linked-elf-{xmss,vrf}-{x64,arm}`
 
-Zero proof dependencies — pure Lean core helpers shared by `CheckLinkedElfVrfX64` and
-`CheckLinkedElfVrfArm`.
+Zero proof dependencies — pure Lean core helpers shared by `CheckLinkedElfXmssX64`,
+`CheckLinkedElfXmssArm`, `CheckLinkedElfVrfX64`, and `CheckLinkedElfVrfArm`.
 -/
 
-namespace EthVRF.Proofs.Common.CliArgs
+namespace EthXmss.Proofs.Elf.Binary.CliArgs
 
 @[expose] public section
 
@@ -80,4 +80,4 @@ def runElfCli (allowAdrpRelaxFlag : Bool) (usage : String)
 
 end
 
-end EthVRF.Proofs.Common.CliArgs
+end EthXmss.Proofs.Elf.Binary.CliArgs

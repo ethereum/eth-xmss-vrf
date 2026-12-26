@@ -41,7 +41,7 @@ other dependencies):
 - **`EthXmss/Spec/`** — pure Lean verifier specification (`LeanXmss.verify`).
 - **`EthXmss/Model/`** — definitions-only machine and ABI models
   ([`Memory.lean`](EthXmss/Model/Memory.lean), [`X64.lean`](EthXmss/Model/X64.lean),
-  [`Arm.lean`](EthXmss/Model/Arm.lean) — ~250 lines total under `EthXmss.Model`,
+  [`Arm.lean`](EthXmss/Model/Arm.lean) — ~330 lines total under `EthXmss.Model`,
   `EthXmss.Model.X64`, and `EthXmss.Model.Arm`). This directory **is part of the trusted computing
   base**; it is kept definitions-only so an auditor can inspect every line of the ABI/memory model
   without wading through proofs.
@@ -96,8 +96,9 @@ auditor only needs to inspect the following components (everything under `EthXms
    `Eventually`, `Executable`, `Layout`, and x86-64 `Host`). Headline theorems state execution
    directly via `Eventually (step1 Host.exe)` from the entry label with `Placed` as a hypothesis,
    so Kraken's `Program.wp` weakest-precondition layer is **not** in the TCB.
-3. **Machine & ABI models (`EthXmss/Model/`)** — ~250 lines defining `Saved`, `StackOk`, `BytesAt`,
-   `SameOutside`, `Placed`, `GotAt`, `tableAt`, and AArch64 `Host` across
+3. **Machine & ABI models (`EthXmss/Model/`)** — ~330 lines defining `Saved`, `StackOk`, `BytesAt`,
+   `SameOutside`, `ReadOnlyBuf`, `CallPost`, `RunConfined`, `Placed`, `GotAt`, `tableAt`, and
+   AArch64 `Host` across
    [`Memory.lean`](EthXmss/Model/Memory.lean), [`X64.lean`](EthXmss/Model/X64.lean), and
    [`Arm.lean`](EthXmss/Model/Arm.lean). These definitions **are** in the TCB and are kept
    definitions-only specifically so an auditor can read every line of the ABI/memory model without

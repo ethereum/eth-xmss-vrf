@@ -1,18 +1,17 @@
 module
 
-public import EthXmss.Proofs.Elf.MemMono
 public import EthXmss.Statements.CAbi
 
 /-!
 # Shared architecture-independent proof utilities for leanXMSS
 
-Small arithmetic, byte-slicing, `checkedErrorCode`, and `MemFrame` lifting lemmas shared across
-the x86-64 and AArch64 leanXMSS assembly proofs (`EthXmss/Proofs/{X64,Arm,XmssAsm}/`).
+Small arithmetic, byte-slicing, and `checkedErrorCode` lemmas shared across the x86-64 and
+AArch64 leanXMSS assembly proofs (`EthXmss/Proofs/{X64,Arm,XmssAsm}/`).
 -/
 
 namespace EthXmss.Proofs.Common
 
-open EthXmss.Model XmssAsm.Statement
+open XmssAsm.Statement
 
 public section
 
@@ -67,50 +66,6 @@ theorem checkedErrorCode_none_spec {pk pkLen msg msgLen sig sigLen : BitVec 64}
   split at h; · cases h
   rename_i _ h2 h3 _ h5 h6 _ h8 h9
   exact ⟨Classical.not_not.mp h3, h2, Classical.not_not.mp h6, h5, Classical.not_not.mp h9, h8⟩
-
-/-! ## Lifting `MemFrame` from restricted to full data memory -/
-
-theorem frame_sameOutside {initDmem d₁' d₂ : Mem 64} {regs : List (BitVec 64 × Nat)}
-    {P : BitVec 64 → Prop}
-    (hframe : MemFrame (restrictMemory initDmem regs) initDmem d₁' d₂)
-    (hsame : SameOutside (restrictMemory initDmem regs) d₁' P) :
-    SameOutside initDmem d₂ P := by
-  intro p hp
-  cases hd0 : (restrictMemory initDmem regs).get? p with
-  | none => exact hframe.out p hd0
-  | some b =>
-    have hsub := restrictMemory_sub initDmem regs p b hd0
-    have hs := hsame p hp
-    rw [hd0] at hs
-    rw [hframe.sub p b hs, hsub]
-
-theorem frame_memKept {initDmem d₁' d₂ : Mem 64} {regs : List (BitVec 64 × Nat)}
-    (hframe : MemFrame (restrictMemory initDmem regs) initDmem d₁' d₂) :
-    Kept initDmem d₂ := by
-  intro p hp
-  cases hd0 : (restrictMemory initDmem regs).get? p with
-  | none =>
-    rw [hframe.out p hd0]
-    exact hp
-  | some b =>
-    cases hd1 : d₁'.get? p with
-    | none =>
-      have hnone := (hframe.dom p).mp hd1
-      rw [hd0] at hnone
-      cases hnone
-    | some b' =>
-      rw [hframe.sub p b' hd1]
-      rfl
-
-theorem frame_dmemUnchanged {initDmem d₂ : Mem 64} {regs : List (BitVec 64 × Nat)}
-    (hframe : MemFrame (restrictMemory initDmem regs) initDmem
-      (restrictMemory initDmem regs) d₂) :
-    SameOutside initDmem d₂ (fun _ => False) := by
-  intro p _
-  cases hd0 : (restrictMemory initDmem regs).get? p with
-  | none => exact hframe.out p hd0
-  | some b =>
-    rw [hframe.sub p b hd0, restrictMemory_sub initDmem regs p b hd0]
 
 end
 

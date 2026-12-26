@@ -5,7 +5,6 @@ public import EthVRF.Statements.BinaryArm
 public import EthXmss.Proofs.Elf.Binary.Arm
 public import EthVRF.Proofs.Arm.VrfVerify
 public import EthVRF.Proofs.Arm.VrfVerifyChecked
-public import EthVRF.Proofs.Common.Util
 public import EthXmss.Proofs.Elf.Arm.Frame
 
 /-!
@@ -20,8 +19,8 @@ public section
 namespace VrfAsm.Arm
 
 open VrfAsm.Statement VrfAsm.Statement.Arm VrfAsm.Statement.BinaryArm
-open EthXmss.Model.Arm EthXmss.Model.Arm.BinaryBridge
-open EthVRF.Proofs.Arm.VrfVerify EthVRF.Proofs.Arm.VrfVerifyChecked EthVRF.Proofs.Common
+open EthXmss.Model EthXmss.Model.Arm EthXmss.Model.Arm.BinaryBridge
+open EthVRF.Proofs.Arm.VrfVerify EthVRF.Proofs.Arm.VrfVerifyChecked
 
 /-- **Confinement and full-memory correctness of AArch64 `vrf_verify`.** -/
 theorem vrf_verify : VerifyConfined ∧ VerifyCorrect :=

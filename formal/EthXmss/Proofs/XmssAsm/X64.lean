@@ -4,7 +4,6 @@ public import EthXmss.Statements.X64
 public import EthXmss.Statements.BinaryX64
 public import EthXmss.Proofs.Elf.Binary.X64
 public import EthXmss.Proofs.X64.XmssVerify
-public import EthXmss.Proofs.Common.Util
 public import EthXmss.Proofs.Elf.X64.Frame
 
 /-!
@@ -19,8 +18,8 @@ public section
 namespace XmssAsm.X64
 
 open XmssAsm.Statement XmssAsm.Statement.X64 XmssAsm.Statement.BinaryX64
-open EthXmss.Model.X64 EthXmss.Model.X64.BinaryBridge
-open EthXmss.Proofs.X64.XmssVerify EthXmss.Proofs.Common
+open EthXmss.Model EthXmss.Model.X64 EthXmss.Model.X64.BinaryBridge
+open EthXmss.Proofs.X64.XmssVerify
 
 /-- **Confinement and full-memory correctness of x86-64 `xmss_verify` (invalid and valid inputs).** -/
 theorem xmss_verify :
