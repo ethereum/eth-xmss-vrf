@@ -148,7 +148,7 @@ jobs:
           for ext in info mod zip; do
             cp "go-module/${MODULE}/@v/${VERSION}.${ext}" "go-module-${VERSION}.${ext}"
           done
-          gh release upload "$TAG" "go-module-${VERSION}.info" "go-module-${VERSION}.mod" "go-module-${VERSION}.zip" --clobber
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "go-module-${VERSION}.info" "go-module-${VERSION}.mod" "go-module-${VERSION}.zip" --clobber
 
   deploy-pages:
     name: Deploy Go module proxy to GitHub Pages

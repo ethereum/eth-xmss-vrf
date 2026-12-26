@@ -119,4 +119,4 @@ jobs:
           TAG: ${{ inputs.ref || github.ref_name }}
         run: |
           set -euo pipefail
-          gh release upload "$TAG" dist/eth-xmss-vrf-zig-*.tar.gz --clobber
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" dist/eth-xmss-vrf-zig-*.tar.gz --clobber
