@@ -7,7 +7,7 @@ public import EthXmss.Asm.Arm.Code.Xmss.Names
 /-!
 # Linked-ELF binary verification statement for AArch64 leanXMSS
 
-Specifies `xmssArmElfSpec` (the 7 proved core functions plus `xmss_verify_checked`, the 2 `.rodata`
+Specifies `xmssArmElfSpec` (the 7 proved core functions plus `xmss_verify`, the 2 `.rodata`
 tables, hidden-symbol `.dynsym` non-export, and unreachable panic labels `deadLabels`) and states
 `LinkedElfVerifyConfined`.
 -/
@@ -30,7 +30,7 @@ def deadLabels : List String :=
     Xmss.Symbols.rodata4Label,
     Xmss.Symbols.rodata5Label ]
 
-/-- Binary ELF64 specification for AArch64 `xmss_verify` and `xmss_verify_checked`. -/
+/-- Binary ELF64 specification for AArch64 `xmss_verify` and `xmss_verify_unchecked`. -/
 def xmssArmElfSpec : ArmElfSpec where
   codeFns :=
     [ (Xmss.XmssVerify.entryLabel, Xmss.XmssVerify.code),

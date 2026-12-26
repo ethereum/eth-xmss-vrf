@@ -20,7 +20,7 @@ def sNone : SState := init []
 def sRetOnly : SState := init [8] [(.rsp, .ptr 0 0)]
 def sCall : SState :=
   (init [24, 8] [(.rsp, .ptr 0 16)] [] []
-    [(.gotSlot "vrf_verify", 1, 0)]).withKnownBytes 1 0 8 (.label "vrf_verify")
+    [(.gotSlot "vrf_verify_unchecked", 1, 0)]).withKnownBytes 1 0 8 (.label "vrf_verify_unchecked")
 def sAfterCall : SState := init [24] [(.rsp, .ptr 0 8)]
 
 end

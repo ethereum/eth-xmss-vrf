@@ -22,7 +22,6 @@ gpu = ["std", "dep:wgpu", "dep:pollster"]
 
 [lints.rust]
 unsafe_code = "forbid"
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kraken_asm)'] }
 
 [lints.clippy]
 needless_range_loop = "allow"

@@ -8,7 +8,7 @@ xmss_verify_bool:
 	.cfi_startproc
 	pushq	%rax
 	.cfi_def_cfa_offset 16
-	callq	*xmss_verify@GOTPCREL(%rip)
+	callq	*xmss_verify_unchecked@GOTPCREL(%rip)
 	cmpq	$1, %rax
 	sete	%al
 	popq	%rcx
@@ -18,11 +18,11 @@ xmss_verify_bool:
 	.size	xmss_verify_bool, .Lfunc_end0-xmss_verify_bool
 	.cfi_endproc
 
-	.section	.text.xmss_verify_checked,"ax",@progbits
-	.globl	xmss_verify_checked
+	.section	.text.xmss_verify,"ax",@progbits
+	.globl	xmss_verify
 	.p2align	4
-	.type	xmss_verify_checked,@function
-xmss_verify_checked:
+	.type	xmss_verify,@function
+xmss_verify:
 	.cfi_startproc
 	movl	$3, %eax
 	testq	%rsi, %rsi
@@ -49,7 +49,7 @@ xmss_verify_checked:
 	.cfi_def_cfa_offset 16
 	movq	%rdx, %rsi
 	movq	%r8, %rdx
-	callq	*xmss_verify@GOTPCREL(%rip)
+	callq	*xmss_verify_unchecked@GOTPCREL(%rip)
 	movq	%rax, %rcx
 	xorl	%eax, %eax
 	cmpq	$1, %rcx
@@ -68,7 +68,7 @@ xmss_verify_checked:
 	movl	$6, %eax
 	retq
 .Lfunc_end1:
-	.size	xmss_verify_checked, .Lfunc_end1-xmss_verify_checked
+	.size	xmss_verify, .Lfunc_end1-xmss_verify
 	.cfi_endproc
 
 	.ident	"rustc version 1.99.1 (58cf8f9c3 2026-10-13)"

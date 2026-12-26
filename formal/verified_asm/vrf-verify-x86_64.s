@@ -130,11 +130,11 @@ memset:
 	.size	memset, .Lfunc_end2-memset
 	.cfi_endproc
 
-	.section	.text.vrf_verify,"ax",@progbits
-	.globl	vrf_verify
+	.section	.text.vrf_verify_unchecked,"ax",@progbits
+	.globl	vrf_verify_unchecked
 	.p2align	4
-	.type	vrf_verify,@function
-vrf_verify:
+	.type	vrf_verify_unchecked,@function
+vrf_verify_unchecked:
 .Lfunc_begin3:
 	.cfi_startproc
 	pushq	%r15
@@ -270,14 +270,14 @@ vrf_verify:
 	.cfi_def_cfa_offset 8
 	retq
 .Lfunc_end3:
-	.size	vrf_verify, .Lfunc_end3-vrf_verify
+	.size	vrf_verify_unchecked, .Lfunc_end3-vrf_verify_unchecked
 	.cfi_endproc
 
-	.section	.text.vrf_verify_checked,"ax",@progbits
-	.globl	vrf_verify_checked
+	.section	.text.vrf_verify,"ax",@progbits
+	.globl	vrf_verify
 	.p2align	4
-	.type	vrf_verify_checked,@function
-vrf_verify_checked:
+	.type	vrf_verify,@function
+vrf_verify:
 .Lfunc_begin4:
 	.cfi_startproc
 	movl	$3, %eax
@@ -298,7 +298,7 @@ vrf_verify_checked:
 	.cfi_def_cfa_offset 16
 	movq	%rdx, %rsi
 	movq	%rcx, %rdx
-	callq	*vrf_verify@GOTPCREL(%rip)
+	callq	*vrf_verify_unchecked@GOTPCREL(%rip)
 	xorl	$1, %eax
 	addq	$8, %rsp
 	.cfi_def_cfa_offset 8
@@ -311,7 +311,7 @@ vrf_verify_checked:
 	movl	$4, %eax
 	retq
 .Lfunc_end4:
-	.size	vrf_verify_checked, .Lfunc_end4-vrf_verify_checked
+	.size	vrf_verify, .Lfunc_end4-vrf_verify
 	.cfi_endproc
 
 	.section	.text._RNvNtCse80uYKbUGwC_12eth_xmss_vrf11keccak_hash8shake256,"ax",@progbits

@@ -16,8 +16,9 @@ public import EthVRF.Asm.X64.Rodata
 /-!
 # End-theorem statements for the x86-64 rustc-compiled leanVRF verifier
 
-Statement-only module defining the correctness and confinement statements for `vrf_verify` and
-the C-ABI `vrf_verify_checked` entry point over Kraken's x86-64 `Host`.
+Statement-only module defining the correctness and confinement statements for the C-ABI
+`vrf_verify` entry point and its internal `vrf_verify_unchecked` core helper over Kraken's
+x86-64 `Host`.
 Proved in `EthVRF/Proofs/VrfAsm/X64.lean` under Lean's three standard axioms.
 -/
 
@@ -45,10 +46,10 @@ abbrev roundConstsSize : Nat := roundConstsBytes.length
 abbrev retAddrSize : Nat := 8
 abbrev gotSlotSize : Nat := 8
 
-/-- Stack bytes below entry RSP used by `vrf_verify` and its callees. -/
+/-- Stack bytes below entry RSP used by `vrf_verify_unchecked` and its callees. -/
 abbrev vrfStackSize : Nat := 2560
 
-/-- Stack bytes below entry RSP used by `vrf_verify_checked`. -/
+/-- Stack bytes below entry RSP used by `vrf_verify`. -/
 abbrev checkedStackSize : Nat := 16 + vrfStackSize
 
 /-- Address of the `"VRF_LEAF"` domain separator in `.rodata`. -/
@@ -68,7 +69,7 @@ def ReadOnlyBuf (dmem : DataMem) (addr : BitVec 64) (bytes : List UInt8)
   BytesAt dmem addr bytes ∧ NoWrap addr bytes.length ∧
     Apart addr bytes.length (stackBottom initState stackSize) (stackSize + retAddrSize)
 
-/-- All seven core functions (`vrf_verify` and its six callees) are placed in `Host.prog`. -/
+/-- All seven core functions (`vrf_verify_unchecked` and its six callees) are placed in `Host.prog`. -/
 structure CorePlaced [Host] : Prop where
   verify   : ∃ k, Placed VrfVerify.code k
   memcmp   : ∃ k, Placed Memcmp.code k
@@ -78,7 +79,7 @@ structure CorePlaced [Host] : Prop where
   update   : ∃ k, Placed Update.code k
   shake256 : ∃ k, Placed Shake256.code k
 
-/-- Common precondition for `vrf_verify` and valid `vrf_verify_checked`. -/
+/-- Common precondition for `vrf_verify_unchecked` and valid `vrf_verify`. -/
 def VerifyPre [Labels] (stackSize : Nat) (pkReg proofReg : Reg64) (gotSyms : List Label)
     (pkBytes : Vector UInt8 pkSize) (proofBytes : Vector UInt8 proofSize)
     (initState : MachineData) (retAddr : Int64) : Prop :=
@@ -98,7 +99,7 @@ def verifyRegions [Labels] (stackSize : Nat) (pkReg proofReg : Reg64) (gotSyms :
     (leafDomainAddr, leafDomainSize), (roundConstsAddr, roundConstsSize) ] ++
   gotSyms.map fun sym => (gotAddr sym, gotSlotSize)
 
-/-- Postcondition shared by `vrf_verify` and valid `vrf_verify_checked`:
+/-- Postcondition shared by `vrf_verify_unchecked` and valid `vrf_verify`:
 returns to `retAddr`, pops the return address, sets `RAX = expectedRet`, modifies no memory outside
 the `stackSize`-byte stack frame, and preserves System V callee-saved registers, `zmms`, and `df`. -/
 def VerifyPost (initState : MachineData) (retAddr : Int64) (stackSize : Nat)
@@ -121,7 +122,7 @@ def RunConfined [Host] (entry : Label) (initState : MachineData)
 
 /-! ## Per-host conclusions (shared by assembly and linked-ELF statements) -/
 
-/-- Full-memory correctness of x86-64 `vrf_verify` on `Host`. -/
+/-- Full-memory correctness of x86-64 `vrf_verify_unchecked` on `Host`. -/
 def VerifyCorrectOn [Host] : Prop :=
   ∀ (pkBytes : Vector UInt8 pkSize) (proofBytes : Vector UInt8 proofSize)
     (initState : MachineData) (retAddr : Int64),
@@ -132,7 +133,7 @@ def VerifyCorrectOn [Host] : Prop :=
         (if LeanVrf.verify ⟨pkBytes⟩ (UInt64.ofBitVec (reg initState .rsi)) ⟨proofBytes⟩ then 1 else 0))
       ⟨initState, label VrfVerify.entryLabel⟩
 
-/-- Memory-confined correctness of x86-64 `vrf_verify` on `Host`. -/
+/-- Memory-confined correctness of x86-64 `vrf_verify_unchecked` on `Host`. -/
 def VerifyConfinedOn [Host] : Prop :=
   ∀ (pkBytes : Vector UInt8 pkSize) (proofBytes : Vector UInt8 proofSize)
     (initState : MachineData) (retAddr : Int64),
@@ -143,7 +144,7 @@ def VerifyConfinedOn [Host] : Prop :=
       (fun s => VerifyPost s retAddr vrfStackSize
         (if LeanVrf.verify ⟨pkBytes⟩ (UInt64.ofBitVec (reg initState .rsi)) ⟨proofBytes⟩ then 1 else 0))
 
-/-- Invalid pointer/length rejection by x86-64 `vrf_verify_checked`, confined to the 8-byte return
+/-- Invalid pointer/length rejection by x86-64 `vrf_verify`, confined to the 8-byte return
 address at RSP. -/
 def VerifyCheckedInvalidOn [Host] : Prop :=
   ∀ (initState : MachineData) (retAddr : Int64) (errCode : Nat),
@@ -162,7 +163,7 @@ def VerifyCheckedInvalidOn [Host] : Prop :=
         finalState.data.zmms = s.zmms ∧
         finalState.data.df = s.df)
 
-/-- Full-memory invalid pointer/length rejection by x86-64 `vrf_verify_checked` on `Host`. -/
+/-- Full-memory invalid pointer/length rejection by x86-64 `vrf_verify` on `Host`. -/
 def VerifyCheckedInvalidCorrectOn [Host] : Prop :=
   ∀ (initState : MachineData) (retAddr : Int64) (errCode : Nat),
     (rspOf initState).toNat + 8 ≤ 2 ^ 64 →
@@ -180,26 +181,26 @@ def VerifyCheckedInvalidCorrectOn [Host] : Prop :=
         finalState.data.df = initState.df)
       ⟨initState, label VrfVerifyChecked.entryLabel⟩
 
-/-- Memory-confined valid execution of x86-64 `vrf_verify_checked` on `Host`. -/
+/-- Memory-confined valid execution of x86-64 `vrf_verify` on `Host`. -/
 def VerifyCheckedValidConfinedOn [Host] : Prop :=
   ∀ (pkBytes : Vector UInt8 pkSize) (proofBytes : Vector UInt8 proofSize)
     (initState : MachineData) (retAddr : Int64),
     checkedErrorCode (reg initState .rdi) (reg initState .rsi)
       (reg initState .rcx) (reg initState .r8) = none →
-    VerifyPre checkedStackSize .rdi .rcx ["vrf_verify", "memcpy", "memset", "memcmp"]
+    VerifyPre checkedStackSize .rdi .rcx ["vrf_verify_unchecked", "memcpy", "memset", "memcmp"]
       pkBytes proofBytes initState retAddr →
     RunConfined VrfVerifyChecked.entryLabel initState
-      (verifyRegions checkedStackSize .rdi .rcx ["vrf_verify", "memcpy", "memset", "memcmp"] initState)
+      (verifyRegions checkedStackSize .rdi .rcx ["vrf_verify_unchecked", "memcpy", "memset", "memcmp"] initState)
       (fun s => VerifyPost s retAddr checkedStackSize
         (if LeanVrf.verify ⟨pkBytes⟩ (UInt64.ofBitVec (reg initState .rdx)) ⟨proofBytes⟩ then 0 else 1))
 
-/-- Full-memory valid execution of x86-64 `vrf_verify_checked` on `Host`. -/
+/-- Full-memory valid execution of x86-64 `vrf_verify` on `Host`. -/
 def VerifyCheckedValidCorrectOn [Host] : Prop :=
   ∀ (pkBytes : Vector UInt8 pkSize) (proofBytes : Vector UInt8 proofSize)
     (initState : MachineData) (retAddr : Int64),
     checkedErrorCode (reg initState .rdi) (reg initState .rsi)
       (reg initState .rcx) (reg initState .r8) = none →
-    VerifyPre checkedStackSize .rdi .rcx ["vrf_verify", "memcpy", "memset", "memcmp"]
+    VerifyPre checkedStackSize .rdi .rcx ["vrf_verify_unchecked", "memcpy", "memset", "memcmp"]
       pkBytes proofBytes initState retAddr →
     Eventually (step1 Host.exe)
       (VerifyPost initState retAddr checkedStackSize

@@ -1,9 +1,9 @@
 //! Thin `no_std` FFI entry shim compiled by `formal/scripts/gen-asm.sh` for leanXMSS.
 //!
 //! Calls `eth_xmss_vrf::xmss::verify_bytes` directly (compiled in zero-dependency `no_std`
-//! mode using `src/keccak/scalar.rs`) and wraps it with the C-ABI entrypoints (`xmss_verify`,
-//! `xmss_verify_checked`) and standalone scalar `memcpy`/`memset`/`memcmp` (from `runtime.rs`)
-//! so `src/` keeps `#![forbid(unsafe_code)]`.
+//! mode using `src/keccak/scalar.rs`) and wraps it with the checked C-ABI entrypoint
+//! (`xmss_verify`), private unchecked core helper (`xmss_verify_unchecked`), and standalone
+//! scalar `memcpy`/`memset`/`memcmp` (from `runtime.rs`) so `src/` keeps `#![forbid(unsafe_code)]`.
 //!
 //! NOTE: The currently pinned `signatures-{x86_64,aarch64}.s` and
 //! `xmss-wrapper-{x86_64,aarch64}.s` files in this directory are still the proved upstream
@@ -19,13 +19,12 @@ mod runtime;
 
 use eth_xmss_vrf::xmss::{MESSAGE_LEN, PUBLIC_KEY_LEN, SIGNATURE_LEN, verify_bytes};
 
-/// Core C-ABI verifier: returns `1` if valid, `0` if invalid.
+/// Private unchecked core verifier: returns `1` if valid, `0` if invalid.
 ///
 /// # Safety
 /// `pk`, `msg`, and `sig` must point to 40, 40, and 2264 readable bytes respectively.
 #[inline(never)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmss_verify(pk: *const u8, msg: *const u8, sig: *const u8) -> u64 {
+unsafe fn xmss_verify_unchecked(pk: *const u8, msg: *const u8, sig: *const u8) -> u64 {
     let pk = unsafe { &*pk.cast::<[u8; PUBLIC_KEY_LEN]>() };
     let msg = unsafe { &*msg.cast::<[u8; MESSAGE_LEN]>() };
     let sig = unsafe { &*sig.cast::<[u8; SIGNATURE_LEN]>() };
@@ -47,7 +46,7 @@ pub unsafe extern "C" fn xmss_verify(pk: *const u8, msg: *const u8, sig: *const 
 /// must point to readable buffers of those lengths. Otherwise no pointer is dereferenced.
 #[inline(never)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmss_verify_checked(
+pub unsafe extern "C" fn xmss_verify(
     pk: *const u8,
     pk_len: usize,
     msg: *const u8,
@@ -82,7 +81,7 @@ pub unsafe extern "C" fn xmss_verify_checked(
     if sig_len != SIGNATURE_LEN {
         return 7;
     }
-    if unsafe { xmss_verify(pk, msg, sig) } == 1 {
+    if unsafe { xmss_verify_unchecked(pk, msg, sig) } == 1 {
         0
     } else {
         1

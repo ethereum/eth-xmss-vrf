@@ -81,11 +81,11 @@ memset:
 	.size	memset, .Lfunc_end2-memset
 	.cfi_endproc
 
-	.section	.text.vrf_verify,"ax",@progbits
-	.globl	vrf_verify
+	.section	.text.vrf_verify_unchecked,"ax",@progbits
+	.globl	vrf_verify_unchecked
 	.p2align	2
-	.type	vrf_verify,@function
-vrf_verify:
+	.type	vrf_verify_unchecked,@function
+vrf_verify_unchecked:
 .Lfunc_begin3:
 	.cfi_startproc
 	str	x29, [sp, #-64]!
@@ -193,14 +193,14 @@ vrf_verify:
 	.cfi_restore w29
 	ret
 .Lfunc_end3:
-	.size	vrf_verify, .Lfunc_end3-vrf_verify
+	.size	vrf_verify_unchecked, .Lfunc_end3-vrf_verify_unchecked
 	.cfi_endproc
 
-	.section	.text.vrf_verify_checked,"ax",@progbits
-	.globl	vrf_verify_checked
+	.section	.text.vrf_verify,"ax",@progbits
+	.globl	vrf_verify
 	.p2align	2
-	.type	vrf_verify_checked,@function
-vrf_verify_checked:
+	.type	vrf_verify,@function
+vrf_verify:
 .Lfunc_begin4:
 	.cfi_startproc
 	cbz	x1, .LBB4_7
@@ -216,7 +216,7 @@ vrf_verify_checked:
 	.cfi_offset w30, -16
 	mov	x1, x2
 	mov	x2, x3
-	bl	vrf_verify
+	bl	vrf_verify_unchecked
 	eor	w0, w0, #0x1
 	ldr	x30, [sp], #16
 	.cfi_def_cfa_offset 0
@@ -235,7 +235,7 @@ vrf_verify_checked:
 	mov	w0, #4
 	ret
 .Lfunc_end4:
-	.size	vrf_verify_checked, .Lfunc_end4-vrf_verify_checked
+	.size	vrf_verify, .Lfunc_end4-vrf_verify
 	.cfi_endproc
 
 	.section	.text._RNvNtCse80uYKbUGwC_12eth_xmss_vrf11keccak_hash8shake256,"ax",@progbits

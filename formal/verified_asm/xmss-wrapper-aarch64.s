@@ -11,7 +11,7 @@ xmss_verify_bool:
 	.cfi_def_cfa w29, 16
 	.cfi_offset w30, -8
 	.cfi_offset w29, -16
-	bl	xmss_verify
+	bl	xmss_verify_unchecked
 	cmp	x0, #1
 	cset	w0, eq
 	.cfi_def_cfa wsp, 16
@@ -24,11 +24,11 @@ xmss_verify_bool:
 	.size	xmss_verify_bool, .Lfunc_end0-xmss_verify_bool
 	.cfi_endproc
 
-	.section	.text.xmss_verify_checked,"ax",@progbits
-	.globl	xmss_verify_checked
+	.section	.text.xmss_verify,"ax",@progbits
+	.globl	xmss_verify
 	.p2align	2
-	.type	xmss_verify_checked,@function
-xmss_verify_checked:
+	.type	xmss_verify,@function
+xmss_verify:
 	.cfi_startproc
 	cbz	x1, .LBB1_10
 	cbz	x0, .LBB1_11
@@ -50,7 +50,7 @@ xmss_verify_checked:
 	.cfi_offset w29, -16
 	mov	x1, x2
 	mov	x2, x4
-	bl	xmss_verify
+	bl	xmss_verify_unchecked
 	cmp	x0, #1
 	cset	w0, ne
 	.cfi_def_cfa wsp, 16
@@ -78,7 +78,7 @@ xmss_verify_checked:
 	mov	w0, #6
 	ret
 .Lfunc_end1:
-	.size	xmss_verify_checked, .Lfunc_end1-xmss_verify_checked
+	.size	xmss_verify, .Lfunc_end1-xmss_verify
 	.cfi_endproc
 
 	.ident	"rustc version 1.99.1 (58cf8f9c3 2026-10-13)"

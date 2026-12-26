@@ -7,7 +7,7 @@ public import EthXmss.Asm.X64.Code.Xmss.Names
 /-!
 # Linked-ELF binary verification statement for x86-64 leanXMSS
 
-Specifies `xmssX64ElfSpec` (the 7 proved core functions plus `xmss_verify_checked`, the
+Specifies `xmssX64ElfSpec` (the 7 proved core functions plus `xmss_verify`, the
 round-constants `.rodata` table, RELRO-protected GOT slots, hidden-symbol `.dynsym` non-export,
 and unreachable panic labels `deadLabels`) and states `LinkedElfVerifyConfined`.
 -/
@@ -24,7 +24,7 @@ def deadLabels : List String :=
   [ Xmss.Symbols.trap0Label,
     Xmss.Symbols.trap1Label ]
 
-/-- Binary ELF64 specification for x86-64 `xmss_verify` and `xmss_verify_checked`. -/
+/-- Binary ELF64 specification for x86-64 `xmss_verify` and `xmss_verify_unchecked`. -/
 def xmssX64ElfSpec : X64ElfSpec where
   codeFns :=
     [ (Xmss.XmssVerify.entryLabel, Xmss.XmssVerify.code),

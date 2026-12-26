@@ -16,8 +16,9 @@ public import EthVRF.Asm.Arm.Rodata
 /-!
 # End-theorem statements for the AArch64 rustc-compiled leanVRF verifier
 
-Statement-only module defining the correctness and confinement statements for `vrf_verify` and
-the C-ABI `vrf_verify_checked` entry point over `NativeRustcArm.Host`.
+Statement-only module defining the correctness and confinement statements for the C-ABI
+`vrf_verify` entry point and its internal `vrf_verify_unchecked` core helper over
+`NativeRustcArm.Host`.
 Proved in `EthVRF/Proofs/VrfAsm/Arm.lean` under Lean's three standard axioms.
 -/
 
@@ -43,10 +44,10 @@ abbrev roundConstsBytes : List UInt8 := tableAt roundConstsLabel rodata
 abbrev leafDomainSize : Nat := leafDomainBytes.length
 abbrev roundConstsSize : Nat := roundConstsBytes.length
 
-/-- Stack bytes below entry SP used by `vrf_verify` and its callees. -/
+/-- Stack bytes below entry SP used by `vrf_verify_unchecked` and its callees. -/
 abbrev vrfStackSize : Nat := 2144
 
-/-- Stack bytes below entry SP used by `vrf_verify_checked`. -/
+/-- Stack bytes below entry SP used by `vrf_verify`. -/
 abbrev checkedStackSize : Nat := 16 + vrfStackSize
 
 /-- Address of the `"VRF_LEAF"` domain separator in `.rodata`. -/
@@ -65,7 +66,7 @@ def ReadOnlyBuf (dmem : DataMem) (addr : BitVec 64) (bytes : List UInt8)
   BytesAt dmem addr bytes ∧ NoWrap addr bytes.length ∧
     Apart addr bytes.length (stackBottom initState stackSize) stackSize
 
-/-- All seven core functions (`vrf_verify` and its six callees) are placed in `Host.prog`. -/
+/-- All seven core functions (`vrf_verify_unchecked` and its six callees) are placed in `Host.prog`. -/
 structure CorePlaced [NativeRustcArm.Host] : Prop where
   verify   : ∃ k, Placed VrfVerify.code k
   memcmp   : ∃ k, Placed Memcmp.code k
@@ -75,7 +76,7 @@ structure CorePlaced [NativeRustcArm.Host] : Prop where
   update   : ∃ k, Placed Update.code k
   shake256 : ∃ k, Placed Shake256.code k
 
-/-- Common precondition for AArch64 `vrf_verify` and valid `vrf_verify_checked`. -/
+/-- Common precondition for AArch64 `vrf_verify_unchecked` and valid `vrf_verify`. -/
 def VerifyPre [Labels] (stackSize : Nat)
     (pkAddr proofAddr : MachineData → BitVec 64)
     (pkBytes : Vector UInt8 pkSize) (proofBytes : Vector UInt8 proofSize)
@@ -94,7 +95,7 @@ def verifyRegions [Labels] (stackSize : Nat)
     (pkAddr initState, pkSize), (proofAddr initState, proofSize),
     (leafDomainAddr, leafDomainSize), (roundConstsAddr, roundConstsSize) ]
 
-/-- Postcondition shared by AArch64 `vrf_verify` and valid `vrf_verify_checked`:
+/-- Postcondition shared by AArch64 `vrf_verify_unchecked` and valid `vrf_verify`:
 returns to `X30`, sets `X0 = expectedRet`, modifies no memory outside the `stackSize`-byte stack
 frame, and preserves AAPCS64 callee-saved registers and SP. -/
 def VerifyPost (initState : MachineData) (stackSize : Nat)
@@ -114,7 +115,7 @@ def RunConfined [NativeRustcArm.Host] (entry : Label) (initState : MachineData)
 
 /-! ## Per-host conclusions (shared by assembly and linked-ELF statements) -/
 
-/-- Full-memory correctness of AArch64 `vrf_verify` on `Host`. -/
+/-- Full-memory correctness of AArch64 `vrf_verify_unchecked` on `Host`. -/
 def VerifyCorrectOn [NativeRustcArm.Host] : Prop :=
   ∀ (pkBytes : Vector UInt8 pkSize) (proofBytes : Vector UInt8 proofSize)
     (initState : MachineData),
@@ -125,7 +126,7 @@ def VerifyCorrectOn [NativeRustcArm.Host] : Prop :=
         (if LeanVrf.verify ⟨pkBytes⟩ initState.regs.X1 ⟨proofBytes⟩ then 1 else 0))
       ⟨initState, label VrfVerify.entryLabel⟩
 
-/-- Memory-confined correctness of AArch64 `vrf_verify` on `Host`. -/
+/-- Memory-confined correctness of AArch64 `vrf_verify_unchecked` on `Host`. -/
 def VerifyConfinedOn [NativeRustcArm.Host] : Prop :=
   ∀ (pkBytes : Vector UInt8 pkSize) (proofBytes : Vector UInt8 proofSize)
     (initState : MachineData),
@@ -136,7 +137,7 @@ def VerifyConfinedOn [NativeRustcArm.Host] : Prop :=
       (fun s => VerifyPost s vrfStackSize
         (if LeanVrf.verify ⟨pkBytes⟩ initState.regs.X1 ⟨proofBytes⟩ then 1 else 0))
 
-/-- Invalid pointer/length rejection by AArch64 `vrf_verify_checked`, confined to empty data memory. -/
+/-- Invalid pointer/length rejection by AArch64 `vrf_verify`, confined to empty data memory. -/
 def VerifyCheckedInvalidOn [NativeRustcArm.Host] : Prop :=
   ∀ (initState : MachineData) (errCode : Nat),
     checkedErrorCode initState.regs.X0.toBitVec initState.regs.X1.toBitVec
@@ -151,7 +152,7 @@ def VerifyCheckedInvalidOn [NativeRustcArm.Host] : Prop :=
         Saved confinedState finalState.data)
       ⟨confinedState, label VrfVerifyChecked.entryLabel⟩
 
-/-- Full-memory invalid pointer/length rejection by AArch64 `vrf_verify_checked` on `Host`. -/
+/-- Full-memory invalid pointer/length rejection by AArch64 `vrf_verify` on `Host`. -/
 def VerifyCheckedInvalidCorrectOn [NativeRustcArm.Host] : Prop :=
   ∀ (initState : MachineData) (errCode : Nat),
     checkedErrorCode initState.regs.X0.toBitVec initState.regs.X1.toBitVec
@@ -164,7 +165,7 @@ def VerifyCheckedInvalidCorrectOn [NativeRustcArm.Host] : Prop :=
         Saved initState finalState.data)
       ⟨initState, label VrfVerifyChecked.entryLabel⟩
 
-/-- Memory-confined valid execution of AArch64 `vrf_verify_checked` on `Host`. -/
+/-- Memory-confined valid execution of AArch64 `vrf_verify` on `Host`. -/
 def VerifyCheckedValidConfinedOn [NativeRustcArm.Host] : Prop :=
   ∀ (pkBytes : Vector UInt8 pkSize) (proofBytes : Vector UInt8 proofSize)
     (initState : MachineData),
@@ -177,7 +178,7 @@ def VerifyCheckedValidConfinedOn [NativeRustcArm.Host] : Prop :=
       (fun s => VerifyPost s checkedStackSize
         (if LeanVrf.verify ⟨pkBytes⟩ initState.regs.X2 ⟨proofBytes⟩ then 0 else 1))
 
-/-- Full-memory valid execution of AArch64 `vrf_verify_checked` on `Host`. -/
+/-- Full-memory valid execution of AArch64 `vrf_verify` on `Host`. -/
 def VerifyCheckedValidCorrectOn [NativeRustcArm.Host] : Prop :=
   ∀ (pkBytes : Vector UInt8 pkSize) (proofBytes : Vector UInt8 proofSize)
     (initState : MachineData),

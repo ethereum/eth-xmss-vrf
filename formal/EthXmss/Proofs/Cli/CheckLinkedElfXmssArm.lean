@@ -67,7 +67,7 @@ def parseAllArgs (args : List String) : Except String CliArgs := do
   if parsed.files.isEmpty then
     throw "usage: check-linked-elf-xmss-arm [--allow-aarch64-adrp-relax] [--no-require-caller] [--entry-hint NAME=ADDR] ELF...\n\
       The caller check (on by default) requires a call (`bl`, `b`, or `blr`/`br` through a read-only GOT slot)\n\
-      from outside the proved code to `xmss_verify_checked`; it is an accident gate, not a proof."
+      from outside the proved code to `xmss_verify`; it is an accident gate, not a proof."
   pure parsed
 
 def checkBytes (elfBytes : ByteArray)
@@ -75,7 +75,7 @@ def checkBytes (elfBytes : ByteArray)
   let spec := xmssArmElfSpec
   let lay ← checkLinkedElfArm spec elfBytes entryHints allowAdrpRelax
   let elf ← NativeRustc.Binary.Elf64.parse elfBytes
-  -- Entry points: `xmss_verify` (index 0) and `xmss_verify_checked` (index 7).
+  -- Entry points: `xmss_verify_unchecked` (index 0) and `xmss_verify` (index 7).
   for (name, copies) in armDuplicateCopies (spec.codeFns.take 1 ++ spec.codeFns.drop 7) elf
       [] none do
     throw s!"{copies.length} copies of proved function `{name}` at {copies.map hexNat}"
