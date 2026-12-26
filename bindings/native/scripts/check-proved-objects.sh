@@ -1,6 +1,6 @@
 #!/bin/sh
 # Check that a Linux static bridge archive holds the proved leanXMSS and leanVRF objects that
-# bindings/proved_xmss/build.rs and bindings/proved_vrf/build.rs make from formal/verified_asm/:
+# bindings/proved/build.rs makes from formal/verified_asm/:
 # assemble the reference objects the same way, then compare each archive member with its reference
 # outside the debug sections (code, data, relocations and symbols, byte for byte).
 #

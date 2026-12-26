@@ -10,9 +10,6 @@ const _: () = assert!(PUBLIC_KEY_LEN == 40);
 const _: () = assert!(MESSAGE_LEN == 40);
 const _: () = assert!(SIGNATURE_LEN == 2264);
 
-/// Whether this target links and runs the formally verified `xmss_verify` assembly.
-pub const USING_PROVED_ASM: bool = cfg!(proved_xmss_asm);
-
 /// Outcome of checking raw C-ABI pointer/length arguments and verifying a leanXMSS signature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RawVerifyResult {
@@ -36,7 +33,7 @@ pub enum RawVerifyResult {
     SigLen,
 }
 
-#[cfg(proved_xmss_asm)]
+#[cfg(proved_asm)]
 unsafe extern "C" {
     #[link_name = "__eth_xmss_proved_xmss_verify_checked"]
     fn xmss_verify_checked(
@@ -60,7 +57,7 @@ pub fn verify_bytes(
     msg: &[u8; MESSAGE_LEN],
     sig: &[u8; SIGNATURE_LEN],
 ) -> bool {
-    #[cfg(proved_xmss_asm)]
+    #[cfg(proved_asm)]
     {
         // SAFETY: `pk`, `msg`, and `sig` are non-null pointers to 40, 40, and 2264 readable
         // bytes respectively. `xmss_verify_checked` requires at least 7344 bytes of stack on
@@ -78,7 +75,7 @@ pub fn verify_bytes(
             ) == 0
         }
     }
-    #[cfg(not(proved_xmss_asm))]
+    #[cfg(not(proved_asm))]
     {
         eth_xmss_vrf::xmss::verify_bytes(pk, msg, sig).is_ok()
     }
@@ -123,7 +120,7 @@ pub unsafe fn verify_raw(
     sig: *const u8,
     sig_len: usize,
 ) -> RawVerifyResult {
-    #[cfg(proved_xmss_asm)]
+    #[cfg(proved_asm)]
     {
         // SAFETY: `xmss_verify_checked` dereferences the pointers only after its own null and
         // length checks pass; then the `# Safety` contract of this function makes them point
@@ -133,14 +130,14 @@ pub unsafe fn verify_raw(
             xmss_verify_checked(pk, pk_len, msg, msg_len, sig, sig_len)
         })
     }
-    #[cfg(not(proved_xmss_asm))]
+    #[cfg(not(proved_asm))]
     {
         // SAFETY: the `# Safety` contract of this function is `verify_raw_rust`'s.
         unsafe { verify_raw_rust(pk, pk_len, msg, msg_len, sig, sig_len) }
     }
 }
 
-#[cfg(proved_xmss_asm)]
+#[cfg(proved_asm)]
 impl RawVerifyResult {
     fn from_code(code: i32) -> Self {
         match code {
@@ -157,7 +154,7 @@ impl RawVerifyResult {
     }
 }
 
-#[cfg(not(proved_xmss_asm))]
+#[cfg(not(proved_asm))]
 unsafe fn verify_raw_rust(
     pk: *const u8,
     pk_len: usize,

@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use eth_xmss_vrf::Error;
 use eth_xmss_vrf::vrf::{OUTPUT_LEN, PROOF_LEN, PUBLIC_KEY_LEN, Proof, PublicKey, SecretKey};
 use proptest::prelude::*;
-use proved_vrf::RawVerifyResult;
+use proved::vrf::RawVerifyResult;
 
 const SLOT: u32 = 150;
 
@@ -38,7 +38,7 @@ fn linux_uses_proved_vrf_assembly() {
     ))]
     const {
         assert!(
-            proved_vrf::USING_PROVED_ASM,
+            proved::USING_PROVED_ASM,
             "Linux x86_64/aarch64 bindings must execute the proved leanVRF assembly"
         );
     }
@@ -63,16 +63,19 @@ fn known_answer_vectors_and_rejects() {
         let proof = Proof::from(proof_bytes);
         let expected_output: [u8; OUTPUT_LEN] = proof_bytes[..OUTPUT_LEN].try_into().unwrap();
 
-        assert!(proved_vrf::verify_bytes(&pk_bytes, slot, &proof_bytes), "{name}");
+        assert!(
+            proved::vrf::verify_bytes(&pk_bytes, slot, &proof_bytes),
+            "{name}"
+        );
         assert_eq!(
-            proved_vrf::verify(&pk, slot, &proof),
+            proved::vrf::verify(&pk, slot, &proof),
             Ok(expected_output),
             "{name}"
         );
         assert_eq!(pk.verify(slot, &proof), Ok(expected_output), "{name}");
         assert_eq!(
             unsafe {
-                proved_vrf::verify_raw(
+                proved::vrf::verify_raw(
                     pk_bytes.as_ptr(),
                     pk_bytes.len(),
                     slot,
@@ -102,11 +105,11 @@ fn known_answer_vectors_and_rejects() {
         let proof = Proof::from(proof_bytes);
 
         assert!(
-            !proved_vrf::verify_bytes(&pk_bytes, slot, &proof_bytes),
+            !proved::vrf::verify_bytes(&pk_bytes, slot, &proof_bytes),
             "reject vector accepted: {name}"
         );
         assert_eq!(
-            proved_vrf::verify(&pk, slot, &proof),
+            proved::vrf::verify(&pk, slot, &proof),
             Err(Error::VrfVerificationFailed { slot }),
             "{name}"
         );
@@ -117,7 +120,7 @@ fn known_answer_vectors_and_rejects() {
         );
         assert_eq!(
             unsafe {
-                proved_vrf::verify_raw(
+                proved::vrf::verify_raw(
                     pk_bytes.as_ptr(),
                     pk_bytes.len(),
                     slot,
@@ -140,13 +143,13 @@ fn raw_verify_covers_all_status_codes() {
     unsafe {
         // 0: Valid
         assert_eq!(
-            proved_vrf::verify_raw(pk.as_ptr(), PUBLIC_KEY_LEN, slot, proof.as_ptr(), PROOF_LEN),
+            proved::vrf::verify_raw(pk.as_ptr(), PUBLIC_KEY_LEN, slot, proof.as_ptr(), PROOF_LEN),
             RawVerifyResult::Valid
         );
 
         // 1: InvalidProof
         assert_eq!(
-            proved_vrf::verify_raw(
+            proved::vrf::verify_raw(
                 pk.as_ptr(),
                 PUBLIC_KEY_LEN,
                 slot + 1,
@@ -157,30 +160,35 @@ fn raw_verify_covers_all_status_codes() {
         );
 
         // 2: PkNull (null pk with any non-zero length, checked before proof)
-        for bad_len in [1usize, PUBLIC_KEY_LEN - 1, PUBLIC_KEY_LEN, PUBLIC_KEY_LEN + 1, usize::MAX]
-        {
+        for bad_len in [
+            1usize,
+            PUBLIC_KEY_LEN - 1,
+            PUBLIC_KEY_LEN,
+            PUBLIC_KEY_LEN + 1,
+            usize::MAX,
+        ] {
             assert_eq!(
-                proved_vrf::verify_raw(ptr::null(), bad_len, slot, proof.as_ptr(), PROOF_LEN),
+                proved::vrf::verify_raw(ptr::null(), bad_len, slot, proof.as_ptr(), PROOF_LEN),
                 RawVerifyResult::PkNull
             );
             assert_eq!(
-                proved_vrf::verify_raw(ptr::null(), bad_len, slot, ptr::null(), 0),
+                proved::vrf::verify_raw(ptr::null(), bad_len, slot, ptr::null(), 0),
                 RawVerifyResult::PkNull
             );
         }
 
         // 3: PkLen (including null with len == 0, and non-null with wrong lengths)
         assert_eq!(
-            proved_vrf::verify_raw(ptr::null(), 0, slot, proof.as_ptr(), PROOF_LEN),
+            proved::vrf::verify_raw(ptr::null(), 0, slot, proof.as_ptr(), PROOF_LEN),
             RawVerifyResult::PkLen
         );
         assert_eq!(
-            proved_vrf::verify_raw(ptr::null(), 0, slot, ptr::null(), 0),
+            proved::vrf::verify_raw(ptr::null(), 0, slot, ptr::null(), 0),
             RawVerifyResult::PkLen
         );
         for bad_len in [0usize, 1, PUBLIC_KEY_LEN - 1, PUBLIC_KEY_LEN + 1, PROOF_LEN] {
             assert_eq!(
-                proved_vrf::verify_raw(pk.as_ptr(), bad_len, slot, proof.as_ptr(), PROOF_LEN),
+                proved::vrf::verify_raw(pk.as_ptr(), bad_len, slot, proof.as_ptr(), PROOF_LEN),
                 RawVerifyResult::PkLen
             );
         }
@@ -188,19 +196,19 @@ fn raw_verify_covers_all_status_codes() {
         // 4: ProofNull (valid pk, null proof with any non-zero length)
         for bad_len in [1usize, PROOF_LEN - 1, PROOF_LEN, PROOF_LEN + 1, usize::MAX] {
             assert_eq!(
-                proved_vrf::verify_raw(pk.as_ptr(), PUBLIC_KEY_LEN, slot, ptr::null(), bad_len),
+                proved::vrf::verify_raw(pk.as_ptr(), PUBLIC_KEY_LEN, slot, ptr::null(), bad_len),
                 RawVerifyResult::ProofNull
             );
         }
 
         // 5: ProofLen (valid pk, including null with len == 0 and non-null with wrong lengths)
         assert_eq!(
-            proved_vrf::verify_raw(pk.as_ptr(), PUBLIC_KEY_LEN, slot, ptr::null(), 0),
+            proved::vrf::verify_raw(pk.as_ptr(), PUBLIC_KEY_LEN, slot, ptr::null(), 0),
             RawVerifyResult::ProofLen
         );
         for bad_len in [0usize, 1, PUBLIC_KEY_LEN, PROOF_LEN - 1, PROOF_LEN + 1] {
             assert_eq!(
-                proved_vrf::verify_raw(pk.as_ptr(), PUBLIC_KEY_LEN, slot, proof.as_ptr(), bad_len),
+                proved::vrf::verify_raw(pk.as_ptr(), PUBLIC_KEY_LEN, slot, proof.as_ptr(), bad_len),
                 RawVerifyResult::ProofLen
             );
         }
@@ -218,10 +226,14 @@ fn slot_64bit_high_bits_and_extremes_rejected() {
     for bit in 0..64u32 {
         let mutated_slot = base_slot ^ (1u64 << bit);
         assert_eq!(
-            proved_vrf::verify(&pk, mutated_slot, &VALID_PROOF),
+            proved::vrf::verify(&pk, mutated_slot, &VALID_PROOF),
             Err(Error::VrfVerificationFailed { slot: mutated_slot })
         );
-        assert!(!proved_vrf::verify_bytes(&pk_bytes, mutated_slot, &proof_bytes));
+        assert!(!proved::vrf::verify_bytes(
+            &pk_bytes,
+            mutated_slot,
+            &proof_bytes
+        ));
         assert!(!reference_verify(&pk_bytes, mutated_slot, &proof_bytes));
     }
 
@@ -232,7 +244,7 @@ fn slot_64bit_high_bits_and_extremes_rejected() {
         u64::from(u32::MAX),
         0,
     ] {
-        assert!(!proved_vrf::verify_bytes(&pk_bytes, bad_slot, &proof_bytes));
+        assert!(!proved::vrf::verify_bytes(&pk_bytes, bad_slot, &proof_bytes));
         assert!(!reference_verify(&pk_bytes, bad_slot, &proof_bytes));
     }
 
@@ -240,13 +252,13 @@ fn slot_64bit_high_bits_and_extremes_rejected() {
     let high_key = SecretKey::from_seed(&[0xab; 32], u32::MAX - 2..=u32::MAX).unwrap();
     let high_pk = high_key.public_key().to_bytes();
     let high_proof = high_key.prove(u32::MAX).unwrap().to_bytes();
-    assert!(proved_vrf::verify_bytes(
+    assert!(proved::vrf::verify_bytes(
         &high_pk,
         u64::from(u32::MAX),
         &high_proof
     ));
-    assert!(!proved_vrf::verify_bytes(&high_pk, u64::MAX, &high_proof));
-    assert!(!proved_vrf::verify_bytes(
+    assert!(!proved::vrf::verify_bytes(&high_pk, u64::MAX, &high_proof));
+    assert!(!proved::vrf::verify_bytes(
         &high_pk,
         u64::from(u32::MAX) + (1u64 << 32),
         &high_proof
@@ -273,12 +285,12 @@ fn unaligned_buffers_match_reference() {
             .try_into()
             .unwrap();
 
-        assert!(proved_vrf::verify_bytes(pk, slot, proof));
+        assert!(proved::vrf::verify_bytes(pk, slot, proof));
         assert!(reference_verify(pk, slot, proof));
 
         let mut bad_proof = *proof;
         bad_proof[offset * 80] ^= 1;
-        assert!(!proved_vrf::verify_bytes(pk, slot, &bad_proof));
+        assert!(!proved::vrf::verify_bytes(pk, slot, &bad_proof));
         assert!(!reference_verify(pk, slot, &bad_proof));
     }
 }
@@ -294,7 +306,7 @@ fn aliased_input_buffers_match_reference() {
             .try_into()
             .unwrap();
         assert_eq!(
-            proved_vrf::verify_bytes(pk_alias, slot, &proof_bytes),
+            proved::vrf::verify_bytes(pk_alias, slot, &proof_bytes),
             reference_verify(pk_alias, slot, &proof_bytes)
         );
     }
@@ -305,7 +317,7 @@ fn aliased_input_buffers_match_reference() {
     let odd_proof: &[u8; PROOF_LEN] = (&odd_buf[1..]).try_into().unwrap();
     let odd_pk: &[u8; PUBLIC_KEY_LEN] = (&odd_buf[1..=PUBLIC_KEY_LEN]).try_into().unwrap();
     assert_eq!(
-        proved_vrf::verify_bytes(odd_pk, slot, odd_proof),
+        proved::vrf::verify_bytes(odd_pk, slot, odd_proof),
         reference_verify(odd_pk, slot, odd_proof)
     );
 }
@@ -320,7 +332,7 @@ fn single_bit_flips_across_all_regions_rejected() {
         let mut pk = pk_bytes;
         pk[bit / 8] ^= 1 << (bit % 8);
         assert_eq!(
-            proved_vrf::verify(&PublicKey::from(pk), slot, &VALID_PROOF),
+            proved::vrf::verify(&PublicKey::from(pk), slot, &VALID_PROOF),
             Err(Error::VrfVerificationFailed { slot })
         );
         assert!(!reference_verify(&pk, slot, &proof_bytes));
@@ -330,14 +342,14 @@ fn single_bit_flips_across_all_regions_rejected() {
     for bit in 0..(OUTPUT_LEN * 8) {
         let mut mutated = proof_bytes;
         mutated[bit / 8] ^= 1 << (bit % 8);
-        assert!(!proved_vrf::verify_bytes(&pk_bytes, slot, &mutated));
+        assert!(!proved::vrf::verify_bytes(&pk_bytes, slot, &mutated));
         assert!(!reference_verify(&pk_bytes, slot, &mutated));
     }
     for byte_idx in (OUTPUT_LEN..PROOF_LEN).step_by(3) {
         for bit_in_byte in [0usize, 7] {
             let mut mutated = proof_bytes;
             mutated[byte_idx] ^= 1 << bit_in_byte;
-            let got = proved_vrf::verify_bytes(&pk_bytes, slot, &mutated);
+            let got = proved::vrf::verify_bytes(&pk_bytes, slot, &mutated);
             let want = reference_verify(&pk_bytes, slot, &mutated);
             assert_eq!(got, want, "mismatch at byte {byte_idx} bit {bit_in_byte}");
             assert!(!got, "mutated proof accepted at byte {byte_idx}");
@@ -371,13 +383,13 @@ fn concurrent_verification_stress_32_threads() {
                     let idx = (tid + iter) % pks.len();
                     let slot = u64::from(slots[idx]);
                     assert_eq!(
-                        proved_vrf::verify(&pks[idx], slot, &proofs[idx]),
+                        proved::vrf::verify(&pks[idx], slot, &proofs[idx]),
                         Ok(proofs[idx].output())
                     );
 
                     let bad_slot = slot ^ (1u64 << ((tid + iter) % 64));
                     assert_eq!(
-                        proved_vrf::verify(&pks[idx], bad_slot, &proofs[idx]),
+                        proved::vrf::verify(&pks[idx], bad_slot, &proofs[idx]),
                         Err(Error::VrfVerificationFailed { slot: bad_slot })
                     );
                 }
@@ -424,11 +436,11 @@ proptest! {
             proof[pos] ^= m;
         }
 
-        let got = proved_vrf::verify_bytes(&pk, slot, &proof);
+        let got = proved::vrf::verify_bytes(&pk, slot, &proof);
         let want = reference_verify(&pk, slot, &proof);
         prop_assert_eq!(got, want);
 
-        let via_api = proved_vrf::verify(&PublicKey::from(pk), slot, &Proof::from(proof));
+        let via_api = proved::vrf::verify(&PublicKey::from(pk), slot, &Proof::from(proof));
         let ref_api = PublicKey::from(pk).verify(slot, &Proof::from(proof));
         prop_assert_eq!(via_api, ref_api);
     }
@@ -440,7 +452,7 @@ proptest! {
         seed in any::<u64>(),
     ) {
         let proof = pseudo_random_proof(seed);
-        let got = proved_vrf::verify_bytes(&pk, slot, &proof);
+        let got = proved::vrf::verify_bytes(&pk, slot, &proof);
         let want = reference_verify(&pk, slot, &proof);
         prop_assert_eq!(got, want);
     }
@@ -461,10 +473,10 @@ proptest! {
         let pk = key.public_key();
         let slot64 = u64::from(slot);
 
-        prop_assert_eq!(proved_vrf::verify(&pk, slot64, &proof), Ok(proof.output()));
-        prop_assert!(proved_vrf::verify_bytes(&pk.to_bytes(), slot64, &proof.to_bytes()));
+        prop_assert_eq!(proved::vrf::verify(&pk, slot64, &proof), Ok(proof.output()));
+        prop_assert!(proved::vrf::verify_bytes(&pk.to_bytes(), slot64, &proof.to_bytes()));
         prop_assert!(reference_verify(&pk.to_bytes(), slot64, &proof.to_bytes()));
-        prop_assert!(!proved_vrf::verify_bytes(
+        prop_assert!(!proved::vrf::verify_bytes(
             &pk.to_bytes(),
             slot64 | (1u64 << 32),
             &proof.to_bytes()

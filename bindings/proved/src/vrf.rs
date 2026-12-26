@@ -7,9 +7,6 @@ use eth_xmss_vrf::vrf::{Output, PROOF_LEN, PUBLIC_KEY_LEN, Proof, PublicKey};
 const _: () = assert!(PUBLIC_KEY_LEN == 40);
 const _: () = assert!(PROOF_LEN == 1320);
 
-/// Whether this target links and runs the formally verified `vrf_verify` assembly.
-pub const USING_PROVED_ASM: bool = cfg!(proved_vrf_asm);
-
 /// Outcome of checking raw C-ABI pointer/length arguments and verifying a leanVRF proof.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RawVerifyResult {
@@ -29,7 +26,7 @@ pub enum RawVerifyResult {
     ProofLen,
 }
 
-#[cfg(proved_vrf_asm)]
+#[cfg(proved_asm)]
 unsafe extern "C" {
     #[link_name = "__eth_vrf_proved_vrf_verify_checked"]
     fn vrf_verify_checked(
@@ -48,7 +45,7 @@ unsafe extern "C" {
 /// x86-64 (`16 + 2560`) and `2160` bytes on `AArch64` (`16 + 2144`).
 #[must_use]
 pub fn verify_bytes(pk: &[u8; PUBLIC_KEY_LEN], slot: u64, proof: &[u8; PROOF_LEN]) -> bool {
-    #[cfg(proved_vrf_asm)]
+    #[cfg(proved_asm)]
     {
         // SAFETY: `pk` and `proof` are non-null pointers to 40 and 1320 readable bytes
         // respectively. `vrf_verify_checked` requires at least 2576 bytes of stack on x86-64
@@ -58,7 +55,7 @@ pub fn verify_bytes(pk: &[u8; PUBLIC_KEY_LEN], slot: u64, proof: &[u8; PROOF_LEN
         // invalid ones.
         unsafe { vrf_verify_checked(pk.as_ptr(), PUBLIC_KEY_LEN, slot, proof.as_ptr(), PROOF_LEN) == 0 }
     }
-    #[cfg(not(proved_vrf_asm))]
+    #[cfg(not(proved_asm))]
     {
         eth_xmss_vrf::vrf::verify_bytes(pk, slot, proof).is_ok()
     }
@@ -100,7 +97,7 @@ pub unsafe fn verify_raw(
     proof: *const u8,
     proof_len: usize,
 ) -> RawVerifyResult {
-    #[cfg(proved_vrf_asm)]
+    #[cfg(proved_asm)]
     {
         // SAFETY: `vrf_verify_checked` dereferences the pointers only after its own null and
         // length checks pass; then the `# Safety` contract of this function makes them point
@@ -108,14 +105,14 @@ pub unsafe fn verify_raw(
         // needs and upholds the two other premises of its proof.
         RawVerifyResult::from_code(unsafe { vrf_verify_checked(pk, pk_len, slot, proof, proof_len) })
     }
-    #[cfg(not(proved_vrf_asm))]
+    #[cfg(not(proved_asm))]
     {
         // SAFETY: the `# Safety` contract of this function is `verify_raw_rust`'s.
         unsafe { verify_raw_rust(pk, pk_len, slot, proof, proof_len) }
     }
 }
 
-#[cfg(proved_vrf_asm)]
+#[cfg(proved_asm)]
 impl RawVerifyResult {
     fn from_code(code: i32) -> Self {
         match code {
@@ -130,7 +127,7 @@ impl RawVerifyResult {
     }
 }
 
-#[cfg(not(proved_vrf_asm))]
+#[cfg(not(proved_asm))]
 unsafe fn verify_raw_rust(
     pk: *const u8,
     pk_len: usize,

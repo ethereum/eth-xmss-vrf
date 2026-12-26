@@ -101,7 +101,7 @@ To run the benchmarks:
 ```sh
 RUSTFLAGS="-C target-cpu=native" cargo bench --locked --bench eth_xmss_vrf  # CPU core crate (XMSS + VRF)
 cargo bench --locked --features gpu --bench gpu_keygen  # XMSS GPU keygen (Vulkan / Metal / DX12)
-(cd bindings && cargo bench --locked -p proved-xmss --bench verify)  # Pure Rust vs. proved Linux asm verify
+(cd bindings && cargo bench --locked -p proved --bench verify)  # Pure Rust vs. proved Linux asm verify
 ```
 
 ### NUC 14 (XMSS)

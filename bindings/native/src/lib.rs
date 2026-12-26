@@ -293,7 +293,7 @@ pub unsafe extern "C" fn exv_xmss_verify(
 ) -> c_int {
     ffi_status(|| {
         let result = unsafe {
-            proved_xmss::verify_raw(
+            proved::xmss::verify_raw(
                 public_key,
                 public_key_len,
                 message,
@@ -302,7 +302,7 @@ pub unsafe extern "C" fn exv_xmss_verify(
                 signature_len,
             )
         };
-        use proved_xmss::RawVerifyResult::{
+        use proved::xmss::RawVerifyResult::{
             InvalidSignature, MsgLen, MsgNull, PkLen, PkNull, SigLen, SigNull, Valid,
         };
         match result {
@@ -491,9 +491,9 @@ pub unsafe extern "C" fn exv_vrf_verify(
 ) -> c_int {
     ffi_status(|| {
         let result = unsafe {
-            proved_vrf::verify_raw(public_key, public_key_len, slot, proof, proof_len)
+            proved::vrf::verify_raw(public_key, public_key_len, slot, proof, proof_len)
         };
-        use proved_vrf::RawVerifyResult::{
+        use proved::vrf::RawVerifyResult::{
             InvalidProof, PkLen, PkNull, ProofLen, ProofNull, Valid,
         };
         match result {

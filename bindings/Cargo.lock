@@ -179,8 +179,7 @@ name = "eth-xmss-vrf-native"
 version = "0.1.0"
 dependencies = [
  "eth-xmss-vrf",
- "proved-vrf",
- "proved-xmss",
+ "proved",
  "zeroize",
 ]
 
@@ -192,8 +191,7 @@ dependencies = [
  "napi",
  "napi-build",
  "napi-derive",
- "proved-vrf",
- "proved-xmss",
+ "proved",
  "zeroize",
 ]
 
@@ -202,8 +200,7 @@ name = "eth-xmss-vrf-py"
 version = "0.1.0"
 dependencies = [
  "eth-xmss-vrf",
- "proved-vrf",
- "proved-xmss",
+ "proved",
  "pyo3",
  "zeroize",
 ]
@@ -538,15 +535,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "proved-vrf"
-version = "0.0.0"
-dependencies = [
- "eth-xmss-vrf",
- "proptest",
-]
-
-[[package]]
-name = "proved-xmss"
+name = "proved"
 version = "0.0.0"
 dependencies = [
  "eth-xmss-vrf",

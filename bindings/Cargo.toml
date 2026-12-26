@@ -1,8 +1,7 @@
 [workspace]
 # Its own workspace, separate from the root `eth-xmss-vrf` crate.
 members = [
-    "proved_xmss",
-    "proved_vrf",
+    "proved",
     "native",
     "python",
     "node",
@@ -17,8 +16,7 @@ license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
 eth-xmss-vrf = { path = "..", default-features = false, features = ["std"] }
-proved-xmss = { path = "proved_xmss" }
-proved-vrf = { path = "proved_vrf" }
+proved = { path = "proved" }
 
 [workspace.lints.rust]
 missing_docs = "warn"
