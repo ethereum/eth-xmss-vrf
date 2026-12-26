@@ -53,7 +53,7 @@ Requires Java 25 ([docs](bindings/java/README.md)):
 Requires Go 1.24+ with cgo and `CGO_LDFLAGS=-Wl,--no-relax` on Linux ([docs](bindings/go/README.md)):
 
 ```sh
-go get github.com/ethereum/eth-xmss-vrf/bindings/go@v0.1.0
+go get ethereum.github.io/eth-xmss-vrf/go@v0.1.0
 ```
 
 ### Nim

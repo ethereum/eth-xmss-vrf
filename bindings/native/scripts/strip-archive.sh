@@ -6,7 +6,7 @@ set -eu
 flags="--remove-section=.llvmbc --remove-section=.llvmcmd"
 flags="$flags --remove-section=__LLVM,__bitcode --remove-section=__LLVM,__cmdline"
 if [ "${1-}" = --strip-debug ]; then
-    flags="$flags --strip-debug"
+    flags="$flags --strip-debug --keep-file-symbols"
     shift
 fi
 if [ "$#" -eq 0 ]; then

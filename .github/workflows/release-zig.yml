@@ -1,8 +1,6 @@
 name: Release Zig (GitHub Release)
 
 on:
-  release:
-    types: [published]
   workflow_call:
     inputs:
       ref:
@@ -19,7 +17,7 @@ on:
       dry_run:
         description: Build, package, and smoke-test without attaching to a GitHub Release
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
@@ -27,67 +25,10 @@ permissions:
 
 jobs:
   native:
-    name: Build static archive (${{ matrix.bundle_dir }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-latest
-            rust_targets: x86_64-unknown-linux-gnu
-            target: x86_64-unknown-linux-gnu
-            bundle_dir: x86_64-linux-gnu
-            proved_arch: x86_64
-          - runner: ubuntu-latest
-            rust_targets: aarch64-unknown-linux-gnu
-            target: aarch64-unknown-linux-gnu
-            bundle_dir: aarch64-linux-gnu
-            proved_arch: aarch64
-          - runner: macos-latest
-            rust_targets: x86_64-apple-darwin aarch64-apple-darwin
-            target: universal2-apple-darwin
-            bundle_dir: universal-macos
-          - runner: ubuntu-latest
-            rust_targets: x86_64-pc-windows-gnu
-            target: x86_64-pc-windows-gnu
-            bundle_dir: x86_64-windows-gnu
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || github.ref }}
-
-      - name: Ensure clang is available on Linux
-        if: runner.os == 'Linux'
-        run: command -v clang >/dev/null || (sudo apt-get update && sudo apt-get install -y clang)
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: llvm-tools
-
-      # cargo-zigbuild works reliably with Zig 0.15.2 for cross-compilation.
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.15.2
-
-      - name: Install cargo-zigbuild
-        run: cargo install cargo-zigbuild --version 0.24.1 --locked
-
-      - name: Add Rust target(s)
-        run: rustup target add ${{ matrix.rust_targets }}
-
-      - name: Stage static native bridge
-        run: sh bindings/native/scripts/stage-static.sh ${{ matrix.target }} native/${{ matrix.bundle_dir }}
-
-      - name: Verify proved assembly objects
-        if: matrix.proved_arch != ''
-        run: sh bindings/native/scripts/check-proved-objects.sh native/${{ matrix.bundle_dir }}/libeth_xmss_vrf_native.a ${{ matrix.proved_arch }}
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: zig-native-${{ matrix.bundle_dir }}
-          path: native/
-          if-no-files-found: error
-          retention-days: 1
+    uses: ./.github/workflows/build-native-static.yml
+    with:
+      ref: ${{ inputs.ref || github.ref }}
+      artifact_prefix: zig-native
 
   package:
     name: Assemble and smoke-test Zig package (Linux)
@@ -109,10 +50,17 @@ jobs:
           version: 0.16.0
 
       - name: Assemble tarball
+        env:
+          TARGET_TAG: ${{ inputs.ref || github.ref_name }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: |
           set -euo pipefail
           version=$(sed -n 's/^    \.version = "\([^"]*\)",.*$/\1/p' bindings/zig/build.zig.zon)
           test -n "$version"
+          if [ "$DRY_RUN" != "true" ] && [ "$TARGET_TAG" != "v${version}" ]; then
+            echo "ERROR: release tag '$TARGET_TAG' does not match build.zig.zon version 'v${version}'" >&2
+            exit 1
+          fi
           sh bindings/zig/scripts/package.sh "$version" native "dist/eth-xmss-vrf-zig-${version}.tar.gz" | tee package.log
           for target in x86_64-linux-gnu aarch64-linux-gnu universal-macos x86_64-windows-gnu; do
             grep -qx "bundled $target" package.log

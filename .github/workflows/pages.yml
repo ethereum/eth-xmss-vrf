@@ -1,0 +1,71 @@
+name: Pages (Go Module Proxy)
+
+# Publishes doc/site/ and the static GOPROXY for ethereum.github.io/eth-xmss-vrf/go to GitHub Pages.
+# Every deploy rebuilds the GOPROXY index from go-module-* assets attached to all v* GitHub Releases,
+# so prebuilt static archives never enter git.
+
+on:
+  push:
+    branches: [master]
+    paths: ['doc/site/**', '.github/workflows/pages.yml']
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    if: github.repository == 'ethereum/eth-xmss-vrf'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          persist-credentials: false
+
+      - name: Assemble Go module proxy from release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          versions=doc/site/goproxy/ethereum.github.io/eth-xmss-vrf/go/@v
+          mkdir -p "$versions"
+          while read -r tag; do
+            [ -n "$tag" ] || continue
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/$tag" \
+              --pattern "go-module-${tag}.info" \
+              --pattern "go-module-${tag}.mod" \
+              --pattern "go-module-${tag}.zip"
+            for ext in info mod zip; do
+              mv "$RUNNER_TEMP/$tag/go-module-${tag}.${ext}" "$versions/${tag}.${ext}"
+            done
+            echo "$tag" >> "$versions/list"
+          done < <(
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq '.[] | select(.draft == false and .prerelease == false) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")) | . as $r | select(([$r.assets[].name] | index("go-module-\($r.tag_name).info")) != null and ([$r.assets[].name] | index("go-module-\($r.tag_name).mod")) != null and ([$r.assets[].name] | index("go-module-\($r.tag_name).zip")) != null) | .tag_name'
+          )
+          touch "$versions/list"
+          cat "$versions/list"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: doc/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

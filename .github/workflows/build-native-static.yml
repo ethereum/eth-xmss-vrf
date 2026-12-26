@@ -1,0 +1,83 @@
+name: Build Static Native Archives
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref or tag to build static native archives from
+        required: true
+        type: string
+      artifact_prefix:
+        description: Artifact name prefix (uploads <prefix>-<bundle_dir>)
+        required: false
+        default: native-static
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Build static archive (${{ matrix.bundle_dir }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            rust_targets: x86_64-unknown-linux-gnu
+            target: x86_64-unknown-linux-gnu
+            bundle_dir: x86_64-linux-gnu
+            proved_arch: x86_64
+          - runner: ubuntu-latest
+            rust_targets: aarch64-unknown-linux-gnu
+            target: aarch64-unknown-linux-gnu
+            bundle_dir: aarch64-linux-gnu
+            proved_arch: aarch64
+          - runner: macos-latest
+            rust_targets: x86_64-apple-darwin aarch64-apple-darwin
+            target: universal2-apple-darwin
+            bundle_dir: universal-macos
+          - runner: ubuntu-latest
+            rust_targets: x86_64-pc-windows-gnu
+            target: x86_64-pc-windows-gnu
+            bundle_dir: x86_64-windows-gnu
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Ensure clang is available on Linux
+        if: runner.os == 'Linux'
+        run: command -v clang >/dev/null || (sudo apt-get update && sudo apt-get install -y clang)
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.15.2
+
+      - name: Install cargo-zigbuild
+        run: cargo install cargo-zigbuild --version 0.24.1 --locked
+
+      - name: Add Rust target(s)
+        run: rustup target add ${{ matrix.rust_targets }}
+
+      - name: Stage and strip static native bridge
+        run: |
+          set -euo pipefail
+          sh bindings/native/scripts/stage-static.sh ${{ matrix.target }} native/${{ matrix.bundle_dir }}
+          sh bindings/native/scripts/strip-archive.sh --strip-debug "native/${{ matrix.bundle_dir }}/libeth_xmss_vrf_native.a"
+
+      - name: Verify proved assembly objects on final stripped archive
+        if: matrix.proved_arch != ''
+        run: sh bindings/native/scripts/check-proved-objects.sh "native/${{ matrix.bundle_dir }}/libeth_xmss_vrf_native.a" ${{ matrix.proved_arch }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_prefix }}-${{ matrix.bundle_dir }}
+          path: native/
+          if-no-files-found: error
+          retention-days: 1

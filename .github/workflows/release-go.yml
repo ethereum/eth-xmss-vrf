@@ -1,0 +1,161 @@
+name: Release Go (GitHub Pages GOPROXY)
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git tag to package and publish to the Go module proxy
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git tag or ref to build and package (defaults to current branch/tag)
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: Build, pack, and smoke-test without attaching to a GitHub Release or deploying Pages
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    uses: ./.github/workflows/build-native-static.yml
+    with:
+      ref: ${{ inputs.ref || github.ref }}
+      artifact_prefix: go-native
+
+  module:
+    name: Assemble Go module proxy files
+    needs: native
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.assemble.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: native
+          pattern: go-native-*
+          merge-multiple: true
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bindings/go/go.mod
+          cache: false
+
+      - name: Assemble module proxy files
+        id: assemble
+        env:
+          TARGET_TAG: ${{ inputs.ref || github.ref_name }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)
+          test -n "$version"
+          if [ "$DRY_RUN" != "true" ] && [ "$TARGET_TAG" != "v${version}" ]; then
+            echo "ERROR: release tag '$TARGET_TAG' does not match Cargo.toml version 'v${version}'" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          sh bindings/go/scripts/assemble-module.sh "$version" native go-module
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-module
+          path: go-module/proxy
+          if-no-files-found: error
+          retention-days: 1
+
+  smoke-test:
+    name: Smoke-test Go consumer (${{ matrix.runner }})
+    needs: module
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: go-module
+          path: go-module
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bindings/go/go.mod
+          cache: false
+
+      - name: Remove preinstalled Rust toolchain so consumer proves zero Rust dependency
+        run: |
+          rm -rf "$HOME/.cargo" "$HOME/.rustup"
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew uninstall --ignore-dependencies --force rustup rust 2>/dev/null || true
+          fi
+          for tool in cargo rustc rustup; do
+            while path=$(command -v "$tool" 2>/dev/null); do
+              if [ -w "$path" ]; then
+                echo "removing $path"
+                rm -f "$path"
+              else
+                echo "ERROR: cannot remove non-writable $path" >&2
+                exit 1
+              fi
+            done
+          done
+
+      - name: Run Go consumer smoke test
+        env:
+          VERSION: ${{ needs.module.outputs.version }}
+        run: sh bindings/go/scripts/consumer-smoke.sh go-module "$VERSION"
+
+  attach:
+    name: Attach Go module proxy files to GitHub Release
+    needs: [module, smoke-test]
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: go-module
+          path: go-module
+
+      - name: Upload proxy files to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.ref || github.ref_name }}
+          VERSION: v${{ needs.module.outputs.version }}
+          MODULE: ethereum.github.io/eth-xmss-vrf/go
+        run: |
+          set -euo pipefail
+          for ext in info mod zip; do
+            cp "go-module/${MODULE}/@v/${VERSION}.${ext}" "go-module-${VERSION}.${ext}"
+          done
+          gh release upload "$TAG" "go-module-${VERSION}.info" "go-module-${VERSION}.mod" "go-module-${VERSION}.zip" --clobber
+
+  deploy-pages:
+    name: Deploy Go module proxy to GitHub Pages
+    needs: attach
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
