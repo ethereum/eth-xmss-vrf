@@ -3,24 +3,22 @@ module
 public import EthXmss.Spec.Schemes.LeanXmss
 public import EthXmss.Statements.CAbi
 public import EthXmss.Model.Arm
-public import EthXmss.Asm.Arm.Rodata.Names
-public import EthXmss.Asm.Arm.Code.Xmss
-public import EthXmss.Asm.Arm.Code.Xmss.XmssVerify
-public import EthXmss.Asm.Arm.Code.Xmss.XmssVerify.Names
-public import EthXmss.Asm.Arm.Code.Common.Program
-public import EthXmss.Asm.Arm.Code.Common.Memcpy
-public import EthXmss.Asm.Arm.Code.Common.Memset
-public import EthXmss.Asm.Arm.Code.Common.KeccakF
-public import EthXmss.Asm.Arm.Code.Common.Update
-public import EthXmss.Asm.Arm.Code.Common.Finalize
-public import EthXmss.Asm.Arm.Code.Common.Hash
-public import EthXmss.Asm.Arm.Code.Xmss.XmssVerifyChecked
+public import EthXmss.Asm.Arm.Memcmp
+public import EthXmss.Asm.Arm.Memcpy
+public import EthXmss.Asm.Arm.Memset
+public import EthXmss.Asm.Arm.KeccakF
+public import EthXmss.Asm.Arm.Update
+public import EthXmss.Asm.Arm.Finalize
+public import EthXmss.Asm.Arm.Hash
+public import EthXmss.Asm.Arm.VerifyBytes
+public import EthXmss.Asm.Arm.XmssVerify
+public import EthXmss.Asm.Arm.Rodata
 
 /-!
 # End-theorem statements for the AArch64 rustc-compiled leanXMSS verifier
 
-Statement-only module defining the correctness and confinement statements for `xmss_verify` and
-the C-ABI `xmss_verify_checked` entry point over `NativeRustcArm.Host`.
+Statement-only module defining the correctness and confinement statements for the single C-ABI
+entry point `xmss_verify` over `NativeRustcArm.Host`.
 Proved in `EthXmss/Proofs/XmssAsm/Arm.lean` under Lean's three standard axioms.
 -/
 
@@ -29,35 +27,31 @@ Proved in `EthXmss/Proofs/XmssAsm/Arm.lean` under Lean's three standard axioms.
 namespace XmssAsm.Statement.Arm
 
 open NativeRustc NativeRustcArm EthXmss.Protocol.KeccakHash XmssAsm.Statement
+open EthXmss.Asm.Arm.Xmss
 
-/-- Bytes rustc's assembly holds at the Keccak round-constants label. -/
-abbrev roundConstsBytes : List UInt8 :=
-  tableAt NativeRustcArm.roundConstantsLabel Common.rodata
+/-- Label of the 20-byte framed context `FRAME` (`0 | 18 | CONTEXT`) in `.rodata`. -/
+abbrev framedContextLabel : String := EthXmss.Asm.Arm.Xmss.data0Label
 
-abbrev roundConstsSize : Nat := roundConstsBytes.length
-
-/-- Label of the framed context `FRAME` (`0 | 18 | CONTEXT`, 20 bytes) in rustc's AArch64 `.rodata`. -/
-abbrev framedContextLabel : String := ".Lanon.810959939c50a2dc974efe8625271b19.0"
+/-- Label of the 192-byte Keccak-f[1600] round constants table in `.rodata`. -/
+abbrev roundConstsLabel : String := EthXmss.Asm.Arm.Xmss.data1Label
 
 /-- Full 20-byte framed context table in `.rodata`. -/
-abbrev framedContextTable : List UInt8 :=
-  tableAt framedContextLabel Xmss.rodata
+abbrev framedContextBytes : List UInt8 := tableAt framedContextLabel rodata
 
-/-- First 16 bytes of the framed context copied from `.rodata` (the last 4 bytes are an immediate). -/
-abbrev framedContextSize : Nat := 16
-abbrev framedContextBytes : List UInt8 := framedContextTable.take framedContextSize
+/-- Bytes rustc's assembly holds at the Keccak round-constants label. -/
+abbrev roundConstsBytes : List UInt8 := tableAt roundConstsLabel rodata
+
+abbrev framedContextSize : Nat := framedContextBytes.length
+abbrev roundConstsSize : Nat := roundConstsBytes.length
 
 /-- Stack bytes below entry SP used by `xmss_verify` and its callees. -/
-abbrev xmssStackSize : Nat := 7200
-
-/-- Stack bytes below entry SP used by `xmss_verify_checked`. -/
-abbrev checkedStackSize : Nat := 16 + xmssStackSize
-
-/-- Address of the Keccak round constants table in `.rodata`. -/
-abbrev roundConstsAddr [Labels] : BitVec 64 := (label NativeRustcArm.roundConstantsLabel).toBitVec
+abbrev xmssStackSize : Nat := 3456
 
 /-- Address of the framed context in `.rodata`. -/
 abbrev framedContextAddr [Labels] : BitVec 64 := (label framedContextLabel).toBitVec
+
+/-- Address of the Keccak round constants table in `.rodata`. -/
+abbrev roundConstsAddr [Labels] : BitVec 64 := (label roundConstsLabel).toBitVec
 
 /-- Lowest address of the `stackSize`-byte stack frame below entry SP. -/
 abbrev stackBottom (m : MachineData) (stackSize : Nat) : BitVec 64 :=
@@ -69,17 +63,19 @@ def ReadOnlyBuf (dmem : DataMem) (addr : BitVec 64) (bytes : List UInt8)
   BytesAt dmem addr bytes ∧ NoWrap addr bytes.length ∧
     Apart addr bytes.length (stackBottom initState stackSize) stackSize
 
-/-- All seven core functions (`xmss_verify` and its six callees) are placed in `Host.prog`. -/
+/-- All nine functions (`xmss_verify` and its eight callees) are placed in `Host.prog`. -/
 structure CorePlaced [NativeRustcArm.Host] : Prop where
-  verify   : ∃ k, Placed Xmss.XmssVerify.code k
-  memcpy   : ∃ k, Placed Common.Memcpy.code k
-  memset   : ∃ k, Placed Common.Memset.code k
-  keccakF  : ∃ k, Placed Common.KeccakF.code k
-  update   : ∃ k, Placed Common.Update.code k
-  finalize : ∃ k, Placed Common.Finalize.code k
-  hash     : ∃ k, Placed Common.Hash.code k
+  verify      : ∃ k, Placed XmssVerify.code k
+  verifyBytes : ∃ k, Placed VerifyBytes.code k
+  memcmp      : ∃ k, Placed Memcmp.code k
+  memcpy      : ∃ k, Placed Memcpy.code k
+  memset      : ∃ k, Placed Memset.code k
+  keccakF     : ∃ k, Placed KeccakF.code k
+  update      : ∃ k, Placed Update.code k
+  finalize    : ∃ k, Placed Finalize.code k
+  hash        : ∃ k, Placed Hash.code k
 
-/-- Common precondition for AArch64 `xmss_verify` and valid `xmss_verify_checked`. -/
+/-- Common precondition for valid-length/non-null AArch64 `xmss_verify`. -/
 def VerifyPre [Labels] (stackSize : Nat)
     (pkAddr msgAddr sigAddr : MachineData → BitVec 64)
     (pkBytes : Vector UInt8 pkSize) (msgBytes : Vector UInt8 msgSize)
@@ -99,7 +95,7 @@ def verifyRegions [Labels] (stackSize : Nat)
     (pkAddr initState, pkSize), (msgAddr initState, msgSize), (sigAddr initState, sigSize),
     (roundConstsAddr, roundConstsSize), (framedContextAddr, framedContextSize) ]
 
-/-- Postcondition shared by AArch64 `xmss_verify` and valid `xmss_verify_checked`:
+/-- Postcondition for valid-length/non-null AArch64 `xmss_verify`:
 returns to `X30`, sets `X0 = expectedRet`, modifies no memory outside the `stackSize`-byte stack
 frame, and preserves AAPCS64 callee-saved registers and SP. -/
 def VerifyPost (initState : MachineData) (stackSize : Nat)
@@ -119,32 +115,8 @@ def RunConfined [NativeRustcArm.Host] (entry : Label) (initState : MachineData)
 
 /-! ## Per-host conclusions (shared by assembly and linked-ELF statements) -/
 
-/-- Full-memory correctness of AArch64 `xmss_verify` on `Host`. -/
-def VerifyCorrectOn [NativeRustcArm.Host] : Prop :=
-  ∀ (pkBytes : Vector UInt8 pkSize) (msgBytes : Vector UInt8 msgSize)
-    (sigBytes : Vector UInt8 sigSize) (initState : MachineData),
-    VerifyPre xmssStackSize
-      (·.regs.X0.toBitVec) (·.regs.X1.toBitVec) (·.regs.X2.toBitVec)
-      pkBytes msgBytes sigBytes initState →
-    Eventually (step1 NativeRustcArm.Host.exe)
-      (VerifyPost initState xmssStackSize
-        (if LeanXmss.verify ⟨pkBytes⟩ ⟨msgBytes⟩ ⟨sigBytes⟩ then 1 else 0))
-      ⟨initState, label NativeRustcArm.Xmss.XmssVerify.entryLabel⟩
-
-/-- Memory-confined correctness of AArch64 `xmss_verify` on `Host`. -/
-def VerifyConfinedOn [NativeRustcArm.Host] : Prop :=
-  ∀ (pkBytes : Vector UInt8 pkSize) (msgBytes : Vector UInt8 msgSize)
-    (sigBytes : Vector UInt8 sigSize) (initState : MachineData),
-    VerifyPre xmssStackSize
-      (·.regs.X0.toBitVec) (·.regs.X1.toBitVec) (·.regs.X2.toBitVec)
-      pkBytes msgBytes sigBytes initState →
-    RunConfined NativeRustcArm.Xmss.XmssVerify.entryLabel initState
-      (verifyRegions xmssStackSize (·.regs.X0.toBitVec) (·.regs.X1.toBitVec) (·.regs.X2.toBitVec) initState)
-      (fun s => VerifyPost s xmssStackSize
-        (if LeanXmss.verify ⟨pkBytes⟩ ⟨msgBytes⟩ ⟨sigBytes⟩ then 1 else 0))
-
-/-- Invalid pointer/length rejection by AArch64 `xmss_verify_checked`, confined to empty data memory. -/
-def VerifyCheckedInvalidOn [NativeRustcArm.Host] : Prop :=
+/-- Invalid pointer/length rejection by AArch64 `xmss_verify`, confined to empty data memory. -/
+def VerifyInvalidOn [NativeRustcArm.Host] : Prop :=
   ∀ (initState : MachineData) (errCode : Nat),
     checkedErrorCode initState.regs.X0.toBitVec initState.regs.X1.toBitVec
       initState.regs.X2.toBitVec initState.regs.X3.toBitVec
@@ -157,10 +129,10 @@ def VerifyCheckedInvalidOn [NativeRustcArm.Host] : Prop :=
         finalState.data.regs.X0 = UInt64.ofNat errCode ∧
         finalState.data.dmem = confinedState.dmem ∧
         Saved confinedState finalState.data)
-      ⟨confinedState, label NativeRustcArm.Xmss.XmssVerifyChecked.entryLabel⟩
+      ⟨confinedState, label XmssVerify.entryLabel⟩
 
-/-- Full-memory invalid pointer/length rejection by AArch64 `xmss_verify_checked` on `Host`. -/
-def VerifyCheckedInvalidCorrectOn [NativeRustcArm.Host] : Prop :=
+/-- Full-memory invalid pointer/length rejection by AArch64 `xmss_verify` on `Host`. -/
+def VerifyInvalidCorrectOn [NativeRustcArm.Host] : Prop :=
   ∀ (initState : MachineData) (errCode : Nat),
     checkedErrorCode initState.regs.X0.toBitVec initState.regs.X1.toBitVec
       initState.regs.X2.toBitVec initState.regs.X3.toBitVec
@@ -171,61 +143,51 @@ def VerifyCheckedInvalidCorrectOn [NativeRustcArm.Host] : Prop :=
         finalState.data.regs.X0 = UInt64.ofNat errCode ∧
         SameOutside initState.dmem finalState.data.dmem (fun _ => False) ∧
         Saved initState finalState.data)
-      ⟨initState, label NativeRustcArm.Xmss.XmssVerifyChecked.entryLabel⟩
+      ⟨initState, label XmssVerify.entryLabel⟩
 
-/-- Memory-confined valid execution of AArch64 `xmss_verify_checked` on `Host`. -/
-def VerifyCheckedValidConfinedOn [NativeRustcArm.Host] : Prop :=
+/-- Memory-confined valid-argument execution of AArch64 `xmss_verify` on `Host`. -/
+def VerifyValidConfinedOn [NativeRustcArm.Host] : Prop :=
   ∀ (pkBytes : Vector UInt8 pkSize) (msgBytes : Vector UInt8 msgSize)
     (sigBytes : Vector UInt8 sigSize) (initState : MachineData),
     checkedErrorCode initState.regs.X0.toBitVec initState.regs.X1.toBitVec
       initState.regs.X2.toBitVec initState.regs.X3.toBitVec
       initState.regs.X4.toBitVec initState.regs.X5.toBitVec = none →
-    VerifyPre checkedStackSize
+    VerifyPre xmssStackSize
       (·.regs.X0.toBitVec) (·.regs.X2.toBitVec) (·.regs.X4.toBitVec)
       pkBytes msgBytes sigBytes initState →
-    RunConfined NativeRustcArm.Xmss.XmssVerifyChecked.entryLabel initState
-      (verifyRegions checkedStackSize (·.regs.X0.toBitVec) (·.regs.X2.toBitVec) (·.regs.X4.toBitVec) initState)
-      (fun s => VerifyPost s checkedStackSize
+    RunConfined XmssVerify.entryLabel initState
+      (verifyRegions xmssStackSize (·.regs.X0.toBitVec) (·.regs.X2.toBitVec) (·.regs.X4.toBitVec) initState)
+      (fun s => VerifyPost s xmssStackSize
         (if LeanXmss.verify ⟨pkBytes⟩ ⟨msgBytes⟩ ⟨sigBytes⟩ then 0 else 1))
 
-/-- Full-memory valid execution of AArch64 `xmss_verify_checked` on `Host`. -/
-def VerifyCheckedValidCorrectOn [NativeRustcArm.Host] : Prop :=
+/-- Full-memory valid-argument execution of AArch64 `xmss_verify` on `Host`. -/
+def VerifyValidCorrectOn [NativeRustcArm.Host] : Prop :=
   ∀ (pkBytes : Vector UInt8 pkSize) (msgBytes : Vector UInt8 msgSize)
     (sigBytes : Vector UInt8 sigSize) (initState : MachineData),
     checkedErrorCode initState.regs.X0.toBitVec initState.regs.X1.toBitVec
       initState.regs.X2.toBitVec initState.regs.X3.toBitVec
       initState.regs.X4.toBitVec initState.regs.X5.toBitVec = none →
-    VerifyPre checkedStackSize
+    VerifyPre xmssStackSize
       (·.regs.X0.toBitVec) (·.regs.X2.toBitVec) (·.regs.X4.toBitVec)
       pkBytes msgBytes sigBytes initState →
     Eventually (step1 NativeRustcArm.Host.exe)
-      (VerifyPost initState checkedStackSize
+      (VerifyPost initState xmssStackSize
         (if LeanXmss.verify ⟨pkBytes⟩ ⟨msgBytes⟩ ⟨sigBytes⟩ then 0 else 1))
-      ⟨initState, label NativeRustcArm.Xmss.XmssVerifyChecked.entryLabel⟩
+      ⟨initState, label XmssVerify.entryLabel⟩
 
 /-! ## Host-polymorphic assembly theorems -/
 
-def VerifyCorrect : Prop :=
-  ∀ [NativeRustcArm.Host], CorePlaced → VerifyCorrectOn
+def VerifyInvalid : Prop :=
+  ∀ [NativeRustcArm.Host], (∃ k, Placed XmssVerify.code k) → VerifyInvalidOn
 
-def VerifyConfined : Prop :=
-  ∀ [NativeRustcArm.Host], CorePlaced → VerifyConfinedOn
+def VerifyInvalidCorrect : Prop :=
+  ∀ [NativeRustcArm.Host], (∃ k, Placed XmssVerify.code k) → VerifyInvalidCorrectOn
 
-def VerifyCheckedInvalid : Prop :=
-  ∀ [NativeRustcArm.Host], (∃ k, Placed NativeRustcArm.Xmss.XmssVerifyChecked.code k) →
-    VerifyCheckedInvalidOn
+def VerifyValidConfined : Prop :=
+  ∀ [NativeRustcArm.Host], CorePlaced → VerifyValidConfinedOn
 
-def VerifyCheckedInvalidCorrect : Prop :=
-  ∀ [NativeRustcArm.Host], (∃ k, Placed NativeRustcArm.Xmss.XmssVerifyChecked.code k) →
-    VerifyCheckedInvalidCorrectOn
-
-def VerifyCheckedValidConfined : Prop :=
-  ∀ [NativeRustcArm.Host], (∃ k, Placed NativeRustcArm.Xmss.XmssVerifyChecked.code k) → CorePlaced →
-    VerifyCheckedValidConfinedOn
-
-def VerifyCheckedValidCorrect : Prop :=
-  ∀ [NativeRustcArm.Host], (∃ k, Placed NativeRustcArm.Xmss.XmssVerifyChecked.code k) → CorePlaced →
-    VerifyCheckedValidCorrectOn
+def VerifyValidCorrect : Prop :=
+  ∀ [NativeRustcArm.Host], CorePlaced → VerifyValidCorrectOn
 
 end XmssAsm.Statement.Arm
 

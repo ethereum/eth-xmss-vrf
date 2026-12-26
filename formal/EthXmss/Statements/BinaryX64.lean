@@ -2,14 +2,13 @@ module
 
 public import EthXmss.Statements.X64
 public import EthXmss.Elf.X64
-public import EthXmss.Asm.X64.Code.Xmss.Names
 
 /-!
 # Linked-ELF binary verification statement for x86-64 leanXMSS
 
-Specifies `xmssX64ElfSpec` (the 7 proved core functions plus `xmss_verify_checked`, the
-round-constants `.rodata` table, RELRO-protected GOT slots, hidden-symbol `.dynsym` non-export,
-and unreachable panic labels `deadLabels`) and states `LinkedElfVerifyConfined`.
+Specifies `xmssX64ElfSpec` (all 9 proved functions, the Keccak round-constants `.rodata` table,
+RELRO-protected GOT slots, hidden-symbol `.dynsym` non-export, and zero external/dead labels)
+and states `LinkedElfVerifyConfined`.
 -/
 
 @[expose] public section
@@ -17,35 +16,31 @@ and unreachable panic labels `deadLabels`) and states `LinkedElfVerifyConfined`.
 namespace XmssAsm.Statement.BinaryX64
 
 open NativeRustc NativeRustcX64 NativeRustcX64.BinaryBridge
-open EthXmss.Protocol.KeccakHash XmssAsm.Statement XmssAsm.Statement.X64
+open EthXmss.Asm.X64.Xmss XmssAsm.Statement XmssAsm.Statement.X64
 
-/-- Unreachable panic entries referenced by the proved code; a linked ELF may place them anywhere. -/
-def deadLabels : List String :=
-  [ Xmss.Symbols.trap0Label,
-    Xmss.Symbols.trap1Label ]
-
-/-- Binary ELF64 specification for x86-64 `xmss_verify` and `xmss_verify_checked`. -/
+/-- Binary ELF64 specification for x86-64 `xmss_verify`. -/
 def xmssX64ElfSpec : X64ElfSpec where
   codeFns :=
-    [ (Xmss.XmssVerify.entryLabel, Xmss.XmssVerify.code),
-      (Common.Memcpy.entryLabel, Common.Memcpy.code),
-      (Common.Memset.entryLabel, Common.Memset.code),
-      (Common.KeccakF.entryLabel, Common.KeccakF.code),
-      (Common.Update.entryLabel, Common.Update.code),
-      (Common.Finalize.entryLabel, Common.Finalize.code),
-      (Common.Hash.entryLabel, Common.Hash.code),
-      (Xmss.XmssVerifyChecked.entryLabel, Xmss.XmssVerifyChecked.code) ]
-  rodataSecs := [ (NativeRustcX64.roundConstantsLabel, roundConstsBytes) ]
-  gotSyms := [ Xmss.XmssVerify.entryLabel, Common.Memcpy.entryLabel, Common.Memset.entryLabel ]
+    [ (XmssVerify.entryLabel, XmssVerify.code),
+      (VerifyBytes.entryLabel, VerifyBytes.code),
+      (Memcmp.entryLabel, Memcmp.code),
+      (Memcpy.entryLabel, Memcpy.code),
+      (Memset.entryLabel, Memset.code),
+      (KeccakF.entryLabel, KeccakF.code),
+      (Update.entryLabel, Update.code),
+      (Finalize.entryLabel, Finalize.code),
+      (Hash.entryLabel, Hash.code) ]
+  rodataSecs := [ (roundConstsLabel, roundConstsBytes) ]
+  gotSyms := [ Memcpy.entryLabel, Memset.entryLabel, Memcmp.entryLabel ]
   hiddenSyms :=
-    let base := [ Xmss.XmssVerify.entryLabel, Xmss.XmssVerifyChecked.entryLabel ]
+    let base := [ XmssVerify.entryLabel ]
     base ++ base.map (fun s => "__eth_xmss_proved_" ++ s)
-  allowExt := fun l => deadLabels.contains l
+  allowExt := fun _ => false
 
 /-- End-to-end linked-ELF statement for x86-64: for any ELF64 `elfBytes` and layout `lay` accepted
 by `verifyX64Elf` against `xmssX64ElfSpec`, `mkX64Host` (at unshifted ELF virtual addresses,
 `loadBias = 0`) places the round-constants label at `lay.rodataAddrs[0]` and satisfies
-`VerifyConfinedOn`, `VerifyCheckedInvalidOn`, and `VerifyCheckedValidConfinedOn`.
+`VerifyInvalidOn` and `VerifyValidConfinedOn`.
 
 Its proof uses only the structural part of acceptance (`verifyX64Elf_layout`): that `elfBytes`
 decodes to these programs and passes `.rodata`, GOT, and segment checks is enforced by the
@@ -55,7 +50,7 @@ def LinkedElfVerifyConfined : Prop :=
     (hok : verifyX64Elf xmssX64ElfSpec elfBytes lay = .ok ()),
     letI : Host := mkX64Host xmssX64ElfSpec lay (verifyX64Elf_structuralOk hok)
     (roundConstsAddr = (Int64.ofNat (lay.rodataAddrs.getD 0 0)).toBitVec) ∧
-    VerifyConfinedOn ∧ VerifyCheckedInvalidOn ∧ VerifyCheckedValidConfinedOn
+    VerifyInvalidOn ∧ VerifyValidConfinedOn
 
 end XmssAsm.Statement.BinaryX64
 

@@ -67,7 +67,7 @@ def parseAllArgs (args : List String) : Except String CliArgs := do
   if parsed.files.isEmpty then
     throw "usage: check-linked-elf-xmss-arm [--allow-aarch64-adrp-relax] [--no-require-caller] [--entry-hint NAME=ADDR] ELF...\n\
       The caller check (on by default) requires a call (`bl`, `b`, or `blr`/`br` through a read-only GOT slot)\n\
-      from outside the proved code to `xmss_verify_checked`; it is an accident gate, not a proof."
+      from outside the proved code to `xmss_verify`; it is an accident gate, not a proof."
   pure parsed
 
 def checkBytes (elfBytes : ByteArray)
@@ -75,14 +75,14 @@ def checkBytes (elfBytes : ByteArray)
   let spec := xmssArmElfSpec
   let lay ← checkLinkedElfArm spec elfBytes entryHints allowAdrpRelax
   let elf ← NativeRustc.Binary.Elf64.parse elfBytes
-  -- Entry points: `xmss_verify` (index 0) and `xmss_verify_checked` (index 7).
-  for (name, copies) in armDuplicateCopies (spec.codeFns.take 1 ++ spec.codeFns.drop 7) elf
+  -- Entry point: `xmss_verify` (index 0).
+  for (name, copies) in armDuplicateCopies (spec.codeFns.take 1) elf
       [] none do
     throw s!"{copies.length} copies of proved function `{name}` at {copies.map hexNat}"
   let proved := lay.codeAddrs.zip (spec.codeFns.map fun p => countArmInstrs p.2 * 4)
   let mut callerLines : List String := []
   if requireCaller then
-    for (name, _) in spec.codeFns.drop 7 do
+    for (name, _) in spec.codeFns.take 1 do
       let some (_, va) := (spec.codeFns.map (·.1)).zip lay.codeAddrs |>.find? (·.1 == name)
         | throw s!"internal: no address for `{name}`"
       match armCallersOf elf va proved with

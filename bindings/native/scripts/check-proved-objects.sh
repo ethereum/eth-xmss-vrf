@@ -40,24 +40,14 @@ llvm_readobj=${LLVM_READOBJ:-$llvm_bin/llvm-readobj}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-"$clang" --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/signatures-${arch}.s" -o "$tmp/ref_asm.o"
+"$clang" --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/xmss-verify-${arch}.s" -o "$tmp/ref_xmss_asm.o"
 "$llvm_objcopy" \
     --redefine-sym=xmss_verify=__eth_xmss_proved_xmss_verify \
-    "$tmp/ref_asm.o"
+    "$tmp/ref_xmss_asm.o"
 "$llvm_objcopy" \
     --keep-global-symbol=__eth_xmss_proved_xmss_verify \
     --set-symbol-visibility=__eth_xmss_proved_xmss_verify=hidden \
-    "$tmp/ref_asm.o"
-
-"$clang" --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/xmss-wrapper-${arch}.s" -o "$tmp/ref_xmss_wrapper.o"
-"$llvm_objcopy" \
-    --redefine-sym=xmss_verify=__eth_xmss_proved_xmss_verify \
-    --redefine-sym=xmss_verify_checked=__eth_xmss_proved_xmss_verify_checked \
-    "$tmp/ref_xmss_wrapper.o"
-"$llvm_objcopy" \
-    --keep-global-symbol=__eth_xmss_proved_xmss_verify_checked \
-    --set-symbol-visibility=__eth_xmss_proved_xmss_verify_checked=hidden \
-    "$tmp/ref_xmss_wrapper.o"
+    "$tmp/ref_xmss_asm.o"
 
 "$clang" --target="${arch}-unknown-linux-musl" $extra -c "$asm_dir/vrf-verify-${arch}.s" -o "$tmp/ref_vrf_asm.o"
 "$llvm_objcopy" \
@@ -71,17 +61,16 @@ trap 'rm -rf "$tmp"' EXIT
 
 if [ -n "$reference" ]; then
     mkdir -p "$reference"
-    cp "$tmp/ref_asm.o" "$reference/proved_xmss_asm.o"
-    cp "$tmp/ref_xmss_wrapper.o" "$reference/proved_xmss_wrapper.o"
+    cp "$tmp/ref_xmss_asm.o" "$reference/proved_xmss_asm.o"
     cp "$tmp/ref_vrf_asm.o" "$reference/proved_vrf_asm.o"
     exit 0
 fi
 
 archive=$(CDPATH= cd -- "$(dirname -- "$target")" && pwd)/$(basename -- "$target")
 mkdir "$tmp/ext"
-(cd "$tmp/ext" && "$llvm_ar" x "$archive" proved_xmss_asm.o proved_xmss_wrapper.o proved_vrf_asm.o)
+(cd "$tmp/ext" && "$llvm_ar" x "$archive" proved_xmss_asm.o proved_vrf_asm.o)
 
-for pair in "proved_xmss_asm.o:ref_asm.o" "proved_xmss_wrapper.o:ref_xmss_wrapper.o" "proved_vrf_asm.o:ref_vrf_asm.o"; do
+for pair in "proved_xmss_asm.o:ref_xmss_asm.o" "proved_vrf_asm.o:ref_vrf_asm.o"; do
     member=${pair%%:*}
     ref=${pair#*:}
     for obj in "$tmp/ext/$member" "$tmp/$ref"; do

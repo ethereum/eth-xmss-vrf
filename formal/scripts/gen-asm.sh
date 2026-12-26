@@ -8,7 +8,7 @@
 # Does NOT overwrite `formal/verified_asm/*.s` unless explicitly pointed there with `--out-dir`.
 #
 # Usage:
-#   ./formal/scripts/gen-asm.sh [--out-dir DIR] [--arch x64|arm|all] [--scheme xmss|vrf|all]
+#   ./formal/scripts/gen-asm.sh [--out-dir DIR] [--arch x64|arm|all] [--scheme xmss|vrf|all] [--verify-pinned]
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -18,24 +18,32 @@ root=$(cd "$formal/.." && pwd)
 out_dir=""
 arch_sel="all"
 scheme_sel="all"
+verify_pinned=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --out-dir) out_dir="${2:?--out-dir requires a directory}"; shift 2 ;;
-    --arch)    arch_sel="${2:?--arch requires x64, arm, or all}"; shift 2 ;;
-    --scheme)  scheme_sel="${2:?--scheme requires xmss, vrf, or all}"; shift 2 ;;
+    --out-dir)       out_dir="${2:?--out-dir requires a directory}"; shift 2 ;;
+    --arch)          arch_sel="${2:?--arch requires x64, arm, or all}"; shift 2 ;;
+    --scheme)        scheme_sel="${2:?--scheme requires xmss, vrf, or all}"; shift 2 ;;
+    --verify-pinned) verify_pinned=1; shift ;;
     *)
-      echo "usage: $0 [--out-dir DIR] [--arch x64|arm|all] [--scheme xmss|vrf|all]" >&2
+      echo "usage: $0 [--out-dir DIR] [--arch x64|arm|all] [--scheme xmss|vrf|all] [--verify-pinned]" >&2
       exit 2
       ;;
   esac
 done
+
+if [ "$verify_pinned" -eq 1 ] && [ -n "$out_dir" ]; then
+  echo "error: --verify-pinned cannot be combined with --out-dir" >&2
+  exit 2
+fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 dest="${out_dir:-$tmp/out}"
 mkdir -p "$dest"
+dest=$(cd "$dest" && pwd)
 
 case "$arch_sel" in
   all) arches=(x64 arm) ;;
@@ -152,11 +160,13 @@ build_rlib() {
   local arch="$1"
   local rlib="$tmp/libeth_xmss_vrf_$arch.rlib"
   if [ ! -f "$rlib" ]; then
-    rustc \
+    (cd "$tmp" && rustc \
       --edition=2024 \
       --crate-name=eth_xmss_vrf \
       --crate-type=rlib \
       --target="$rust_target" \
+      --remap-path-prefix "$root=." \
+      --remap-path-prefix "$tmp=/tmp/gen-asm" \
       -C opt-level=3 \
       -C codegen-units=1 \
       -C panic=abort \
@@ -164,7 +174,7 @@ build_rlib() {
       -C embed-bitcode=yes \
       "${rustc_extra[@]}" \
       "$root/src/lib.rs" \
-      -o "$rlib"
+      -o "$rlib")
   fi
 }
 
@@ -172,17 +182,19 @@ emit_and_check() {
   local scheme="$1" arch="$2"
   configure_arch "$arch"
 
-  local entry crate_name expected_syms=()
+  local entry crate_name expected_syms=() expected_globl=()
   case "$scheme" in
     xmss)
       entry="$formal/verified_asm/xmss_entry.rs"
       crate_name="xmss_verify_asm"
-      expected_syms=(xmss_verify xmss_verify_checked memcpy memset keccak_f update finalize hash)
+      expected_syms=(xmss_verify memcpy memset memcmp keccak_f update finalize hash)
+      expected_globl=(xmss_verify memcpy memset memcmp)
       ;;
     vrf)
       entry="$formal/verified_asm/vrf_entry.rs"
       crate_name="vrf_verify_asm"
       expected_syms=(vrf_verify vrf_verify_checked memcpy memset memcmp keccak_f update finalize_shake shake256)
+      expected_globl=(vrf_verify vrf_verify_checked memcpy memset memcmp)
       ;;
   esac
 
@@ -194,12 +206,14 @@ emit_and_check() {
   build_rlib "$arch"
 
   echo "=== 1. Emit scalar assembly ($scheme / $arch: $rust_target) ==="
-  rustc \
+  (cd "$tmp" && rustc \
     --edition=2024 \
     --crate-name="$crate_name" \
     --crate-type=staticlib \
     --target="$rust_target" \
     --extern "eth_xmss_vrf=$rlib" \
+    --remap-path-prefix "$root=." \
+    --remap-path-prefix "$tmp=/tmp/gen-asm" \
     -C opt-level=3 \
     -C lto=fat \
     -C codegen-units=1 \
@@ -207,7 +221,7 @@ emit_and_check() {
     -C relocation-model=pic \
     "${rustc_extra[@]}" \
     --emit="asm=$out_s,link=$tmp/lib${crate_name}_${arch}.a" \
-    "$entry"
+    "$entry")
 
   echo "=== 2. Audit emitted assembly ($s_name) ==="
   for sym in "${expected_syms[@]}"; do
@@ -216,6 +230,14 @@ emit_and_check() {
       exit 1
     fi
   done
+  local actual_globl expected_globl_sorted
+  actual_globl=$(sed -nE 's/^[[:space:]]*\.globl[[:space:]]+([^[:space:]]+)$/\1/p' "$out_s" | sort)
+  expected_globl_sorted=$(printf '%s\n' "${expected_globl[@]}" | sort)
+  if [ "$actual_globl" != "$expected_globl_sorted" ]; then
+    echo "ERROR: unexpected .globl symbols in $out_s:" >&2
+    diff -u <(printf '%s\n' "$expected_globl_sorted") <(printf '%s\n' "$actual_globl") >&2 || true
+    exit 1
+  fi
   if [ "$arch" = "arm" ]; then
     if sed 's|//.*||' "$out_s" | grep -E "$simd_re"; then
       echo "ERROR: SIMD/FP register found in $out_s" >&2
@@ -243,6 +265,26 @@ emit_and_check() {
   local fn_count
   fn_count=$(grep -c ',@function$' "$out_s" || true)
   echo "OK $s_name ($(wc -l < "$out_s") lines, $fn_count functions, $(wc -c < "$out_o") B object, 0 undefined symbols)"
+
+  if [ "$verify_pinned" -eq 1 ]; then
+    local pinned_s="$formal/verified_asm/$s_name"
+    local pinned_aligns="$formal/verified_asm/$aligns_name"
+    if [ ! -f "$pinned_s" ]; then
+      echo "ERROR: pinned assembly $pinned_s not found" >&2
+      exit 1
+    fi
+    if ! cmp -s "$out_s" "$pinned_s"; then
+      echo "ERROR: regenerated $s_name differs from pinned $pinned_s:" >&2
+      diff -u "$pinned_s" "$out_s" | head -n 60 >&2 || true
+      exit 1
+    fi
+    if [ -f "$pinned_aligns" ] && ! cmp -s "$out_aligns" "$pinned_aligns"; then
+      echo "ERROR: regenerated $aligns_name differs from pinned $pinned_aligns:" >&2
+      diff -u "$pinned_aligns" "$out_aligns" | head -n 40 >&2 || true
+      exit 1
+    fi
+    echo "OK $s_name matches pinned formal/verified_asm/$s_name byte-for-byte"
+  fi
 }
 
 for s in "${schemes[@]}"; do
@@ -262,7 +304,8 @@ if [ "$(uname -s)" = "Linux" ]; then
 fi
 
 run_asm_kat() {
-  local label="$1" scheme="$2" sym="$3" checked_sym="$4" kat_dir="$5"
+  local label="$1" scheme="$2" kat_dir="$3"
+  shift 3
   local obj="$tmp/${scheme}_${host_arch}.o"
   [ -n "$host_arch" ] && [ -f "$obj" ] || return 0
 
@@ -270,32 +313,29 @@ run_asm_kat() {
   local objcopy
   objcopy=$(find_llvm_tool llvm-objcopy objcopy)
   cp "$obj" "$tmp/${scheme}_asm_test.o"
-  "$objcopy" \
-    --redefine-sym="${sym}=__asm_test_${sym}" \
-    --redefine-sym="${checked_sym}=__asm_test_${checked_sym}" \
-    "$tmp/${scheme}_asm_test.o"
-  "$objcopy" \
-    --keep-global-symbol="__asm_test_${sym}" \
-    --keep-global-symbol="__asm_test_${checked_sym}" \
-    "$tmp/${scheme}_asm_test.o"
+  local redef_args=() keep_args=()
+  for sym in "$@"; do
+    redef_args+=("--redefine-sym=${sym}=__asm_test_${sym}")
+    keep_args+=("--keep-global-symbol=__asm_test_${sym}")
+  done
+  "$objcopy" "${redef_args[@]}" "$tmp/${scheme}_asm_test.o"
+  "$objcopy" "${keep_args[@]}" "$tmp/${scheme}_asm_test.o"
   "$ar_bin" rcs "$tmp/lib${scheme}_asm_test.a" "$tmp/${scheme}_asm_test.o"
 
   cat > "$tmp/${scheme}_asm_kat_runner.rs"
-  rustc --edition=2024 -C opt-level=3 "$tmp/${scheme}_asm_kat_runner.rs" \
+  (cd "$tmp" && rustc --edition=2024 -C opt-level=3 "$tmp/${scheme}_asm_kat_runner.rs" \
     -L native="$tmp" -l static="${scheme}_asm_test" \
     -C link-arg=-Wl,--no-relax \
-    -o "$tmp/${scheme}_asm_kat_runner"
+    -o "$tmp/${scheme}_asm_kat_runner")
   "$tmp/${scheme}_asm_kat_runner" "$kat_dir"
 }
 
-run_asm_kat "4a" xmss xmss_verify xmss_verify_checked "$root/tests/lean_xmss" <<'EOF'
+run_asm_kat "4a" xmss "$root/tests/lean_xmss" xmss_verify <<'EOF'
 use std::ptr;
 
 unsafe extern "C" {
     #[link_name = "__asm_test_xmss_verify"]
-    fn xmss_verify(pk: *const u8, msg: *const u8, sig: *const u8) -> u64;
-    #[link_name = "__asm_test_xmss_verify_checked"]
-    fn xmss_verify_checked(pk: *const u8, pk_len: usize, msg: *const u8, msg_len: usize, sig: *const u8, sig_len: usize) -> i32;
+    fn xmss_verify(pk: *const u8, pk_len: usize, msg: *const u8, msg_len: usize, sig: *const u8, sig_len: usize) -> i32;
 }
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -309,8 +349,7 @@ fn main() {
     let pk = lines.next().unwrap();
     let sig = lines.next().unwrap();
     let msg: Vec<u8> = (0..40).map(|i| ((7 * i + 3) % 256) as u8).collect();
-    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), msg.as_ptr(), sig.as_ptr()) }, 1);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 40, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 0);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 0);
 
     let rejects = std::fs::read_to_string(format!("{dir}/known_answer_rejects.hex")).unwrap();
     let mut n_rejects = 0;
@@ -319,27 +358,26 @@ fn main() {
         let bytes = unhex(&rest.replace(' ', ""));
         let (rpk, rest) = bytes.split_at(40);
         let (rmsg, rsig) = rest.split_at(40);
-        assert_eq!(unsafe { xmss_verify(rpk.as_ptr(), rmsg.as_ptr(), rsig.as_ptr()) }, 0, "{name}");
-        assert_eq!(unsafe { xmss_verify_checked(rpk.as_ptr(), 40, rmsg.as_ptr(), 40, rsig.as_ptr(), 2264) }, 1, "{name}");
+        assert_eq!(unsafe { xmss_verify(rpk.as_ptr(), 40, rmsg.as_ptr(), 40, rsig.as_ptr(), 2264) }, 1, "{name}");
         n_rejects += 1;
     }
 
     let null = ptr::null();
-    assert_eq!(unsafe { xmss_verify_checked(null, 0, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 3);
-    assert_eq!(unsafe { xmss_verify_checked(null, 40, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 2);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 39, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 3);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 40, null, 0, sig.as_ptr(), 2264) }, 5);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 40, null, 40, sig.as_ptr(), 2264) }, 4);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 40, msg.as_ptr(), 41, sig.as_ptr(), 2264) }, 5);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 40, msg.as_ptr(), 40, null, 0) }, 7);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 40, msg.as_ptr(), 40, null, 2264) }, 6);
-    assert_eq!(unsafe { xmss_verify_checked(pk.as_ptr(), 40, msg.as_ptr(), 40, sig.as_ptr(), 2263) }, 7);
+    assert_eq!(unsafe { xmss_verify(null, 0, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 3);
+    assert_eq!(unsafe { xmss_verify(null, 40, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 2);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 39, msg.as_ptr(), 40, sig.as_ptr(), 2264) }, 3);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 40, null, 0, sig.as_ptr(), 2264) }, 5);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 40, null, 40, sig.as_ptr(), 2264) }, 4);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 41, sig.as_ptr(), 2264) }, 5);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 40, null, 0) }, 7);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 40, null, 2264) }, 6);
+    assert_eq!(unsafe { xmss_verify(pk.as_ptr(), 40, msg.as_ptr(), 40, sig.as_ptr(), 2263) }, 7);
 
     println!("assembled {}-arch XMSS machine code passed 1 valid + {n_rejects} reject KATs + 9 C-ABI checks", std::env::consts::ARCH);
 }
 EOF
 
-run_asm_kat "4b" vrf vrf_verify vrf_verify_checked "$root/tests/lean_vrf" <<'EOF'
+run_asm_kat "4b" vrf "$root/tests/lean_vrf" vrf_verify vrf_verify_checked <<'EOF'
 use std::ptr;
 
 unsafe extern "C" {

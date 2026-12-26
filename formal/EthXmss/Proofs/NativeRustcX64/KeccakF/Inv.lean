@@ -106,7 +106,7 @@ theorem allOf_imp {α : Type} {P Q : α → Prop} {l : List α} (h : ∀ a ∈ l
     exact ⟨h a List.mem_cons_self hl.1, ih (fun b hb => h b (List.mem_cons_of_mem a hb)) hl.2⟩
 
 theorem frame_toNat {m0 : MachineData} (h : StackOk m0 keccakFStack) :
-    (frame m0).toNat = (rspOf m0).toNat - 288 := by
+    (frame m0).toNat = (rspOf m0).toNat - 272 := by
   have := h.1
   simp only [frame, stackBelow, keccakFStack] at this ⊢
   rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; simp; omega)]
@@ -121,7 +121,7 @@ theorem frame_noWrap {m0 : MachineData} (h : StackOk m0 keccakFStack) :
   omega
 
 theorem frame_add (m0 : MachineData) :
-    frame m0 + BitVec.ofNat 64 288 = rspOf m0 := by
+    frame m0 + BitVec.ofNat 64 272 = rspOf m0 := by
   simp only [frame, stackBelow, keccakFStack]
   exact BitVec.sub_add_cancel _ _
 

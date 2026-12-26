@@ -1,24 +1,27 @@
 module
 
 import Kraken.X64.PrintATT
-import EthXmss.Asm.X64.Code.Xmss
-import EthXmss.Asm.X64.Code.XmssAlign
-import EthXmss.Asm.X64.Code.Xmss.XmssVerifyChecked
-import EthXmss.Asm.X64.Code.Common.Program
+import EthXmss.Asm.X64.Memcmp
+import EthXmss.Asm.X64.Memcpy
+import EthXmss.Asm.X64.Memset
+import EthXmss.Asm.X64.KeccakF
+import EthXmss.Asm.X64.Update
+import EthXmss.Asm.X64.Finalize
+import EthXmss.Asm.X64.Hash
+import EthXmss.Asm.X64.XmssVerify
+import EthXmss.Asm.X64.VerifyBytes
+import EthXmss.Asm.X64.Rodata
 
 /-!
 # `print-rustc-code-x64`
 
-`lake exe print-rustc-code-x64 xmss FILE.s` (or `xmss_wrapper_checked`, `common`)
-writes an ingested rustc program for x86-64 as an assembly file, each directive printed by Kraken's AT&T printer
-(`Kraken.X64.ATT.directive`). Sections and alignment are added: each function (a label
-not starting with `.L`) opens a section `.text.<name>`, as rustc's do, and each data label of `rodata`
-a section `.rodata.<label>` with rustc's alignment from its separate `Align` module. `Proofs/lean_sig_asm/ingest/faithful.sh`
-assembles the file and compares it with rustc's assembly, assembled. (AArch64's is `print-rustc-code-arm`,
-a separate executable: Kraken's two architectures declare the same root names.)
+Writes the ingested x86-64 leanXMSS verifier program (all 9 functions plus `.rodata`) using
+Kraken's AT&T printer (`Kraken.X64.ATT.directive`), so `formal/scripts/faithful.sh` can check
+byte-for-byte + relocation identity against `formal/verified_asm/xmss-verify-x86_64.s`.
 -/
 
-/-- The directives printed, each label for which `opens` gives a section directive opening it. -/
+open EthXmss.Asm.X64.Xmss
+
 def printWithSections (ds : Program) (opens : String → Option String) : Except String String := do
   let mut out := ""
   let mut opened := false
@@ -32,34 +35,28 @@ def printWithSections (ds : Program) (opens : String → Option String) : Except
     out := out ++ indent ++ Kraken.X64.ATT.directive d ++ "\n"
   return out
 
-/-- The assembly of `code`, whose last directives are `rodata`: a section `.text.<f>` at each label `f`
-not starting with `.L` before `rodata`, a section `.rodata.<l>` at each label `l` of `rodata`. -/
-def asmFile (code rodata : Program) (dataAlign : String → Nat) : Except String String := do
-  let n := code.length - rodata.length
-  unless code.drop n == rodata do throw "the program does not end with its data"
-  let text ← printWithSections (code.take n) fun l =>
+def allCode : Program :=
+  List.flatten [
+    Memcmp.code, Memcpy.code, Memset.code,
+    XmssVerify.code,
+    Update.code, KeccakF.code, Hash.code, Finalize.code, VerifyBytes.code
+  ]
+
+def asmFile : Except String String := do
+  let text ← printWithSections allCode fun l =>
     if l.startsWith ".L" then none else some s!"\t.section .text.{l},\"ax\",@progbits\n\t.p2align 4\n"
-  let data ← printWithSections rodata fun l =>
+  -- On x86-64, LLVM inlines `FRAME` (`data0Label`) as immediates, so only `data1Label` (Keccak RC) is reached.
+  let reachedRodata := rodata.dropWhile (· != .label data1Label)
+  let data ← printWithSections reachedRodata fun l =>
     some s!"\t.section .rodata.{l},\"a\",@progbits\n\t.p2align {dataAlign l}\n"
   return text ++ data
 
 public def main (args : List String) : IO UInt32 := do
-  if args == ["common-entries"] then
-    for l in [NativeRustcX64.Common.Memcpy.entryLabel, NativeRustcX64.Common.Memset.entryLabel,
-        NativeRustcX64.Common.KeccakF.entryLabel, NativeRustcX64.Common.Update.entryLabel,
-        NativeRustcX64.Common.Finalize.entryLabel, NativeRustcX64.Common.Hash.entryLabel] do
-      IO.println l
-    return 0
-  let prog? : Option (Program × Program × (String → Nat)) := match args with
-    | ["xmss", _] => some (NativeRustcX64.Xmss.code, NativeRustcX64.Xmss.rodata, NativeRustcX64.Xmss.dataAlign)
-    | ["xmss_wrapper_checked", _] => some (NativeRustcX64.Xmss.XmssVerifyChecked.code, [], fun _ => 0)
-    | ["common", _] => some (NativeRustcX64.Common.code, NativeRustcX64.Common.rodata, fun _ => 0)
-    | _ => none
-  match prog?, args with
-  | some (code, rodata, dataAlign), [_, path] =>
-    match asmFile code rodata dataAlign with
+  match args with
+  | [path] =>
+    match asmFile with
     | .ok s => IO.FS.writeFile path s; return 0
     | .error e => IO.eprintln e; return 1
-  | _, _ =>
-    IO.eprintln "usage: print-rustc-code-x64 ((xmss|xmss_wrapper_checked|common) FILE.s | common-entries)"
+  | _ =>
+    IO.eprintln "usage: print-rustc-code-x64 FILE.s"
     return 2

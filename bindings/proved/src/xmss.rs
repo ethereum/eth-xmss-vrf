@@ -35,8 +35,8 @@ pub enum RawVerifyResult {
 
 #[cfg(proved_asm)]
 unsafe extern "C" {
-    #[link_name = "__eth_xmss_proved_xmss_verify_checked"]
-    fn xmss_verify_checked(
+    #[link_name = "__eth_xmss_proved_xmss_verify"]
+    fn xmss_verify(
         pk: *const u8,
         pk_len: usize,
         msg: *const u8,
@@ -48,9 +48,9 @@ unsafe extern "C" {
 
 /// Verifies a leanXMSS signature over raw public key, message, and signature bytes.
 ///
-/// On Linux (`x86_64` and `aarch64`), this calls the formally verified `xmss_verify_checked`
-/// wrapper, which requires at least `7344` bytes of stack below the entry stack pointer on
-/// x86-64 (`7216` bytes on `AArch64`; `16 + xmssStackSize`).
+/// On Linux (`x86_64` and `aarch64`), this calls the formally verified `xmss_verify`
+/// entry point, which requires at least `3584` bytes of stack below the entry stack pointer on
+/// x86-64 (`3456` bytes on `AArch64`; `xmssStackSize`).
 #[must_use]
 pub fn verify_bytes(
     pk: &[u8; PUBLIC_KEY_LEN],
@@ -60,12 +60,12 @@ pub fn verify_bytes(
     #[cfg(proved_asm)]
     {
         // SAFETY: `pk`, `msg`, and `sig` are non-null pointers to 40, 40, and 2264 readable
-        // bytes respectively. `xmss_verify_checked` requires at least 7344 bytes of stack on
-        // x86-64 (7216 bytes on AArch64); standard OS thread stacks provide megabytes with a
+        // bytes respectively. `xmss_verify` requires at least 3584 bytes of stack on
+        // x86-64 (3456 bytes on AArch64); standard OS thread stacks provide megabytes with a
         // guard page (callers on tiny custom stacks without a guard page must reserve that
-        // much). `xmss_verify_checked` returns `0` on valid signatures and `1` on invalid ones.
+        // much). `xmss_verify` returns `0` on valid signatures and `1` on invalid ones.
         unsafe {
-            xmss_verify_checked(
+            xmss_verify(
                 pk.as_ptr(),
                 PUBLIC_KEY_LEN,
                 msg.as_ptr(),
@@ -98,7 +98,7 @@ pub fn verify(public_key: &PublicKey, message: &Message, signature: &Signature) 
 }
 
 /// Checks raw C-ABI pointer/length arguments and verifies a leanXMSS signature via the
-/// formally verified `xmss_verify_checked` wrapper on Linux (`x86_64` and `aarch64`).
+/// formally verified `xmss_verify` entry point on Linux (`x86_64` and `aarch64`).
 ///
 /// # Safety
 /// When `pk_len == 40`, `msg_len == 40`, `sig_len == 2264`, and all three pointers are
@@ -106,8 +106,8 @@ pub fn verify(public_key: &PublicKey, message: &Message, signature: &Signature) 
 /// which stay unchanged until the call returns (no other thread writes them), on every target.
 /// Otherwise the input pointers are never dereferenced.
 ///
-/// On Linux the caller must also provide at least `7344` bytes of stack below the entry stack
-/// pointer on x86-64 (`7216` bytes on `AArch64`; `16 + xmssStackSize`), and each of the three
+/// On Linux the caller must also provide at least `3584` bytes of stack below the entry stack
+/// pointer on x86-64 (`3456` bytes on `AArch64`; `xmssStackSize`), and each of the three
 /// buffers, as the proof of the Linux verifier assumes besides their being unchanged:
 /// - does not wrap around the end of the address space;
 /// - does not overlap that stack region below the entry stack pointer.
@@ -122,12 +122,12 @@ pub unsafe fn verify_raw(
 ) -> RawVerifyResult {
     #[cfg(proved_asm)]
     {
-        // SAFETY: `xmss_verify_checked` dereferences the pointers only after its own null and
+        // SAFETY: `xmss_verify` dereferences the pointers only after its own null and
         // length checks pass; then the `# Safety` contract of this function makes them point
         // to readable buffers of those lengths that stay unchanged, provides the stack it
         // needs and upholds the two other premises of its proof.
         RawVerifyResult::from_code(unsafe {
-            xmss_verify_checked(pk, pk_len, msg, msg_len, sig, sig_len)
+            xmss_verify(pk, pk_len, msg, msg_len, sig, sig_len)
         })
     }
     #[cfg(not(proved_asm))]
@@ -149,7 +149,7 @@ impl RawVerifyResult {
             5 => Self::MsgLen,
             6 => Self::SigNull,
             7 => Self::SigLen,
-            other => panic!("unexpected xmss_verify_checked status code: {other}"),
+            other => panic!("unexpected xmss_verify status code: {other}"),
         }
     }
 }

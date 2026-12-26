@@ -6,8 +6,7 @@ Internal C ABI, verified Linux XMSS/VRF assembly bridges, and language bindings 
 ## Verified Linux assembly
 
 On Linux `x86_64` and `aarch64`, all bindings verify leanXMSS signatures and leanVRF proofs using
-the formally verified assembly (`formal/verified_asm/signatures-{x86_64,aarch64}.s`,
-`formal/verified_asm/xmss-wrapper-{x86_64,aarch64}.s`, and
+the formally verified assembly (`formal/verified_asm/xmss-verify-{x86_64,aarch64}.s` and
 `formal/verified_asm/vrf-verify-{x86_64,aarch64}.s`, pinned by `formal/verified_asm/SHA256SUMS`
 and proved in [`formal/`](../formal/README.md)). Other targets fall back to the pure Rust verifiers
 in the root `eth-xmss-vrf` crate.

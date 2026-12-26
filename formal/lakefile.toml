@@ -32,36 +32,20 @@ rev = "v4.36.0"
 
 # Pinned assembly inputs inside `formal/verified_asm/` so `lake comparator`'s bwrap sandbox can read them.
 [[input_file]]
-name = "rustcArmInputs"
-path = "verified_asm/signatures-aarch64.s"
+name = "rustcArmXmssInputs"
+path = "verified_asm/xmss-verify-aarch64.s"
 
 [[input_file]]
-name = "rustcX64Inputs"
-path = "verified_asm/signatures-x86_64.s"
+name = "rustcX64XmssInputs"
+path = "verified_asm/xmss-verify-x86_64.s"
 
 [[input_file]]
-name = "rustcArmAligns"
-path = "verified_asm/signatures-aarch64.aligns"
+name = "rustcArmXmssAligns"
+path = "verified_asm/xmss-verify-aarch64.aligns"
 
 [[input_file]]
-name = "rustcX64Aligns"
-path = "verified_asm/signatures-x86_64.aligns"
-
-[[input_file]]
-name = "rustcArmXmssWrapperAligns"
-path = "verified_asm/xmss-wrapper-aarch64.aligns"
-
-[[input_file]]
-name = "rustcX64XmssWrapperAligns"
-path = "verified_asm/xmss-wrapper-x86_64.aligns"
-
-[[input_file]]
-name = "rustcArmXmssWrapperInputs"
-path = "verified_asm/xmss-wrapper-aarch64.s"
-
-[[input_file]]
-name = "rustcX64XmssWrapperInputs"
-path = "verified_asm/xmss-wrapper-x86_64.s"
+name = "rustcX64XmssAligns"
+path = "verified_asm/xmss-verify-x86_64.aligns"
 
 [[input_file]]
 name = "rustcArmVrfInputs"
@@ -104,40 +88,28 @@ globs = [
   "EthXmss.Model.Arm",
   "EthXmss.Elf.+",
   "EthXmss.Asm.Ingest.+",
-  "EthXmss.Asm.Arm.Rodata.Names",
-  "EthXmss.Asm.X64.Rodata.Names",
 ]
 
 [[lean_lib]]
 name = "EthXmssModelArmCode"
 roots = []
 globs = [
-  "EthXmss.Asm.Arm.Code.Common.+",
-  "EthXmss.Asm.Arm.Code.Xmss",
-  "EthXmss.Asm.Arm.Code.Xmss.+",
-  "EthXmss.Asm.Arm.Code.XmssAlign",
+  "EthXmss.Asm.Arm.+",
 ]
 needs = [
-  "@/rustcArmInputs",
-  "@/rustcArmAligns",
-  "@/rustcArmXmssWrapperInputs",
-  "@/rustcArmXmssWrapperAligns",
+  "@/rustcArmXmssInputs",
+  "@/rustcArmXmssAligns",
 ]
 
 [[lean_lib]]
 name = "EthXmssModelX64Code"
 roots = []
 globs = [
-  "EthXmss.Asm.X64.Code.Common.+",
-  "EthXmss.Asm.X64.Code.Xmss",
-  "EthXmss.Asm.X64.Code.Xmss.+",
-  "EthXmss.Asm.X64.Code.XmssAlign",
+  "EthXmss.Asm.X64.+",
 ]
 needs = [
-  "@/rustcX64Inputs",
-  "@/rustcX64Aligns",
-  "@/rustcX64XmssWrapperInputs",
-  "@/rustcX64XmssWrapperAligns",
+  "@/rustcX64XmssInputs",
+  "@/rustcX64XmssAligns",
 ]
 
 # ---- Proof libraries ----
@@ -163,26 +135,15 @@ globs = [
   "EthXmss.Proofs.XmssAsm.Arm",
   "EthXmss.Proofs.Native.+",
   "EthXmss.Proofs.NativeRustc.+",
-  "EthXmss.Proofs.NativeRustcArm.Callees",
-  "EthXmss.Proofs.NativeRustcArm.Hasher.+",
-  "EthXmss.Proofs.NativeRustcArm.InlineTh.+",
   "EthXmss.Proofs.NativeRustcArm.KeccakF.+",
-  "EthXmss.Proofs.NativeRustcArm.Mem.+",
-  "EthXmss.Proofs.NativeRustcArm.Rodata",
-  "EthXmss.Proofs.NativeRustcArm.Spec.+",
-  "EthXmss.Proofs.NativeRustcArm.XmssVerifyChecked.+",
-  "EthXmss.Proofs.NativeRustcArm.Xmss",
-  "EthXmss.Proofs.NativeRustcArm.XmssVerify.+",
-  "EthXmss.Proofs.NativeRustcX64.Callees",
-  "EthXmss.Proofs.NativeRustcX64.Hasher.+",
-  "EthXmss.Proofs.NativeRustcX64.InlineTh.+",
+  "EthXmss.Proofs.NativeRustcArm.Mem.Common",
+  "EthXmss.Proofs.NativeRustcArm.Spec.Keccak",
   "EthXmss.Proofs.NativeRustcX64.KeccakF.+",
-  "EthXmss.Proofs.NativeRustcX64.Mem.+",
-  "EthXmss.Proofs.NativeRustcX64.Rodata",
-  "EthXmss.Proofs.NativeRustcX64.Spec.+",
-  "EthXmss.Proofs.NativeRustcX64.XmssVerifyChecked.+",
-  "EthXmss.Proofs.NativeRustcX64.Xmss",
-  "EthXmss.Proofs.NativeRustcX64.XmssVerify.+",
+  "EthXmss.Proofs.NativeRustcX64.Mem.Common",
+  "EthXmss.Proofs.NativeRustcX64.Spec.Keccak",
+  "EthXmss.Proofs.Common.+",
+  "EthXmss.Proofs.X64.+",
+  "EthXmss.Proofs.Arm.+",
 ]
 
 # ---- Comparator challenges ----

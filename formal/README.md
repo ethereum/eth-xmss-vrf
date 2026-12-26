@@ -32,9 +32,10 @@ other dependencies):
   1. `SpecEquiv.verify_eq_spec` — `(leanXMSS.Spec.scheme b).verify` from `ethereum/lean-xmss-specs`
      (`v0.2`) agrees with `LeanXmss.verify` for every pruning height `b ≤ 32` under concrete
      `Keccak-f[1600]`.
-  2. `XmssAsm.{X64,Arm}.xmss_verify`, `xmss_verify_checked` — memory-confined and full-memory
-     functional correctness, write framing, and System V / AAPCS64 ABI preservation of the core
-     verifier and the C-ABI `xmss_verify_checked` entry point used by all bindings.
+  2. `XmssAsm.{X64,Arm}.xmss_verify` — memory-confined and full-memory functional correctness,
+     write framing (3,584 B stack on x86-64, 3,456 B on AArch64), invalid-argument error codes
+     (`2..7`), and System V / AAPCS64 ABI preservation of the single C-ABI `xmss_verify` entry
+     point used by all bindings.
   3. `XmssAsm.{X64,Arm}.linked_elf_verify_confined` — any raw ELF64 binary accepted by
      `verify{X64,Arm}Elf` satisfies the confined verification theorems.
 - **`EthXmss/Spec/`** — pure Lean verifier specification (`LeanXmss.verify`).
@@ -47,15 +48,16 @@ other dependencies):
   validators (`verifyX64Elf`, `verifyArmElf`, `mkX64Host`, `mkArmHost`).
 - **`EthXmss/Statements/`** — all headline theorem statements (`SpecEquiv.lean`, `CAbi.lean`,
   `{X64,BinaryX64,Arm,BinaryArm}.lean`).
-- **`EthXmss/Proofs/`** — all proofs (`SpecEquiv.lean`, `XmssAsm/`, `Elf/`, `Fast/`, `Native*`,
-  and verification CLIs in `Cli/`).
+- **`EthXmss/Proofs/`** — all proofs (`SpecEquiv.lean`, `Common/`, `X64/`, `Arm/`, `XmssAsm/`,
+  `Elf/`, and verification CLIs in `Cli/`).
 - **`verified_asm/`** — pinned rustc 1.99.1 assembly artifacts (`SHA256SUMS`: XMSS
-  `signatures-{x86_64,aarch64}.s`, `xmss-wrapper-{x86_64,aarch64}.s`, and VRF
-  `vrf-verify-{x86_64,aarch64}.s`), plus [`verified_asm/xmss_entry.rs`](verified_asm/xmss_entry.rs),
+  `xmss-verify-{x86_64,aarch64}.s` and VRF `vrf-verify-{x86_64,aarch64}.s`), plus
+  [`verified_asm/xmss_entry.rs`](verified_asm/xmss_entry.rs),
   [`verified_asm/vrf_entry.rs`](verified_asm/vrf_entry.rs) (sharing
-  [`verified_asm/runtime.rs`](verified_asm/runtime.rs)), and
-  [`scripts/gen-asm.sh`](scripts/gen-asm.sh) to emit clean scalar x86-64 and AArch64 assembly
-  directly from `eth-xmss-vrf` in zero-dependency `no_std` mode.
+  [`verified_asm/runtime.rs`](verified_asm/runtime.rs)),
+  [`scripts/gen-asm.sh`](scripts/gen-asm.sh), and [`Dockerfile.asm`](Dockerfile.asm) to
+  reproducibly emit and verify scalar x86-64 and AArch64 assembly directly from `eth-xmss-vrf`
+  in zero-dependency `no_std` mode.
 
 ### `EthVRF/`
 
@@ -87,7 +89,7 @@ other dependencies):
 2. **Ingest faithfulness** ([`scripts/faithful.sh`](scripts/faithful.sh)):
    Kraken re-prints the ingested Lean programs (`print-rustc-code-{x64,arm}` and
    `print-vrf-code-{x64,arm}`), assembles both the re-printed assembly and
-   `verified_asm/{signatures,xmss-wrapper,vrf-verify}-{x86_64,aarch64}.s` with `clang`, and
+   `verified_asm/{xmss-verify,vrf-verify}-{x86_64,aarch64}.s` with `clang`, and
    checks byte-for-byte and relocation equality via `compare.py`.
 3. **Known-answer tests** (`check-xmss-bytes-kat` & `check-vrf-kat`): cross-checks `LeanXmss.verify`
    and `LeanVrf.{publicKeyBytes, proveBytes, verifyBytes}` against
@@ -96,12 +98,17 @@ other dependencies):
 4. **Linked-ELF verification** (`check-linked-elf-{xmss,vrf}-{x64,arm}`): pure Lean ELF64 parser
    and x86-64/AArch64 instruction decoder that verifies the compiled `libeth_xmss_vrf_native.so`,
    Python extension `.so`, and Node.js `.node` addon directly from raw bytes.
+5. **Reproducible Rust-to-assembly check** ([`scripts/gen-asm.sh`](scripts/gen-asm.sh) &
+   [`Dockerfile.asm`](Dockerfile.asm)): `gen-asm.sh --scheme xmss --verify-pinned` compiles
+   `src/xmss/verify.rs` + `formal/verified_asm/xmss_entry.rs` with pinned `rustc 1.99.1` and
+   `--remap-path-prefix` and asserts byte-for-byte equality against the committed
+   `verified_asm/xmss-verify-{x86_64,aarch64}.{s,aligns}`.
 
-> Note: `verified_asm/{signatures,xmss-wrapper,vrf-verify}-{x86_64,aarch64}.s` are pinned
+> Note: `verified_asm/{xmss-verify,vrf-verify}-{x86_64,aarch64}.s` are pinned
 > rustc 1.99.1 fat-LTO artifacts (compiled without SIMD/FP registers because Kraken models
 > general-purpose registers only). Changing the Rust verifiers does not automatically re-prove new
 > assembly — updating `verified_asm/*.s` requires updating the corresponding basic-block proofs in
-> `EthXmss/Proofs/NativeRustc{X64,Arm}/` or `EthVRF/Proofs/{X64,Arm}/`.
+> `EthXmss/Proofs/{X64,Arm}/` or `EthVRF/Proofs/{X64,Arm}/`.
 
 ## Running the Proofs
 
