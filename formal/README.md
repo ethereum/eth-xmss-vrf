@@ -49,39 +49,59 @@ other dependencies):
   `{X64,BinaryX64,Arm,BinaryArm}.lean`).
 - **`EthXmss/Proofs/`** — all proofs (`SpecEquiv.lean`, `XmssAsm/`, `Elf/`, `Fast/`, `Native*`,
   and verification CLIs in `Cli/`).
-- **`verified_asm/`** — pinned rustc 1.99.1 assembly artifacts (`SHA256SUMS`).
+- **`verified_asm/`** — pinned rustc 1.99.1 assembly artifacts (`SHA256SUMS`: XMSS
+  `signatures-{x86_64,aarch64}.s`, `xmss-wrapper-{x86_64,aarch64}.s`, and VRF
+  `vrf-verify-{x86_64,aarch64}.s`), plus [`verified_asm/xmss_entry.rs`](verified_asm/xmss_entry.rs),
+  [`verified_asm/vrf_entry.rs`](verified_asm/vrf_entry.rs) (sharing
+  [`verified_asm/runtime.rs`](verified_asm/runtime.rs)), and
+  [`scripts/gen-asm.sh`](scripts/gen-asm.sh) to emit clean scalar x86-64 and AArch64 assembly
+  directly from `eth-xmss-vrf` in zero-dependency `no_std` mode.
 
 ### `EthVRF/`
 
 - **`EthVRF/Spec/`** — executable Lean 4 specification of leanVRF over SHAKE256
   ([`Shake.lean`](EthVRF/Spec/Shake.lean), [`LeanVrf.lean`](EthVRF/Spec/LeanVrf.lean)), matching
   [`doc/lean_vrf/main.tex`](../doc/lean_vrf/main.tex) and `src/vrf/mod.rs`.
-- **`EthVRF/Statements/Correctness.lean`** & **[`EthVRF/Challenge/Correctness.lean`](EthVRF/Challenge/Correctness.lean)** (`comparator-vrf.json`) — states `LeanVrf.VerifyProveCorrect` (for every seed, every pruned or full slot range `[first, last]` within `0..2^32 - 1`, and every `slot ∈ [first, last]`, `verifyBytes` accepts `proveBytes` against `publicKeyBytes`).
-- **`EthVRF/Proofs/`** — proves `LeanVrf.verify_prove_correct` (checked by `lake comparator --config comparator-vrf.json`) and provides `check-vrf-kat`, which cross-checks `publicKeyBytes`, `proveBytes`, and `verifyBytes` against all 15 shared vectors in `tests/lean_vrf/`.
+- **`EthVRF/Asm/`** — ingested x86-64 and AArch64 programs from `verified_asm/vrf-verify-{x86_64,aarch64}.s`,
+  reusing `EthXmss.Asm.Ingest.*` and cross-checked byte-for-byte by [`scripts/faithful.sh`](scripts/faithful.sh).
+- **`EthVRF/Statements/`** & **[`EthVRF/Challenge/`](EthVRF/Challenge/)** (`comparator-vrf.json`,
+  `comparator-vrf-x64.json`, `comparator-vrf-arm.json`) — states and challenges:
+  1. `LeanVrf.verify_prove_correct` — for every seed, every pruned or full slot range `[first, last]`
+     within `0..2^32 - 1`, and every `slot ∈ [first, last]`, `verifyBytes` accepts `proveBytes`
+     against `publicKeyBytes`.
+  2. `VrfAsm.{X64,Arm}.vrf_verify`, `vrf_verify_checked` — memory-confined and full-memory
+     functional correctness against `LeanVrf.verify` (for all 64-bit slots), write framing, and
+     System V / AAPCS64 ABI preservation of the core verifier and C-ABI entry point.
+  3. `VrfAsm.{X64,Arm}.linked_elf_verify_confined` — any raw ELF64 binary accepted by
+     `verify{X64,Arm}Elf` satisfies the confined VRF verification theorems.
+- **`EthVRF/Proofs/`** — proves `LeanVrf.verify_prove_correct` and the x86-64 / AArch64 assembly
+  and linked-ELF theorems (`EthVRF/Proofs/{Common,X64,Arm,VrfAsm}/`), plus CLIs (`check-vrf-kat`,
+  `print-vrf-code-{x64,arm}`, `check-linked-elf-vrf-{x64,arm}`).
 
 ## How the Pinned Assembly Is Checked
 
-1. **Comparator check** (`lake comparator --config comparator-{spec,x64,arm,vrf}.json`): sandboxed
-   check of [`EthXmss/Challenge/`](EthXmss/Challenge/) and
-   [`EthVRF/Challenge/Correctness.lean`](EthVRF/Challenge/Correctness.lean) against the proof
-   modules for statement equality, axioms, and kernel acceptance.
+1. **Comparator check** (`lake comparator --config comparator-{spec,x64,arm,vrf,vrf-x64,vrf-arm}.json`):
+   sandboxed check of [`EthXmss/Challenge/`](EthXmss/Challenge/) and
+   [`EthVRF/Challenge/`](EthVRF/Challenge/) against the proof modules for statement equality,
+   axioms, and kernel acceptance.
 2. **Ingest faithfulness** ([`scripts/faithful.sh`](scripts/faithful.sh)):
-   Kraken re-prints the ingested Lean programs (`print-rustc-code-{x64,arm}`), assembles both the
-   re-printed assembly and `verified_asm/{signatures,xmss-wrapper}-{x86_64,aarch64}.s` with `clang`, and
+   Kraken re-prints the ingested Lean programs (`print-rustc-code-{x64,arm}` and
+   `print-vrf-code-{x64,arm}`), assembles both the re-printed assembly and
+   `verified_asm/{signatures,xmss-wrapper,vrf-verify}-{x86_64,aarch64}.s` with `clang`, and
    checks byte-for-byte and relocation equality via `compare.py`.
 3. **Known-answer tests** (`check-xmss-bytes-kat` & `check-vrf-kat`): cross-checks `LeanXmss.verify`
    and `LeanVrf.{publicKeyBytes, proveBytes, verifyBytes}` against
    [`tests/lean_xmss/`](../tests/lean_xmss/) (23 vectors) and
    [`tests/lean_vrf/`](../tests/lean_vrf/) (15 vectors).
-4. **Linked-ELF verification** (`check-linked-elf-xmss-{x64,arm}`): pure Lean ELF64 parser and
-   x86-64/AArch64 instruction decoder that verifies the compiled `libeth_xmss_vrf_native.so` directly
-   from raw bytes.
+4. **Linked-ELF verification** (`check-linked-elf-{xmss,vrf}-{x64,arm}`): pure Lean ELF64 parser
+   and x86-64/AArch64 instruction decoder that verifies the compiled `libeth_xmss_vrf_native.so`,
+   Python extension `.so`, and Node.js `.node` addon directly from raw bytes.
 
-> Note: `verified_asm/signatures-{x86_64,aarch64}.s` and `verified_asm/xmss-wrapper-{x86_64,aarch64}.s` are pinned
+> Note: `verified_asm/{signatures,xmss-wrapper,vrf-verify}-{x86_64,aarch64}.s` are pinned
 > rustc 1.99.1 fat-LTO artifacts (compiled without SIMD/FP registers because Kraken models
-> general-purpose registers only). Changing the Rust verifier does not automatically re-prove new
+> general-purpose registers only). Changing the Rust verifiers does not automatically re-prove new
 > assembly — updating `verified_asm/*.s` requires updating the corresponding basic-block proofs in
-> `Proofs/lean_sig_asm/`.
+> `EthXmss/Proofs/NativeRustc{X64,Arm}/` or `EthVRF/Proofs/{X64,Arm}/`.
 
 ## Running the Proofs
 

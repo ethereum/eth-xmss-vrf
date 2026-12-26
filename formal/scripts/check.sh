@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Verifies all leanXMSS formal proofs and executable gates:
+# Verifies all leanXMSS and leanVRF formal proofs and executable gates:
 #   1. Verify `formal/verified_asm/SHA256SUMS` (pinned assembly files match their hashes)
 #   2. Fetch Mathlib cache and build `EthXmssProofs`, `EthVrfProofs`, challenges, and CLIs
 #   3. Run `lake comparator` (sandboxed statement, axiom, and kernel check of
-#      `EthXmss/Challenge/{SpecEquiv,X64,Arm}.lean` and `EthVRF/Challenge/Correctness.lean`)
+#      `EthXmss/Challenge/{SpecEquiv,X64,Arm}.lean` and `EthVRF/Challenge/{Correctness,X64,Arm}.lean`)
 #   4. Run `check-xmss-bytes-kat` and `check-vrf-kat` against `tests/{lean_xmss,lean_vrf}/`
 #   5. Run `scripts/faithful.sh` (Kraken's printed programs assemble identically to `formal/verified_asm/*.s`)
-#   6. Verify linked ELF binaries (`check-linked-elf-xmss-{x64,arm}`)
+#   6. Verify linked ELF binaries (`check-linked-elf-{xmss,vrf}-{x64,arm}`)
 #
 # Usage:
 #   ./formal/scripts/check.sh [--x64-so PATH]... [--arm-so PATH]... [--require-linked-elf]
@@ -25,26 +25,11 @@ skip_comparator=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --x64-so)
-      x64_sos+=("${2:?--x64-so requires a path}")
-      shift 2
-      ;;
-    --arm-so)
-      arm_sos+=("${2:?--arm-so requires a path}")
-      shift 2
-      ;;
-    --require-linked-elf)
-      require_linked_elf=1
-      shift
-      ;;
-    --clean-cache)
-      clean_cache=1
-      shift
-      ;;
-    --skip-comparator)
-      skip_comparator=1
-      shift
-      ;;
+    --x64-so)             x64_sos+=("${2:?--x64-so requires a path}"); shift 2 ;;
+    --arm-so)             arm_sos+=("${2:?--arm-so requires a path}"); shift 2 ;;
+    --require-linked-elf) require_linked_elf=1; shift ;;
+    --clean-cache)        clean_cache=1; shift ;;
+    --skip-comparator)    skip_comparator=1; shift ;;
     *)
       echo "usage: $0 [--x64-so PATH] [--arm-so PATH] [--require-linked-elf] [--clean-cache] [--skip-comparator]" >&2
       exit 2
@@ -69,89 +54,76 @@ echo "=== 2. Fetch Mathlib cache and build formal proofs + CLIs ==="
   if [ "$clean_cache" -eq 1 ]; then
     rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/mathlib"
   fi
-  lake build EthXmssProofs EthXmssChallenge EthVrfProofs EthVrfChallenge check-xmss-bytes-kat check-vrf-kat check-linked-elf-xmss-x64 check-linked-elf-xmss-arm
+  lake build EthXmssProofs EthXmssChallenge EthVrfProofs EthVrfChallenge \
+    check-xmss-bytes-kat check-vrf-kat \
+    check-linked-elf-xmss-x64 check-linked-elf-xmss-arm \
+    check-linked-elf-vrf-x64 check-linked-elf-vrf-arm
 )
 
 if [ "$skip_comparator" -eq 0 ]; then
-  echo "=== 3. Run lake comparator (SpecEquiv, X64, Arm, VRF) ==="
+  echo "=== 3. Run lake comparator (XMSS: SpecEquiv/X64/Arm; VRF: Correctness/X64/Arm) ==="
   (
     cd "$formal"
-    lake comparator --config comparator-spec.json
-    lake comparator --config comparator-x64.json
-    lake comparator --config comparator-arm.json
-    lake comparator --config comparator-vrf.json
+    for cfg in comparator-spec.json comparator-x64.json comparator-arm.json \
+               comparator-vrf.json comparator-vrf-x64.json comparator-vrf-arm.json; do
+      lake comparator --config "$cfg"
+    done
   )
 fi
 
-echo "=== 4a. Run check-xmss-bytes-kat ==="
 kat_log=$(mktemp)
 trap 'rm -f "$kat_log"' EXIT
-(cd "$formal" && ./.lake/build/bin/check-xmss-bytes-kat "$root/tests/lean_xmss") | tee "$kat_log"
-expected_kat="summary: 23 fixed-size vectors checked (1 valid, 22 invalid), 0 mismatches"
-if [ "$(tail -n 1 "$kat_log")" != "$expected_kat" ]; then
-  echo "ERROR: check-xmss-bytes-kat summary mismatch (expected: $expected_kat)" >&2
-  exit 1
-fi
 
-echo "=== 4b. Run check-vrf-kat ==="
-(cd "$formal" && ./.lake/build/bin/check-vrf-kat "$root/tests/lean_vrf") | tee "$kat_log"
-expected_vrf_kat="summary: 15 leanVRF vectors checked (4 valid, 11 invalid), 0 mismatches"
-if [ "$(tail -n 1 "$kat_log")" != "$expected_vrf_kat" ]; then
-  echo "ERROR: check-vrf-kat summary mismatch (expected: $expected_vrf_kat)" >&2
-  exit 1
-fi
+run_kat_check() {
+  local label="$1" bin="$2" dir="$3" expected="$4"
+  echo "=== $label. Run $bin ==="
+  (cd "$formal" && "./.lake/build/bin/$bin" "$dir") | tee "$kat_log"
+  if [ "$(tail -n 1 "$kat_log")" != "$expected" ]; then
+    echo "ERROR: $bin summary mismatch (expected: $expected)" >&2
+    exit 1
+  fi
+}
+
+run_kat_check "4a" check-xmss-bytes-kat "$root/tests/lean_xmss" \
+  "summary: 23 fixed-size vectors checked (1 valid, 22 invalid), 0 mismatches"
+run_kat_check "4b" check-vrf-kat "$root/tests/lean_vrf" \
+  "summary: 15 leanVRF vectors checked (4 valid, 11 invalid), 0 mismatches"
 
 echo "=== 5. Run scripts/faithful.sh ==="
 "$here/faithful.sh"
 
 checked_elf=0
-x64_checker="$formal/.lake/build/bin/check-linked-elf-xmss-x64"
-arm_checker="$formal/.lake/build/bin/check-linked-elf-xmss-arm"
+verify_elf_pair() {
+  local label="$1" arch="$2" bin="$3"
+  echo "=== $label (XMSS + VRF): $bin ==="
+  "$formal/.lake/build/bin/check-linked-elf-xmss-$arch" "$bin"
+  "$formal/.lake/build/bin/check-linked-elf-vrf-$arch" "$bin"
+  checked_elf=1
+}
 
-if [ "${#x64_sos[@]}" -gt 0 ]; then
-  for so in "${x64_sos[@]}"; do
-    echo "=== 6. Verify linked x86_64 binary: $so ==="
-    "$x64_checker" "$so"
-    checked_elf=1
-  done
-fi
-if [ "${#arm_sos[@]}" -gt 0 ]; then
-  for so in "${arm_sos[@]}"; do
-    echo "=== 6. Verify linked aarch64 binary: $so ==="
-    "$arm_checker" "$so"
-    checked_elf=1
-  done
-fi
+for so in "${x64_sos[@]}"; do verify_elf_pair "6. Verify linked x86_64 binary" x64 "$so"; done
+for so in "${arm_sos[@]}"; do verify_elf_pair "6. Verify linked aarch64 binary" arm "$so"; done
 
 if [ "${#x64_sos[@]}" -eq 0 ] && [ "${#arm_sos[@]}" -eq 0 ] && [ "$(uname -s)" = "Linux" ]; then
   case "$(uname -m)" in
-    x86_64)  checker="$x64_checker"; node_glob="*linux-x64*.node" ;;
-    aarch64) checker="$arm_checker"; node_glob="*linux-arm64*.node" ;;
-    *)       checker=""; node_glob="" ;;
+    x86_64)  host_arch="x64"; node_glob="*linux-x64*.node" ;;
+    aarch64) host_arch="arm"; node_glob="*linux-arm64*.node" ;;
+    *)       host_arch="";    node_glob="" ;;
   esac
-  if [ -n "$checker" ]; then
-    so="$root/bindings/target/release/libeth_xmss_vrf_native.so"
-    if [ -f "$so" ]; then
-      echo "=== 6a. Verify linked native shared library ==="
-      "$checker" "$so"
-      checked_elf=1
-    else
-      echo "SKIP: $so not built"
-    fi
-    py_so="$root/bindings/target/release/libeth_xmss_vrf.so"
-    if [ -f "$py_so" ]; then
-      echo "=== 6b. Verify linked Python extension ==="
-      "$checker" "$py_so"
-      checked_elf=1
-    else
-      echo "SKIP: $py_so not built"
-    fi
-    for node_bin in "$root"/bindings/node/$node_glob; do
-      if [ -f "$node_bin" ]; then
-        echo "=== 6c. Verify linked Node.js addon ==="
-        "$checker" "$node_bin"
-        checked_elf=1
+  if [ -n "$host_arch" ]; then
+    for entry in \
+      "6a. Verify linked native shared library:$root/bindings/target/release/libeth_xmss_vrf_native.so" \
+      "6b. Verify linked Python extension:$root/bindings/target/release/libeth_xmss_vrf.so"; do
+      label="${entry%%:*}"
+      so="${entry#*:}"
+      if [ -f "$so" ]; then
+        verify_elf_pair "$label" "$host_arch" "$so"
+      else
+        echo "SKIP: $so not built"
       fi
+    done
+    for node_bin in "$root"/bindings/node/$node_glob; do
+      [ -f "$node_bin" ] && verify_elf_pair "6c. Verify linked Node.js addon" "$host_arch" "$node_bin"
     done
   fi
 fi

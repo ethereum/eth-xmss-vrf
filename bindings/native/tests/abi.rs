@@ -219,6 +219,10 @@ fn native_abi_vrf_proves_and_verifies() {
             exv_vrf_verify(pk.as_ptr(), pk.len(), 150, proof.as_ptr(), proof.len() - 1),
             ERROR
         );
+        assert_eq!(exv_vrf_verify(ptr::null(), 40, 150, proof.as_ptr(), proof.len()), ERROR);
+        assert_eq!(exv_vrf_verify(pk.as_ptr(), 39, 150, proof.as_ptr(), proof.len()), ERROR);
+        assert_eq!(exv_vrf_verify(pk.as_ptr(), 40, 150, ptr::null(), proof.len()), ERROR);
+        assert_eq!(exv_vrf_verify(ptr::null(), 0, 150, ptr::null(), 0), ERROR);
 
         let mut buf = ExvBuffer::default();
         assert_eq!(exv_vrf_secret_key_cache_to_bytes(key, &mut buf), OK);

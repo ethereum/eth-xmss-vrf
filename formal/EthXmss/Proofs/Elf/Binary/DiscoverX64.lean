@@ -223,6 +223,20 @@ def findX64FuncInLoads (elf : File) (prog : Program) (fnMap : List (String × Na
   | [va] => some va
   | _ => none
 
+/-- Whether the bytes at `va` decode to `prog`, with its own branch targets and GOT slots. -/
+def x64ProgramAt (elf : File) (va : Nat) (prog : Program) : Bool :=
+  match scanX64Func elf va prog with
+  | .error _ => false
+  | .ok (szs, _, gots, _) =>
+    match elf.vaddrToSlice va (szs.foldl (· + ·) 0) with
+    | none => false
+    | some slice =>
+      let localLabels := x64ProgramLabels va prog szs
+      match matchX64Program slice va prog (fun l => (localLabels.find? (fun p => p.1 == l)).map (·.2))
+          (fun l => (gots.find? (fun p => p.1 == l)).map (·.2)) (fun _ => true) with
+      | .ok _ => true
+      | .error _ => false
+
 /-- Discover candidate virtual addresses, instruction sizes, `.rodata` addresses, and GOT slots
 directly from a linked x86-64 ELF binary (using `.symtab`, `entryHints`, call-graph decoding, and
 `PF_X && !PF_W` segment scanning for stripped binaries). Unverified until passed to `verifyX64Elf`. -/
@@ -230,10 +244,13 @@ def discoverX64ElfLayout (spec : X64ElfSpec) (elfBytes : ByteArray)
     (entryHints : List (String × Nat) := []) : Except String X64ElfLayout := do
   let elf ← NativeRustc.Binary.Elf64.parse elfBytes
   let mut fnMap : List (String × Nat) := entryHints
-  for (name, _) in spec.codeFns do
+  -- Seed from uniquely prefixed proved entry symbols first so call-graph traversal discovers
+  -- the exact callees (avoiding `.symtab` collisions on local `memcpy`/`memset` across schemes).
+  for (name, prog) in spec.codeFns do
     if (fnMap.find? (fun p => p.1 == name)).isNone then
-      if let some sym := elf.findSym ("__eth_xmss_proved_" ++ name) <|> elf.findSym name then
-        fnMap := (name, sym.value) :: fnMap
+      if let some sym := elf.findSym ("__eth_xmss_proved_" ++ name) <|> elf.findSym ("__eth_vrf_proved_" ++ name) then
+        if x64ProgramAt elf sym.value prog then
+          fnMap := (name, sym.value) :: fnMap
   let mut sizeMap : List (String × List Nat) := []
   let mut gotMap : List (Label × Nat) := []
   let mut roMap : List (Label × Nat) := []
@@ -261,6 +278,14 @@ def discoverX64ElfLayout (spec : X64ElfSpec) (elfBytes : ByteArray)
                 rMap := (rlbl, rva) :: rMap
     pure (fMap, sMap, gMap, rMap)
   (fnMap, sizeMap, gotMap, roMap) ← scanKnown fnMap sizeMap gotMap roMap
+  -- Fallback: check unprefixed `.symtab` symbols for any still-unlocated functions, accepting
+  -- only addresses whose bytes match `prog`.
+  for (name, prog) in spec.codeFns do
+    if (fnMap.find? (fun p => p.1 == name)).isNone then
+      if let some sym := elf.findSym name then
+        if x64ProgramAt elf sym.value prog then
+          fnMap := (name, sym.value) :: fnMap
+          (fnMap, sizeMap, gotMap, roMap) ← scanKnown fnMap sizeMap gotMap roMap
   -- Stripped-binary fallback: scan `PF_X && !PF_W` `PT_LOAD` segments for any still-unlocated
   -- functions (largest functions first, e.g. `sphincs_verify`, so callees are resolved before wrappers).
   for (name, prog) in spec.codeFns do
@@ -289,20 +314,6 @@ def checkLinkedElfX64 (spec : X64ElfSpec) (elfBytes : ByteArray)
   let lay ← discoverX64ElfLayout spec elfBytes entryHints
   verifyX64Elf spec elfBytes lay
   pure lay
-
-/-- Whether the bytes at `va` decode to `prog`, with its own branch targets and GOT slots. -/
-def x64ProgramAt (elf : File) (va : Nat) (prog : Program) : Bool :=
-  match scanX64Func elf va prog with
-  | .error _ => false
-  | .ok (szs, _, gots, _) =>
-    match elf.vaddrToSlice va (szs.foldl (· + ·) 0) with
-    | none => false
-    | some slice =>
-      let localLabels := x64ProgramLabels va prog szs
-      match matchX64Program slice va prog (fun l => (localLabels.find? (fun p => p.1 == l)).map (·.2))
-          (fun l => (gots.find? (fun p => p.1 == l)).map (·.2)) (fun _ => true) with
-      | .ok _ => true
-      | .error _ => false
 
 /-- Whether the bytes at `va` are the wrapper of another scheme: they decode to a program of
 `others` (`x64ProgramAt`) that makes at least one call whose target the file fixes (a direct call,

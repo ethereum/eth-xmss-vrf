@@ -166,7 +166,7 @@ fn xmss_verify(
     let public_key = xmss::PublicKey::from_bytes(public_key).map_err(api_error)?;
     let message: xmss::Message = fixed(message, "message")?;
     let signature = xmss::Signature::from_bytes(signature).map_err(api_error)?;
-    match native(py, move || proved_xmss::verify(&public_key, &message, &signature))? {
+    match native(py, move || proved::xmss::verify(&public_key, &message, &signature))? {
         Ok(()) => Ok(true),
         Err(Error::VerificationFailed { .. }) => Ok(false),
         Err(error) => Err(api_error(error)),
@@ -267,7 +267,7 @@ impl PyVrfSecretKey {
 fn vrf_verify(py: Python<'_>, public_key: &[u8], slot: u64, proof: &[u8]) -> PyResult<bool> {
     let public_key = vrf::PublicKey::from_bytes(public_key).map_err(api_error)?;
     let proof = vrf::Proof::from_bytes(proof).map_err(api_error)?;
-    match native(py, move || public_key.verify(slot, &proof))? {
+    match native(py, move || proved::vrf::verify(&public_key, slot, &proof))? {
         Ok(_) => Ok(true),
         Err(Error::VrfVerificationFailed { .. }) => Ok(false),
         Err(error) => Err(api_error(error)),

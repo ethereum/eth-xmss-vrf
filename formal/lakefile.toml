@@ -63,6 +63,22 @@ path = "verified_asm/xmss-wrapper-aarch64.s"
 name = "rustcX64XmssWrapperInputs"
 path = "verified_asm/xmss-wrapper-x86_64.s"
 
+[[input_file]]
+name = "rustcArmVrfInputs"
+path = "verified_asm/vrf-verify-aarch64.s"
+
+[[input_file]]
+name = "rustcX64VrfInputs"
+path = "verified_asm/vrf-verify-x86_64.s"
+
+[[input_file]]
+name = "rustcArmVrfAligns"
+path = "verified_asm/vrf-verify-aarch64.aligns"
+
+[[input_file]]
+name = "rustcX64VrfAligns"
+path = "verified_asm/vrf-verify-x86_64.aligns"
+
 # ---- Spec, model & statement libraries (zero proof imports) ----
 
 [[lean_lib]]
@@ -217,21 +233,74 @@ roots = []
 globs = ["EthVRF.Spec.Shake", "EthVRF.Spec.LeanVrf"]
 
 [[lean_lib]]
+name = "EthVrfAsmX64"
+roots = []
+globs = ["EthVRF.Asm.X64.+"]
+needs = [
+  "@/rustcX64VrfInputs",
+  "@/rustcX64VrfAligns",
+]
+
+[[lean_lib]]
+name = "EthVrfAsmArm"
+roots = []
+globs = ["EthVRF.Asm.Arm.+"]
+needs = [
+  "@/rustcArmVrfInputs",
+  "@/rustcArmVrfAligns",
+]
+
+[[lean_lib]]
 name = "EthVrfStatements"
 roots = []
 globs = ["EthVRF.Statements.+"]
 
 [[lean_lib]]
 name = "EthVrfProofs"
-roots = ["EthVRF.Proofs.Correctness"]
-globs = ["EthVRF.Proofs.Correctness"]
+roots = [
+  "EthVRF.Proofs.Correctness",
+  "EthVRF.Proofs.Common.ShakeBridge",
+  "EthVRF.Proofs.VrfAsm.X64",
+  "EthVRF.Proofs.VrfAsm.Arm",
+]
+globs = [
+  "EthVRF.Proofs.Correctness",
+  "EthVRF.Proofs.Common.+",
+  "EthVRF.Proofs.X64.+",
+  "EthVRF.Proofs.Arm.+",
+  "EthVRF.Proofs.VrfAsm.+",
+]
 
 [[lean_lib]]
 name = "EthVrfChallenge"
-roots = ["EthVRF.Challenge.Correctness"]
-leanOptions = { warningAsError = false, autoImplicit = false, relaxedAutoImplicit = false, pp.unicode.fun = true }
+roots = [
+  "EthVRF.Challenge.Correctness",
+  "EthVRF.Challenge.X64",
+  "EthVRF.Challenge.Arm",
+]
+leanOptions = { warningAsError = false, autoImplicit = false, relaxedAutoImplicit = false, pp.unicode.fun = true, weak.linter.concreteInstances = false }
 
 [[lean_exe]]
 name = "check-vrf-kat"
 root = "CheckVrfKat"
+srcDir = "EthVRF/Proofs/Cli"
+
+[[lean_exe]]
+name = "check-linked-elf-vrf-x64"
+root = "CheckLinkedElfVrfX64"
+srcDir = "EthVRF/Proofs/Cli"
+
+[[lean_exe]]
+name = "check-linked-elf-vrf-arm"
+root = "CheckLinkedElfVrfArm"
+srcDir = "EthVRF/Proofs/Cli"
+
+[[lean_exe]]
+name = "print-vrf-code-x64"
+root = "PrintVrfCodeX64"
+srcDir = "EthVRF/Proofs/Cli"
+
+[[lean_exe]]
+name = "print-vrf-code-arm"
+root = "PrintVrfCodeArm"
 srcDir = "EthVRF/Proofs/Cli"

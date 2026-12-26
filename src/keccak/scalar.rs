@@ -41,6 +41,7 @@ const PI: [usize; 24] = [
 ];
 
 /// Keccak-f\[1600\] permutation over 25 little-endian 64-bit lanes.
+#[inline(never)]
 fn keccak_f(a: &mut [u64; 25]) {
     for &rc in &RC {
         let mut c = [0u64; 5];
@@ -108,6 +109,7 @@ impl Hasher {
 
     /// Absorbs `data` into the sponge, permuting whenever a 136-byte block fills.
     /// Uses `.get()`/`.get_mut()` rather than slice indexing to avoid panic paths in `no_std`.
+    #[inline(never)]
     fn update(&mut self, data: &[u8]) {
         if self.pos >= RATE {
             return;
@@ -132,6 +134,7 @@ impl Hasher {
 
     /// Applies Ethereum Keccak-256 padding (`0x01 .. 0x80`), permutes, and squeezes 32 bytes.
     /// Uses `.get_mut()` rather than slice indexing to avoid panic paths in `no_std`.
+    #[inline(never)]
     #[must_use]
     fn finalize(mut self) -> Hash {
         let pos = if self.pos < RATE { self.pos } else { RATE - 1 };
@@ -152,6 +155,7 @@ impl Hasher {
     }
 
     /// Applies FIPS 202 SHAKE256 padding (`0x1F .. 0x80`) and squeezes into `out`.
+    #[inline(never)]
     fn finalize_shake(mut self, out: &mut [u8]) {
         let pos = if self.pos < RATE { self.pos } else { RATE - 1 };
         if let Some(tail) = self.buf.get_mut(pos..RATE) {
@@ -183,6 +187,7 @@ impl Hasher {
 }
 
 /// Single-shot Keccak-256 hash of `data`.
+#[inline(never)]
 #[must_use]
 pub(crate) fn hash(data: &[u8]) -> Hash {
     let mut h = Hasher::new();
@@ -201,6 +206,7 @@ pub(crate) fn hash_parts(parts: &[&[u8]]) -> Hash {
 }
 
 /// FIPS 202 SHAKE256 of `parts` concatenated, squeezed into `out`.
+#[inline(never)]
 pub(crate) fn shake256(parts: &[&[u8]], out: &mut [u8]) {
     let mut h = Hasher::new();
     for part in parts {

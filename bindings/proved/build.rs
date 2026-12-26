@@ -1,14 +1,23 @@
-//! Build script that verifies, assembles, and localizes the proved leanXMSS assembly on Linux.
-//! One object (`signatures-*.s`) holds the verifier and its shared primitives; the wrapper object
-//! (`xmss-wrapper-*.s`) exposes only `xmss_verify_checked`, the single entry point called by all
-//! bindings.
+//! Build script that verifies, assembles, and localizes the proved leanXMSS and leanVRF assembly
+//! on Linux.
+//!
+//! Three objects are archived into `libproved.a`:
+//! - `proved_xmss_asm.o` (`signatures-*.s`): leanXMSS verifier and shared primitives, exposing
+//!   only `__eth_xmss_proved_xmss_verify` (global, hidden) for the wrapper.
+//! - `proved_xmss_wrapper.o` (`xmss-wrapper-*.s`): leanXMSS checked C-ABI wrapper, exposing only
+//!   `__eth_xmss_proved_xmss_verify_checked` (global, hidden).
+//! - `proved_vrf_asm.o` (`vrf-verify-*.s`): leanVRF verifier, checked C-ABI wrapper, and
+//!   self-contained SHAKE256/memory primitives, exposing only
+//!   `__eth_vrf_proved_vrf_verify_checked` (global, hidden).
 //!
 //! Platform notes for Linux `AArch64` consumers:
-//! - `signatures-aarch64.s` does not emit `bti c` landing pads or `GNU_PROPERTY_AARCH64_FEATURE_1_BTI`
-//!   notes. Direct `bl` calls from Rust wrappers work; indirect calls under enforced BTI require care.
+//! - The proved `AArch64` assembly files do not emit `bti c` landing pads or
+//!   `GNU_PROPERTY_AARCH64_FEATURE_1_BTI` notes. Direct `bl` calls from Rust wrappers work;
+//!   indirect calls under enforced BTI require care.
 //! - Statically linked `AArch64` executables whose `.text` exceeds 128 MiB may cause the linker to
 //!   insert branch veneers (clobbering `x16`/`x17`). Check final linked binaries with
-//!   `check-linked-elf-xmss-arm` in `formal/` to verify exact proved bytes.
+//!   `check-linked-elf-xmss-arm` / `check-linked-elf-vrf-arm` in `formal/` to verify exact proved
+//!   bytes.
 
 use std::env;
 use std::fs;
@@ -17,7 +26,7 @@ use std::process::Command;
 
 #[allow(clippy::too_many_lines)]
 fn main() {
-    println!("cargo:rustc-check-cfg=cfg(proved_xmss_asm)");
+    println!("cargo:rustc-check-cfg=cfg(proved_asm)");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=CLANG");
     println!("cargo:rerun-if-env-changed=LLVM_OBJCOPY");
@@ -28,20 +37,22 @@ fn main() {
     let pointer_width = env::var("CARGO_CFG_TARGET_POINTER_WIDTH").unwrap_or_default();
     let endian = env::var("CARGO_CFG_TARGET_ENDIAN").unwrap_or_default();
 
-    // The proved code is for 64-bit little-endian Linux: any other target keeps the Rust verifier.
+    // The proved code is for 64-bit little-endian Linux: any other target keeps the Rust verifiers.
     if target_os != "linux" || pointer_width != "64" || endian != "little" {
         return;
     }
 
-    let (asm_rel, xmss_wrapper_rel, clang_target) = match target_arch.as_str() {
+    let (xmss_asm_rel, xmss_wrapper_rel, vrf_asm_rel, clang_target) = match target_arch.as_str() {
         "x86_64" => (
             "signatures-x86_64.s",
             "xmss-wrapper-x86_64.s",
+            "vrf-verify-x86_64.s",
             "x86_64-unknown-linux-musl",
         ),
         "aarch64" => (
             "signatures-aarch64.s",
             "xmss-wrapper-aarch64.s",
+            "vrf-verify-aarch64.s",
             "aarch64-unknown-linux-musl",
         ),
         _ => return,
@@ -50,12 +61,14 @@ fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let asm_dir = manifest_dir.join("../../formal/verified_asm");
     let sha_path = asm_dir.join("SHA256SUMS");
-    let asm_path = asm_dir.join(asm_rel);
+    let xmss_asm_path = asm_dir.join(xmss_asm_rel);
     let xmss_wrapper_path = asm_dir.join(xmss_wrapper_rel);
+    let vrf_asm_path = asm_dir.join(vrf_asm_rel);
 
     println!("cargo:rerun-if-changed={}", sha_path.display());
-    println!("cargo:rerun-if-changed={}", asm_path.display());
+    println!("cargo:rerun-if-changed={}", xmss_asm_path.display());
     println!("cargo:rerun-if-changed={}", xmss_wrapper_path.display());
+    println!("cargo:rerun-if-changed={}", vrf_asm_path.display());
 
     let sums = fs::read_to_string(&sha_path)
         .unwrap_or_else(|err| panic!("cannot read {}: {err}", sha_path.display()));
@@ -64,13 +77,15 @@ fn main() {
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
         "internal SHA-256 self-test failed"
     );
-    verify_sha256(&sums, &sha_path, asm_rel, &asm_path);
+    verify_sha256(&sums, &sha_path, xmss_asm_rel, &xmss_asm_path);
     verify_sha256(&sums, &sha_path, xmss_wrapper_rel, &xmss_wrapper_path);
+    verify_sha256(&sums, &sha_path, vrf_asm_rel, &vrf_asm_path);
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
-    let obj_path = out_dir.join("proved_xmss_asm.o");
+    let xmss_obj_path = out_dir.join("proved_xmss_asm.o");
     let xmss_wrapper_obj_path = out_dir.join("proved_xmss_wrapper.o");
-    let archive_path = out_dir.join("libproved_xmss.a");
+    let vrf_obj_path = out_dir.join("proved_vrf_asm.o");
+    let archive_path = out_dir.join("libproved.a");
 
     let clang = env::var("CLANG").unwrap_or_else(|_| "clang".to_owned());
     let llvm_bin_dir = rustc_llvm_bin_dir();
@@ -79,11 +94,20 @@ fn main() {
     let llvm_ar = find_llvm_tool_or("LLVM_AR", "llvm-ar", "ar", llvm_bin_dir.as_deref());
 
     for (src, obj, desc) in [
-        (&asm_path, &obj_path, "assemble proved signatures assembly"),
+        (
+            &xmss_asm_path,
+            &xmss_obj_path,
+            "assemble proved signatures assembly",
+        ),
         (
             &xmss_wrapper_path,
             &xmss_wrapper_obj_path,
             "assemble proved leanXMSS wrapper assembly",
+        ),
+        (
+            &vrf_asm_path,
+            &vrf_obj_path,
+            "assemble proved leanVRF verifier assembly",
         ),
     ] {
         let mut clang_cmd = Command::new(&clang);
@@ -101,7 +125,7 @@ fn main() {
     run(
         Command::new(&llvm_objcopy)
             .arg("--redefine-sym=xmss_verify=__eth_xmss_proved_xmss_verify")
-            .arg(&obj_path),
+            .arg(&xmss_obj_path),
         "rename entry symbol in proved_xmss_asm.o",
     );
 
@@ -109,7 +133,7 @@ fn main() {
         Command::new(&llvm_objcopy)
             .arg("--keep-global-symbol=__eth_xmss_proved_xmss_verify")
             .arg("--set-symbol-visibility=__eth_xmss_proved_xmss_verify=hidden")
-            .arg(&obj_path),
+            .arg(&xmss_obj_path),
         "localize non-entry symbols in proved_xmss_asm.o",
     );
 
@@ -129,19 +153,36 @@ fn main() {
         "hide wrapper entry symbol in proved_xmss_wrapper.o",
     );
 
+    run(
+        Command::new(&llvm_objcopy)
+            .arg("--redefine-sym=vrf_verify=__eth_vrf_proved_vrf_verify")
+            .arg("--redefine-sym=vrf_verify_checked=__eth_vrf_proved_vrf_verify_checked")
+            .arg(&vrf_obj_path),
+        "rename entry symbols in proved_vrf_asm.o",
+    );
+
+    run(
+        Command::new(&llvm_objcopy)
+            .arg("--keep-global-symbol=__eth_vrf_proved_vrf_verify_checked")
+            .arg("--set-symbol-visibility=__eth_vrf_proved_vrf_verify_checked=hidden")
+            .arg(&vrf_obj_path),
+        "localize non-entry symbols in proved_vrf_asm.o",
+    );
+
     let _ = fs::remove_file(&archive_path);
     run(
         Command::new(&llvm_ar)
             .arg("rcs")
             .arg(&archive_path)
-            .arg(&obj_path)
-            .arg(&xmss_wrapper_obj_path),
-        "archive libproved_xmss.a",
+            .arg(&xmss_obj_path)
+            .arg(&xmss_wrapper_obj_path)
+            .arg(&vrf_obj_path),
+        "archive libproved.a",
     );
 
-    println!("cargo:rustc-cfg=proved_xmss_asm");
+    println!("cargo:rustc-cfg=proved_asm");
     println!("cargo:rustc-link-search=native={}", out_dir.display());
-    println!("cargo:rustc-link-lib=static=proved_xmss");
+    println!("cargo:rustc-link-lib=static=proved");
 }
 
 fn run(cmd: &mut Command, what: &str) {
@@ -186,6 +227,11 @@ fn require_symbol_visibility(objcopy: &str) {
         .arg("--help")
         .output()
         .unwrap_or_else(|err| panic!("failed to run {objcopy} --help: {err}"));
+    assert!(
+        help.status.success(),
+        "failed to run {objcopy} --help: {}",
+        help.status
+    );
     assert!(
         String::from_utf8_lossy(&help.stdout).contains("--set-symbol-visibility"),
         "{objcopy} lacks --set-symbol-visibility: use llvm-objcopy from LLVM 19 or later, such as \

@@ -185,6 +185,17 @@ def findArmFuncInLoads (elf : File) (prog : Program) (fnMap : List (String × Na
   | [va] => some va
   | _ => none
 
+/-- Whether the words at `va` decode to `prog`, with its own branch targets (strict or relaxed). -/
+def armProgramAt (elf : File) (va : Nat) (prog : Program) (allowAdrpRelax : Bool := false) : Bool :=
+  match elf.vaddrToSlice va (countArmInstrs prog * 4) with
+  | none => false
+  | some slice =>
+    let labels := armProgramLabels va prog
+    match matchArmProgram slice va prog (fun l => (labels.find? (fun p => p.1 == l)).map (·.2))
+        (fun _ => true) allowAdrpRelax with
+    | .ok () => true
+    | .error _ => false
+
 /-- Discover candidate virtual addresses of all `spec.codeFns` and `spec.rodataSecs` from a linked
 AArch64 ELF binary using `.symtab` (or optional `entryHints`), decoded `BL` / `ADRP`+`ADD`/`LDR`
 references, and `PF_X && !PF_W` segment scanning for stripped binaries. Unverified until passed to
@@ -194,10 +205,13 @@ def discoverArmElfLayout (spec : ArmElfSpec) (elfBytes : ByteArray)
     Except String ArmElfLayout := do
   let elf ← NativeRustc.Binary.Elf64.parse elfBytes
   let mut fnMap : List (String × Nat) := entryHints
-  for (name, _) in spec.codeFns do
+  -- Seed from uniquely prefixed proved entry symbols first so call-graph traversal discovers
+  -- the exact callees (avoiding `.symtab` collisions on local `memcpy`/`memset` across schemes).
+  for (name, prog) in spec.codeFns do
     if (fnMap.find? (fun p => p.1 == name)).isNone then
-      if let some sym := elf.findSym ("__eth_xmss_proved_" ++ name) <|> elf.findSym name then
-        fnMap := (name, sym.value) :: fnMap
+      if let some sym := elf.findSym ("__eth_xmss_proved_" ++ name) <|> elf.findSym ("__eth_vrf_proved_" ++ name) then
+        if armProgramAt elf sym.value prog allowAdrpRelax then
+          fnMap := (name, sym.value) :: fnMap
   let mut roMap : List (Label × Nat) := []
   let scanKnown (fnMap0 : List (String × Nat)) (roMap0 : List (Label × Nat)) :
       Except String (List (String × Nat) × List (Label × Nat)) := do
@@ -216,6 +230,14 @@ def discoverArmElfLayout (spec : ArmElfSpec) (elfBytes : ByteArray)
                 rMap := (rlbl, rva) :: rMap
     pure (fMap, rMap)
   (fnMap, roMap) ← scanKnown fnMap roMap
+  -- Fallback: check unprefixed `.symtab` symbols for any still-unlocated functions, accepting
+  -- only addresses whose words match `prog`.
+  for (name, prog) in spec.codeFns do
+    if (fnMap.find? (fun p => p.1 == name)).isNone then
+      if let some sym := elf.findSym name then
+        if armProgramAt elf sym.value prog allowAdrpRelax then
+          fnMap := (name, sym.value) :: fnMap
+          (fnMap, roMap) ← scanKnown fnMap roMap
   -- Stripped-binary fallback: scan `PF_X && !PF_W` `PT_LOAD` segments for any still-unlocated
   -- functions (`sphincs_verify` first, so callees resolve before wrappers).
   for (name, prog) in spec.codeFns do

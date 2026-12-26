@@ -10,5 +10,5 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
 eth-xmss-vrf = { workspace = true }
-proved-xmss = { workspace = true }
+proved = { workspace = true }
 zeroize = { version = "1.8", default-features = false }

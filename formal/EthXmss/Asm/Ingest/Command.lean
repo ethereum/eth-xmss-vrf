@@ -96,6 +96,34 @@ def elaborateSingleFn {I C : Type} [ToExpr I] [ToExpr C] [BEq I] [BEq C]
   for (p, src) in files do
     elaborateSource p src
 
+/-- Ingest all `.rodata` data items from `formal/verified_asm/{stem}-{target}.s` into the current
+module, defining `rodata : List Directive`, `dataAlign : String → Nat`, and `data<i>Label`. -/
+def elaborateRodata {I C : Type} [ToExpr I] [ToExpr C] [BEq I] [BEq C]
+    (base : Arch I C) (stem target ns : String) : CommandElabM Unit := do
+  let assembly ← IO.FS.readFile (← packageFile s!"verified_asm/{stem}-{target}.s")
+  let ls := (assembly.splitOn "\n").toArray
+  let data := dataItems ls
+  let sorted := data.toArray.qsort fun a b => a.2.1 < b.2.1
+  let mut rodata : Array (String × Array Datum) := #[]
+  let mut alignments : Array (String × Nat) := #[]
+  for (l, (pos, body)) in sorted do
+    let items ← IO.ofExcept (parseData base.dataSize l body)
+    rodata := rodata.push (l, items)
+    alignments := alignments.push (l, ← IO.ofExcept (dataAlignment ls pos))
+  let env ← getEnv
+  let items ← dataItemsOf base env rodata
+  let mut labelDefs := ""
+  for h : i in [0:rodata.size] do
+    labelDefs := labelDefs ++ s!"abbrev data{i}Label : String := {rodata[i].1.quote}\n\n"
+  let alignCases := alignments.foldl (fun acc (l, a) => acc ++ s!"  | {l.quote} => {a}\n") ""
+  let alignDef := s!"/-- Data section alignment exponents (log2). -/\ndef dataAlign : String → Nat\n" ++
+    alignCases ++ "  | _ => 0\n\n"
+  let src := header s!"Rodata ingested from {stem}-{target}.s." [base.syntaxModule] ++
+    s!"namespace {ns}\n\n@[expose] public section\n\n" ++
+    labelDefs ++ rodataSrc items ++ alignDef ++
+    s!"end\n\nend {ns}\n"
+  elaborateSource s!"{stem}-{target}-rodata.lean" src
+
 end
 
 end Ingest

@@ -293,7 +293,7 @@ pub unsafe extern "C" fn exv_xmss_verify(
 ) -> c_int {
     ffi_status(|| {
         let result = unsafe {
-            proved_xmss::verify_raw(
+            proved::xmss::verify_raw(
                 public_key,
                 public_key_len,
                 message,
@@ -302,7 +302,7 @@ pub unsafe extern "C" fn exv_xmss_verify(
                 signature_len,
             )
         };
-        use proved_xmss::RawVerifyResult::{
+        use proved::xmss::RawVerifyResult::{
             InvalidSignature, MsgLen, MsgNull, PkLen, PkNull, SigLen, SigNull, Valid,
         };
         match result {
@@ -490,18 +490,41 @@ pub unsafe extern "C" fn exv_vrf_verify(
     proof_len: usize,
 ) -> c_int {
     ffi_status(|| {
-        let public_key = vrf::PublicKey::from_bytes(
-            unsafe { bytes(public_key, public_key_len, "VRF public key") }
-                .map_err(|e| (EXV_ERROR, e))?,
-        )
-        .map_err(|e| (EXV_ERROR, e.to_string()))?;
-        let proof = vrf::Proof::from_bytes(
-            unsafe { bytes(proof, proof_len, "VRF proof") }.map_err(|e| (EXV_ERROR, e))?,
-        )
-        .map_err(|e| (EXV_ERROR, e.to_string()))?;
-        match public_key.verify(slot, &proof) {
-            Ok(_) => Ok(()),
-            Err(err) => Err((EXV_INVALID, err.to_string())),
+        let result = unsafe {
+            proved::vrf::verify_raw(public_key, public_key_len, slot, proof, proof_len)
+        };
+        use proved::vrf::RawVerifyResult::{
+            InvalidProof, PkLen, PkNull, ProofLen, ProofNull, Valid,
+        };
+        match result {
+            Valid => Ok(()),
+            InvalidProof => Err((EXV_INVALID, Error::VrfVerificationFailed { slot }.to_string())),
+            PkNull => Err((
+                EXV_ERROR,
+                "VRF public key must not be null when its length is non-zero".to_owned(),
+            )),
+            ProofNull => Err((
+                EXV_ERROR,
+                "VRF proof must not be null when its length is non-zero".to_owned(),
+            )),
+            PkLen => Err((
+                EXV_ERROR,
+                Error::InvalidLength {
+                    encoding: Encoding::VrfPublicKey,
+                    expected: vrf::PUBLIC_KEY_LEN,
+                    actual: public_key_len,
+                }
+                .to_string(),
+            )),
+            ProofLen => Err((
+                EXV_ERROR,
+                Error::InvalidLength {
+                    encoding: Encoding::VrfProof,
+                    expected: vrf::PROOF_LEN,
+                    actual: proof_len,
+                }
+                .to_string(),
+            )),
         }
     })
 }

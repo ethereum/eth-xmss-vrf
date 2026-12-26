@@ -2,7 +2,7 @@
 
 // Package ethxmssvrf provides Go bindings for Ethereum post-quantum leanXMSS signatures and leanVRF.
 //
-// On Linux amd64 and arm64, XMSS verification runs machine code whose instructions are proved in Lean,
+// On Linux amd64 and arm64, XMSS and VRF verification run machine code whose instructions are proved in Lean,
 // and the final link must keep them as they are. cgo does not allow -Wl,--no-relax in #cgo
 // LDFLAGS, so set it for every go build, go test and go install that links this package:
 //

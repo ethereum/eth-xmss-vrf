@@ -316,7 +316,7 @@ pub fn xmss_verify(
         let public_key = xmss::PublicKey::from_bytes(&public_key).map_err(api_error)?;
         let message: xmss::Message = array(&message, "message")?;
         let signature = xmss::Signature::from_bytes(&signature).map_err(api_error)?;
-        match proved_xmss::verify(&public_key, &message, &signature) {
+        match proved::xmss::verify(&public_key, &message, &signature) {
             Ok(()) => Ok(true),
             Err(CoreError::VerificationFailed { .. }) => Ok(false),
             Err(error) => Err(api_error(error)),
@@ -470,7 +470,7 @@ pub fn vrf_verify(
         let public_key = vrf::PublicKey::from_bytes(&public_key).map_err(api_error)?;
         let slot = uint64(slot, "slot")?;
         let proof = vrf::Proof::from_bytes(&proof).map_err(api_error)?;
-        match public_key.verify(slot, &proof) {
+        match proved::vrf::verify(&public_key, slot, &proof) {
             Ok(_) => Ok(true),
             Err(CoreError::VrfVerificationFailed { .. }) => Ok(false),
             Err(error) => Err(api_error(error)),

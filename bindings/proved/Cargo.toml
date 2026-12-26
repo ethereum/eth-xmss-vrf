@@ -1,11 +1,11 @@
 [package]
-name = "proved-xmss"
+name = "proved"
 # Internal and never published: its version does not follow the workspace release version.
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "Internal bridge to the formally verified leanXMSS assembly"
+description = "Internal bridge to the formally verified leanXMSS and leanVRF assembly"
 license.workspace = true
 
 [dependencies]

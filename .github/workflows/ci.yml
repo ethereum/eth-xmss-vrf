@@ -41,6 +41,20 @@ jobs:
           cargo clippy --release --all-targets -- -D warnings
           cargo doc --release --no-deps
 
+  asm-gen:
+    name: Scalar assembly generation (Rust -> asm)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure clang is available
+        run: command -v clang >/dev/null || (sudo apt-get update && sudo apt-get install -y clang)
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools
+          targets: x86_64-unknown-none, aarch64-unknown-none-softfloat
+      - name: Emit and verify scalar assembly from src/{xmss,vrf}
+        run: ./formal/scripts/gen-asm.sh
+
   bindings-rust:
     name: Bindings Rust & C ABI (${{ matrix.name }})
     strategy:
@@ -81,7 +95,7 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: |
           cargo clippy --release --workspace --all-targets -- -D warnings
-          cargo doc --release --no-deps -p proved-xmss
+          cargo doc --release --no-deps -p proved
       - name: Stage and verify proved native archive
         if: runner.os == 'Linux'
         run: |
