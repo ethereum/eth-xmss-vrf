@@ -14,7 +14,21 @@ in the root `eth-xmss-vrf` crate.
 Building from source on Linux requires `clang` and Rust's `llvm-tools` component
 (`rustup component add llvm-tools`).
 
-## Build and test
+## Installing prebuilt packages
+
+All language bindings ship prebuilt native binaries for Linux (`x86_64`, `aarch64`), macOS
+(`arm64`, `x86_64`), and Windows (`x86_64`) with no Rust toolchain required at install time:
+
+| Ecosystem | Distribution | Docs |
+| --- | --- | --- |
+| Python (3.11+) | PyPI (`eth-xmss-vrf`, `abi3` wheels) | [bindings/python/README.md](python/README.md) |
+| Node.js (18.17+) | npm (`@kevaundray/eth-xmss-vrf`, platform `optionalDependencies`) | [bindings/node/README.md](node/README.md) |
+| Go (1.24+, cgo) | GitHub Pages static GOPROXY (`ethereum.github.io/eth-xmss-vrf/go`) | [bindings/go/README.md](go/README.md) |
+| Java (25, FFM) | GitHub Pages static Maven repo (`org.ethereum:eth-xmss-vrf`) & fat JAR | [bindings/java/README.md](java/README.md) |
+| Nim (2.4.4+) | Nimble subdir + auto-downloaded GitHub Release `.a` archive | [bindings/nim/README.md](nim/README.md) |
+| Zig (0.16.0+) | GitHub Release tarball with bundled static archives | [bindings/zig/README.md](zig/README.md) |
+
+## Building from source
 
 | Binding | Command (from repository root) |
 | --- | --- |

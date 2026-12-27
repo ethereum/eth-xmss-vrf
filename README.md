@@ -20,30 +20,58 @@ These XMSS assembly verifiers are used in the multi-language bindings.
 
 ## Installation
 
-<!-- x-release-please-start-version -->
+Prebuilt packages and native archives are published for Linux (`x86_64`, `aarch64`), macOS (`arm64`, `x86_64`), and Windows (`x86_64`). No Rust toolchain is required to install any of the language bindings.
 
 ### Rust
 
-```toml
-eth-xmss-vrf = { git = "https://github.com/ethereum/eth-xmss-vrf.git", tag = "v0.1.0" }
+Requires Rust 1.88+ ([crates.io](https://crates.io/crates/eth-xmss-vrf)):
+
+```sh
+cargo add eth-xmss-vrf
 ```
+
+Or in `Cargo.toml`:
+
+<!-- x-release-please-start-version -->
+```toml
+eth-xmss-vrf = "0.1.0"
+```
+<!-- x-release-please-end -->
+
+Optional features: `--no-default-features` for `no_std` verification, `--no-default-features --features std` for library-only `std` without the CLI, and `--features gpu` for WebGPU (`wgpu`) XMSS keygen.
 
 ### Python
 
-```sh
-pip install "git+https://github.com/ethereum/eth-xmss-vrf.git@v0.1.0#subdirectory=bindings/python"
-```
-
-### Node
+Requires Python 3.11+ with prebuilt `abi3` wheels ([PyPI](https://pypi.org/project/eth-xmss-vrf/) · [docs](bindings/python/README.md)):
 
 ```sh
-npm i <TODO>
+pip install eth-xmss-vrf
+# or: uv add eth-xmss-vrf
 ```
+
+### Node.js
+
+Requires Node.js 18.17+ with prebuilt native addons ([npm](https://www.npmjs.com/package/@kevaundray/eth-xmss-vrf) · [docs](bindings/node/README.md)):
+
+```sh
+npm install @kevaundray/eth-xmss-vrf
+```
+
+### Go
+
+Requires Go 1.24+ with cgo enabled; on Linux, pass `CGO_LDFLAGS=-Wl,--no-relax` when building or testing ([docs](bindings/go/README.md)):
+
+<!-- x-release-please-start-version -->
+```sh
+go get ethereum.github.io/eth-xmss-vrf/go@v0.1.0
+```
+<!-- x-release-please-end -->
 
 ### Java
 
-Requires Java 25 ([docs](bindings/java/README.md)):
+Requires Java 25 (FFM API); run with `--enable-native-access=ALL-UNNAMED` (or `--enable-native-access=org.ethereum.ethxmssvrf` for JPMS). See [docs](bindings/java/README.md) for Maven and direct fat JAR downloads:
 
+<!-- x-release-please-start-version -->
 ```kotlin
 repositories {
     maven("https://ethereum.github.io/eth-xmss-vrf/maven")
@@ -52,31 +80,26 @@ dependencies {
     implementation("org.ethereum:eth-xmss-vrf:0.1.0")
 }
 ```
-
-### Go
-
-Requires Go 1.24+ with cgo and `CGO_LDFLAGS=-Wl,--no-relax` on Linux ([docs](bindings/go/README.md)):
-
-```sh
-go get ethereum.github.io/eth-xmss-vrf/go@v0.1.0
-```
+<!-- x-release-please-end -->
 
 ### Nim
 
-Requires Nim 2.4.4+ ([docs](bindings/nim/README.md)):
+Requires Nim 2.4.4+; automatically downloads and caches the prebuilt native archive on first build ([docs](bindings/nim/README.md)):
 
+<!-- x-release-please-start-version -->
 ```nim
 requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#v0.1.0"
 ```
+<!-- x-release-please-end -->
 
 ### Zig
 
-Requires Zig 0.16+ ([docs](bindings/zig/README.md)):
+Requires Zig 0.16.0+ ([docs](bindings/zig/README.md)):
 
+<!-- x-release-please-start-version -->
 ```sh
-zig fetch --save=eth_xmss_vrf "https://github.com/ethereum/eth-xmss-vrf/archive/refs/tags/v0.1.0.tar.gz"
+zig fetch --save=eth_xmss_vrf "https://github.com/ethereum/eth-xmss-vrf/releases/download/v0.1.0/eth-xmss-vrf-zig-0.1.0.tar.gz"
 ```
-
 <!-- x-release-please-end -->
 
 ## Building from source

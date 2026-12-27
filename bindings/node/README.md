@@ -4,13 +4,16 @@ Node.js bindings for Ethereum post-quantum leanXMSS signatures and leanVRF. On L
 and `aarch64`), both leanXMSS and leanVRF verification run the formally verified `xmss_verify` and
 `vrf_verify` assembly.
 
-## Build and test
+## Installation
+
+Requires Node.js 18.17+. Prebuilt native addons are distributed via platform `optionalDependencies`
+on [npm](https://www.npmjs.com/package/@kevaundray/eth-xmss-vrf) for Linux (`x64`, `arm64`, glibc),
+macOS (`arm64`, `x64`), and Windows (`x64`):
 
 ```sh
-cd bindings/node
-npm install
-npm run build
-npm test
+npm install @kevaundray/eth-xmss-vrf
+# or: pnpm add @kevaundray/eth-xmss-vrf
+# or: yarn add @kevaundray/eth-xmss-vrf
 ```
 
 ## Example
@@ -33,4 +36,15 @@ const validSig = xmssVerify(xmssKey.publicKey, message, signature)
 const vrfKey = await VrfSecretKey.fromSeed(new Uint8Array(SEED_LEN).fill(9), 100, 199)
 const proof = await vrfKey.prove(150)
 const validVrf = vrfVerify(vrfKey.publicKey, 150, proof)
+```
+
+## Building from source
+
+Requires Rust (1.88+), Node.js 18.17+, and on Linux `clang` plus `rustup component add llvm-tools`:
+
+```sh
+cd bindings/node
+npm install
+npm run build
+npm test
 ```

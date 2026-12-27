@@ -4,11 +4,15 @@ Python bindings for Ethereum post-quantum leanXMSS signatures and leanVRF. On Li
 and `aarch64`), both leanXMSS and leanVRF verification run the formally verified `xmss_verify` and
 `vrf_verify` assembly.
 
-## Build and test
+## Installation
+
+Requires Python 3.11+. Prebuilt `abi3` wheels are published to [PyPI](https://pypi.org/project/eth-xmss-vrf/)
+for Linux (`x86_64`, `aarch64`, `manylinux_2_28`), macOS (`arm64`, `x86_64`), and Windows (`x86_64`):
 
 ```sh
-cd bindings/python
-uv run --extra dev pytest tests/
+pip install eth-xmss-vrf
+# or
+uv add eth-xmss-vrf
 ```
 
 ## Example
@@ -27,4 +31,13 @@ vrf_key = exv.VrfSecretKey.from_seed(b"\x09" * exv.SEED_LEN, 100, 199)
 proof = vrf_key.prove(150)
 assert exv.vrf_verify(vrf_key.public_key, 150, proof)
 output = proof[: exv.VRF_OUTPUT_LEN]
+```
+
+## Building from source
+
+Requires Rust (1.88+), `uv`, and on Linux `clang` plus `rustup component add llvm-tools`:
+
+```sh
+cd bindings/python
+uv run --extra dev pytest tests/
 ```

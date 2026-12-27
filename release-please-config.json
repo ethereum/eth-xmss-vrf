@@ -77,6 +77,22 @@
         {
           "type": "generic",
           "path": "bindings/README.md"
+        },
+        {
+          "type": "generic",
+          "path": "bindings/go/README.md"
+        },
+        {
+          "type": "generic",
+          "path": "bindings/java/README.md"
+        },
+        {
+          "type": "generic",
+          "path": "bindings/nim/README.md"
+        },
+        {
+          "type": "generic",
+          "path": "bindings/zig/README.md"
         }
       ],
       "exclude-paths": [
