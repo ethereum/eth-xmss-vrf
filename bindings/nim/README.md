@@ -11,7 +11,7 @@ your `.nimble` file:
 
 <!-- x-release-please-start-version -->
 ```nim
-requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#v0.1.0"
+requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#v0.2.0"
 ```
 <!-- x-release-please-end -->
 
@@ -19,7 +19,7 @@ Or install directly with Nimble:
 
 <!-- x-release-please-start-version -->
 ```sh
-nimble install "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#v0.1.0"
+nimble install "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#v0.2.0"
 ```
 <!-- x-release-please-end -->
 

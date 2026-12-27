@@ -19,7 +19,7 @@ else:
   func quoteHostShell(s: string): string {.compileTime.} = quoteShellPosix(s)
 
 const
-  ethXmssVrfVersion = "0.1.0" # x-release-please-version
+  ethXmssVrfVersion = "0.2.0" # x-release-please-version
   ethXmssVrfNativeDir {.strdefine.} = ""
   ethXmssVrfNativeUrl {.strdefine, used.} =
     "https://github.com/ethereum/eth-xmss-vrf/releases/download/v" & ethXmssVrfVersion

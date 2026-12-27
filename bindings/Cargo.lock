@@ -167,7 +167,7 @@ dependencies = [
 
 [[package]]
 name = "eth-xmss-vrf"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "keccak",
  "sha3",
@@ -176,7 +176,7 @@ dependencies = [
 
 [[package]]
 name = "eth-xmss-vrf-native"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eth-xmss-vrf",
  "proved",
@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "eth-xmss-vrf-node"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eth-xmss-vrf",
  "napi",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "eth-xmss-vrf-py"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eth-xmss-vrf",
  "proved",

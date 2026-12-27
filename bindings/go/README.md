@@ -13,7 +13,7 @@ Rust toolchain is required:
 
 <!-- x-release-please-start-version -->
 ```sh
-go get ethereum.github.io/eth-xmss-vrf/go@v0.1.0
+go get ethereum.github.io/eth-xmss-vrf/go@v0.2.0
 ```
 <!-- x-release-please-end -->
 
