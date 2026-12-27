@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 import eth_xmss_vrf_gpu as exv_gpu
@@ -62,16 +64,28 @@ def test_gpu_keygen_and_interop():
     with pytest.raises(OverflowError):
         gpu.xmss_keygen(seed, 2**32)
 
-    # VRF keygen (CPU fallback, aligned GPU, unaligned GPU) + argument validation
+    # VRF keygen (CPU fallback, aligned level=10, unaligned level=10, level=11 fold_steps=1, high u32::MAX)
     vrf_ranges = [
         (100, 1_999),
         (0, (1 << 19) - 1),
         (37, (1 << 19) + 123),
+        (0, (1 << 20) - 1),
+        ((1 << 32) - (1 << 19) - 13, (1 << 32) - 1),
     ]
     for first, last in vrf_ranges:
         pk, cache = gpu.vrf_keygen(seed, first, last)
         assert isinstance(pk, bytes) and len(pk) == exv_gpu.VRF_PUBLIC_KEY_LEN
         assert isinstance(cache, bytes) and len(cache) > 0
+
+    # Concurrent XMSS + VRF calls sharing one GpuKeygen instance
+    seed2 = b"\x5c" * exv_gpu.SEED_LEN
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_xmss = pool.submit(gpu.xmss_keygen, seed, 10)
+        f_vrf = pool.submit(gpu.vrf_keygen, seed2, 0, (1 << 19) - 1)
+        conc_xmss = f_xmss.result()
+        conc_vrf = f_vrf.result()
+    assert conc_xmss == gpu.xmss_keygen(seed, 10)
+    assert conc_vrf == gpu.vrf_keygen(seed2, 0, (1 << 19) - 1)
 
     with pytest.raises(ValueError, match="seed must be exactly 32 bytes"):
         gpu.vrf_keygen(seed[:-1], 0, 10)

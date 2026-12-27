@@ -4,17 +4,18 @@
 //! One reusable [`GpuKeygen`] context compiles both compute pipelines once and executes bounded
 //! GPU submissions so individual dispatches stay well below OS GPU watchdog timeouts.
 
-use std::sync::mpsc;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex, mpsc};
 
 use zeroize::Zeroizing;
 
 use crate::vrf::VALUE_LEN as VRF_VALUE_LEN;
 use crate::{Error, Seed};
 
-/// Maximum XMSS level-10 subtrees dispatched in one GPU submission (`1,024 * 1,024 = 2^20`
-/// leaves, ~268M Keccak permutations). Kept bounded so each submission finishes well below OS
-/// display-GPU TDR watchdogs even on integrated GPUs.
-const MAX_XMSS_BATCH_NODES: u32 = 1_024;
+/// Maximum XMSS level-10 subtrees dispatched in one GPU submission (`256 * 1,024 = 2^18`
+/// leaves, ~67M Keccak permutations). Kept bounded so each submission finishes well below OS
+/// display-GPU 2 s TDR watchdogs even on integrated GPUs.
+const MAX_XMSS_BATCH_NODES: u32 = 256;
 
 /// Maximum VRF level-10 subtrees (secret batches) dispatched in one GPU submission
 /// (`16,384 * 1,024 = 2^24` slots, ~38.5M Keccak permutations = 256 level-16 cached nodes).
@@ -34,20 +35,29 @@ const MAX_PARAMS_BYTES: usize = XMSS_PARAMS_BYTES;
 const _: () = assert!(VRF_PARAMS_BYTES <= MAX_PARAMS_BYTES);
 
 /// Best-effort wipe of a GPU `Params` uniform buffer holding secret seed material on every exit
-/// path (including errors and unwinds).
+/// path (including errors and unwinds), without panicking if the device was lost.
 struct GpuBufWipe<'a> {
     device: &'a wgpu::Device,
     queue: &'a wgpu::Queue,
     buf: &'a wgpu::Buffer,
     len: usize,
+    device_error: &'a Mutex<Option<String>>,
 }
 
 impl Drop for GpuBufWipe<'_> {
     fn drop(&mut self) {
         const ZEROS: [u8; MAX_PARAMS_BYTES] = [0u8; MAX_PARAMS_BYTES];
-        self.queue.write_buffer(self.buf, 0, &ZEROS[..self.len]);
-        self.queue.submit(std::iter::empty());
-        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        if self.device_error.lock().is_ok_and(|g| g.is_some()) {
+            return;
+        }
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            self.queue.write_buffer(self.buf, 0, &ZEROS[..self.len]);
+            let idx = self.queue.submit(std::iter::empty());
+            let _ = self.device.poll(wgpu::PollType::Wait {
+                submission_index: idx,
+                timeout: None,
+            });
+        }));
     }
 }
 
@@ -60,6 +70,7 @@ pub struct GpuKeygen {
     bind_group_layout: wgpu::BindGroupLayout,
     xmss_pipeline: wgpu::ComputePipeline,
     vrf_pipeline: wgpu::ComputePipeline,
+    device_error: Arc<Mutex<Option<String>>>,
 }
 
 impl GpuKeygen {
@@ -94,6 +105,16 @@ impl GpuKeygen {
             })
             .await
             .map_err(|e| Error::Gpu(format!("failed to create GPU device: {e}")))?;
+
+        let device_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        {
+            let slot = Arc::clone(&device_error);
+            device.on_uncaptured_error(Arc::new(move |err| {
+                if let Ok(mut guard) = slot.lock() {
+                    guard.get_or_insert_with(|| err.to_string());
+                }
+            }));
+        }
 
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("eth-xmss-vrf-keygen-bgl"),
@@ -153,7 +174,7 @@ impl GpuKeygen {
             cache: None,
         });
 
-        Ok(Self {
+        let gpu = Self {
             adapter_name: info.name,
             backend_name: format!("{:?}", info.backend),
             device,
@@ -161,7 +182,19 @@ impl GpuKeygen {
             bind_group_layout,
             xmss_pipeline,
             vrf_pipeline,
-        })
+            device_error,
+        };
+        gpu.check_device_error()?;
+        Ok(gpu)
+    }
+
+    fn check_device_error(&self) -> Result<(), Error> {
+        if let Ok(guard) = self.device_error.lock()
+            && let Some(msg) = guard.as_deref()
+        {
+            return Err(Error::Gpu(format!("GPU device error: {msg}")));
+        }
+        Ok(())
     }
 
     /// Name of the active GPU device (e.g. `"NVIDIA GeForce RTX 5090"`).
@@ -182,6 +215,10 @@ impl GpuKeygen {
         count: usize,
     ) -> Result<Vec<[u8; N]>, Error> {
         debug_assert_eq!(N, 20);
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        self.check_device_error()?;
         let batch_cap = count.min(MAX_XMSS_BATCH_NODES as usize);
         let out_buf_bytes = (batch_cap * N) as u64;
 
@@ -226,6 +263,7 @@ impl GpuKeygen {
             queue: &self.queue,
             buf: &params_buf,
             len: XMSS_PARAMS_BYTES,
+            device_error: &self.device_error,
         };
         let mut params_bytes = Zeroizing::new([0u8; XMSS_PARAMS_BYTES]);
         params_bytes[0..20].copy_from_slice(pp);
@@ -256,9 +294,9 @@ impl GpuKeygen {
                 pass.dispatch_workgroups(batch_u32, 1, 1);
             }
             encoder.copy_buffer_to_buffer(&storage_buf, 0, &readback_buf, 0, copy_bytes);
-            self.queue.submit(Some(encoder.finish()));
+            let submission = self.queue.submit(Some(encoder.finish()));
 
-            self.readback_chunks(&readback_buf, copy_bytes, &mut cached)?;
+            self.readback_chunks(&readback_buf, copy_bytes, submission, &mut cached)?;
             base += batch;
         }
 
@@ -274,7 +312,11 @@ impl GpuKeygen {
         count: usize,
         fold_steps: usize,
     ) -> Result<Vec<[u8; VRF_VALUE_LEN]>, Error> {
-        debug_assert!(fold_steps <= 6);
+        assert!(fold_steps <= 6, "VRF GPU fold_steps {fold_steps} exceeds max 6");
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        self.check_device_error()?;
         let max_nodes_per_batch = (MAX_VRF_BATCH_SUBTREES as usize) >> fold_steps;
         let batch_cap = count.min(max_nodes_per_batch);
         let out_buf_bytes = (batch_cap * VRF_VALUE_LEN) as u64;
@@ -321,6 +363,7 @@ impl GpuKeygen {
             queue: &self.queue,
             buf: &params_buf,
             len: VRF_PARAMS_BYTES,
+            device_error: &self.device_error,
         };
         let mut params_bytes = Zeroizing::new([0u8; VRF_PARAMS_BYTES]);
         params_bytes[0..32].copy_from_slice(seed);
@@ -354,9 +397,9 @@ impl GpuKeygen {
                 pass.dispatch_workgroups(workgroups, 1, 1);
             }
             encoder.copy_buffer_to_buffer(&storage_buf, 0, &readback_buf, 0, copy_bytes);
-            self.queue.submit(Some(encoder.finish()));
+            let submission = self.queue.submit(Some(encoder.finish()));
 
-            self.readback_chunks(&readback_buf, copy_bytes, &mut cached)?;
+            self.readback_chunks(&readback_buf, copy_bytes, submission, &mut cached)?;
             offset += batch_nodes;
         }
 
@@ -367,16 +410,22 @@ impl GpuKeygen {
         &self,
         readback_buf: &wgpu::Buffer,
         copy_bytes: u64,
+        submission: Option<wgpu::SubmissionIndex>,
         out: &mut Vec<[u8; N]>,
     ) -> Result<(), Error> {
+        self.check_device_error()?;
         let slice = readback_buf.slice(0..copy_bytes);
         let (tx, rx) = mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
         self.device
-            .poll(wgpu::PollType::wait_indefinitely())
+            .poll(wgpu::PollType::Wait {
+                submission_index: submission,
+                timeout: None,
+            })
             .map_err(|e| Error::Gpu(format!("GPU poll failed: {e}")))?;
+        self.check_device_error()?;
         rx.recv()
             .map_err(|_| Error::Gpu("GPU readback channel closed".to_owned()))?
             .map_err(|e| Error::Gpu(format!("GPU buffer map failed: {e}")))?;
