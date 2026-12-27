@@ -23,6 +23,10 @@ classifiers = [
 [project.optional-dependencies]
 dev = ["maturin>=1.7,<2.0", "pytest>=8", "mypy>=1.10"]
 
+[dependency-groups]
+# Cross-implementation leanVM interop target (not included in published wheels or default dev runs).
+interop = ["py-lean-pq==0.26.0"]
+
 [project.urls]
 Repository = "https://github.com/ethereum/eth-xmss-vrf/tree/master/bindings/python"
 Issues = "https://github.com/ethereum/eth-xmss-vrf/issues"

@@ -1,4 +1,4 @@
-# Known answers of the specification, github.com/ethereum/lean-xmss at 3b90ffe0b12ca3686240cb4024d1c30a3e7bc345, formal/Tests/Spec.lean: the public keys of `keygen seed b` for b = 0, 1, 2, the seed `80 81 .. 9f`, then a message and the signature of the key of b = 2 at leaf index 3.
+# Known answers of the specification, github.com/ethereum/lean-xmss-specs at v0.2 (85ea0cc29991a8fd3a25fc9ccba0f1282253f468), formal/Tests/Spec.lean: the public keys of `keygen seed b` for b = 0, 1, 2, the seed `80 81 .. 9f`, then a message and the signature of the key of b = 2 at leaf index 3.
 255db9e33e72e8089cb82d9296dda482e3f1b9f0871addc4c96f3ef8181d5d73ebcb99af86277dd3
 4ab7f8a8d1618a9c21d8cb9e10e5c2bb57d271c258c2ba91516bda6bc9329884730ec3efd8810670
 4c1a7c5edb74460dfbabe25dc4b0c846959f05a0bc30d92237a971a89e6baeaa0cb07caaa0e1d23d

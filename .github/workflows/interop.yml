@@ -1,0 +1,94 @@
+name: Interop
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: interop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  leanvm:
+    name: Bidirectional leanVM interop (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-latest
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ensure clang is available
+        run: command -v clang >/dev/null || (sudo apt-get update && sudo apt-get install -y clang)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            bindings
+      - name: Build pure-Rust interop helper
+        run: cargo build --release --example interop_helper
+      - name: Run bidirectional leanVM interop tests (XMSS + VRF)
+        working-directory: bindings/python
+        env:
+          ETH_XMSS_VRF_INTEROP_HELPER: ${{ github.workspace }}/target/release/examples/interop_helper
+        run: |
+          uv run --frozen --extra dev --group interop \
+            pytest -v ../../tests/interop/test_leanvm.py
+
+  lean-xmss-specs:
+    name: Live lean-xmss-specs@v0.2 differential (evm/xmss.py)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out pinned ethereum/lean-xmss-specs@v0.2
+        uses: actions/checkout@v4
+        with:
+          repository: ethereum/lean-xmss-specs
+          ref: 85ea0cc29991a8fd3a25fc9ccba0f1282253f468
+          path: .interop/lean-xmss-specs
+          persist-credentials: false
+      - name: Ensure clang is available
+        run: command -v clang >/dev/null || (sudo apt-get update && sudo apt-get install -y clang)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            bindings
+      - name: Build pure-Rust interop helper
+        run: cargo build --release --example interop_helper
+      - name: Run live evm/xmss.py differential tests
+        working-directory: bindings/python
+        env:
+          LEAN_XMSS_SPECS_DIR: ${{ github.workspace }}/.interop/lean-xmss-specs
+          ETH_XMSS_VRF_INTEROP_HELPER: ${{ github.workspace }}/target/release/examples/interop_helper
+        run: |
+          uv run --frozen --extra dev pytest -v ../../tests/interop/test_lean_xmss_specs.py

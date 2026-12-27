@@ -12,6 +12,7 @@ categories = ["cryptography", "no-std"]
 include = [
     "/src/**",
     "/tests/**",
+    "!/tests/interop/**",
     "/benches/**",
     "/README.md",
     "/CHANGELOG.md",
@@ -52,6 +53,11 @@ rand = "0.9"
 name = "eth-xmss-vrf"
 path = "src/bin/eth_xmss_vrf.rs"
 required-features = ["cli"]
+
+[[example]]
+name = "interop_helper"
+path = "examples/interop_helper.rs"
+required-features = ["std"]
 
 [[test]]
 name = "lean_xmss"

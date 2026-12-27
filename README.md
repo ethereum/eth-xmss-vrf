@@ -89,6 +89,28 @@ cargo check --no-default-features
 (cd bindings && cargo test --release --workspace)
 ```
 
+### Cross-implementation interop tests
+
+`.github/workflows/interop.yml` runs two interop suites against both the pure-Rust core crate (via `examples/interop_helper.rs`) and the Python binding (which runs the formally verified Linux `x86_64` and `aarch64` assembly verifiers on Linux).
+
+The leanVM suite (`tests/interop/test_leanvm.py`) is pinned to `py-lean-pq==0.26.0` (hash-locked in `bindings/python/uv.lock`, built from `leanEthereum/leanVM` tag `bindings-v0.26.0`, commit `5693a0f899bf77f02e59c567e88c8ac22302555a`, `PROTOCOL_VERSION == 13`). This matches the `hegota-devnet-2` / `consensus-specs` target (and `ethstaker-deposit-cli` PR #846, which moves off `0.25.0`'s arbitrary-N pruning to `lean-xmss-specs@v0.2` power-of-two `b` pruning):
+
+```sh
+cargo build --release --example interop_helper
+(cd bindings/python && uv run --frozen --extra dev --group interop pytest -v ../../tests/interop/test_leanvm.py)
+```
+
+Failures label `[leanVM version drift]` when the installed `py-lean-pq` version or `PROTOCOL_VERSION` differs from the pin (including API signature mismatches) and `[local regression]` when `eth-xmss-vrf` disagrees with the pinned release or its pure-Rust and proved-assembly verifiers diverge. Set `ALLOW_UNPINNED_LEANVM=1` to probe a newer `py-lean-pq` release locally.
+
+The live `ethereum/lean-xmss-specs@v0.2` differential suite (`tests/interop/test_lean_xmss_specs.py`) is pinned to `85ea0cc29991a8fd3a25fc9ccba0f1282253f468` (matching `formal/lake-manifest.json`) and takes about two minutes locally because `evm/xmss.py` runs `b = 10` and `b = 11` in pure Python:
+
+```sh
+git clone https://github.com/ethereum/lean-xmss-specs.git /tmp/lean-xmss-specs
+git -C /tmp/lean-xmss-specs checkout 85ea0cc29991a8fd3a25fc9ccba0f1282253f468
+cargo build --release --example interop_helper
+(cd bindings/python && LEAN_XMSS_SPECS_DIR=/tmp/lean-xmss-specs uv run --frozen --extra dev pytest -v ../../tests/interop/test_lean_xmss_specs.py)
+```
+
 ### Keygen CLI
 
 Generate XMSS or VRF keys and tree caches (`seed.bin`, `public_key.bin`, `cache.bin`) loadable from Rust or any binding via `from_cache_bytes`:
