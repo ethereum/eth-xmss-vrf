@@ -71,8 +71,9 @@ jobs:
             exit 1
           fi
           echo "newest glibc symbol version: GLIBC_${newest:-none}"
-          nm "$so" | grep -q '__eth_xmss_proved_xmss_verify$'
-          nm "$so" | grep -q '__eth_vrf_proved_vrf_verify$'
+          syms=$(nm "$so")
+          grep -q '__eth_xmss_proved_xmss_verify$' <<< "$syms"
+          grep -q '__eth_vrf_proved_vrf_verify$' <<< "$syms"
           ls -lh "native/${{ matrix.platform }}"
 
       - uses: actions/upload-artifact@v4
