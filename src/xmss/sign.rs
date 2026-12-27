@@ -205,7 +205,7 @@ mod tests {
 
     fn least_trial_key() -> (SkPrf, PublicParam, Digest, LeafIndex) {
         let (pp, sk_prf) = key_values(&[7; 32], &(0..=u32::MAX));
-        (sk_prf, pp, [0x5a; N], 5)
+        (*sk_prf, pp, [0x5a; N], 5)
     }
 
     fn least_trial_message(k: u32) -> Message {
@@ -328,8 +328,8 @@ mod tests {
         .unwrap();
         level[above(e, CACHED_LEVEL) as usize] =
             compute_root(pp, e, leaf, &signature.path[..CACHED_LEVEL]);
-        let cached = Some((&pk, level.as_flattened()));
-        let sk = SecretKey::new(&key_seed, LOG_LIFETIME as u32, cached).unwrap();
+        let sk = SecretKey::from_cache(&key_seed, LOG_LIFETIME as u32, &pk, level.as_flattened())
+            .unwrap();
         let signed = sk.sign(&message, e).unwrap();
         sk.public_key.verify(&message, &signed).unwrap();
         let below = SIGNATURE_LEN - (LOG_LIFETIME - CACHED_LEVEL) * N;
@@ -353,7 +353,7 @@ mod tests {
         };
         let sk = SecretKey {
             key_seed: seed,
-            sk_prf,
+            sk_prf: *sk_prf,
             public_key: pk,
             tree,
         };

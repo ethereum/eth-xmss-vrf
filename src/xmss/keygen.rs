@@ -9,6 +9,8 @@
 
 use core::ops::RangeInclusive;
 
+use zeroize::Zeroizing;
+
 use super::primitives::{
     ADRS_KEYS, ADRS_SURROGATE, ADRS_WOTS_PRF, adrs, chain_adrs, node_adrs, truncate, wots_pk_adrs,
 };
@@ -17,8 +19,9 @@ use super::{
     Adrs, CHAIN_LEN, Digest, LOG_LIFETIME, LeafIndex, N, PREFIX_LEN, PUBLIC_PARAM_LEN,
     PublicParam, SEED_LEN, SEED_TAG, Seed, V,
 };
-use crate::Error;
 use crate::keccak::{OUT_LEN, hash_many, shake256, shake256_many, wipe};
+use crate::keygen::run_parallel_chunks;
+use crate::{Error, KeygenOptions};
 
 /// A stateful leanXMSS secret key holding the seed, `SK.prf`, public key, and cached upper tree
 /// (from level 10 up).
@@ -48,28 +51,26 @@ impl core::fmt::Debug for SecretKey {
 }
 
 impl SecretKey {
-    pub(super) fn new(
+    pub(super) fn from_cache(
         key_seed: &Seed,
         log_lifetime: u32,
-        cached: Option<(&PublicKey, &[u8])>,
+        public_key: &PublicKey,
+        cached: &[u8],
     ) -> Option<Self> {
-        let (public_param, mut sk_prf) = key_values(key_seed, &leaf_range(log_lifetime)?);
-        let tree = match cached {
-            None => Some(Tree::build(&public_param, key_seed, log_lifetime)),
-            Some((public_key, _)) if public_key.public_param != public_param => None,
-            Some((_, bytes)) => Tree::load(&public_param, key_seed, log_lifetime, bytes),
-        };
-        let key = tree.map(|tree| Self {
+        let (public_param, sk_prf) = key_values(key_seed, &leaf_range(log_lifetime)?);
+        if public_key.public_param != public_param {
+            return None;
+        }
+        let tree = Tree::load(&public_param, key_seed, log_lifetime, cached)?;
+        Some(Self {
             key_seed: *key_seed,
-            sk_prf,
+            sk_prf: *sk_prf,
             public_key: PublicKey {
                 public_param,
                 merkle_root: tree.root(),
             },
             tree,
-        });
-        wipe(&mut sk_prf);
-        key
+        })
     }
 
     /// Derives a key over leaf indices `0..2^log_lifetime` (`log_lifetime <= 32`) deterministically
@@ -87,7 +88,46 @@ impl SecretKey {
     ///
     /// Fails with [`Error::InvalidLogLifetime`] when `log_lifetime > 32`.
     pub fn from_seed(seed: &Seed, log_lifetime: u32) -> Result<Self, Error> {
-        Self::new(seed, log_lifetime, None).ok_or(Error::InvalidLogLifetime { log_lifetime })
+        Self::from_seed_with_options(seed, log_lifetime, KeygenOptions::new())
+    }
+
+    /// Derives a key over leaf indices `0..2^log_lifetime` (`log_lifetime <= 32`) deterministically
+    /// from its 32-byte seed using custom [`KeygenOptions`] (thread count, cooperative
+    /// cancellation, and/or calling-thread progress callback).
+    ///
+    /// Pass `32` ([`LOG_LIFETIME`]) for the full `2^32`-leaf tree; smaller values build a pruned
+    /// key with a distinct public key. Never reuse one seed with two different values of
+    /// `log_lifetime`.
+    ///
+    /// The caller retains ownership of `seed` and is responsible for zeroizing it when no longer
+    /// needed.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::InvalidLogLifetime`] when `log_lifetime > 32`, or [`Error::Cancelled`]
+    /// if cancelled via [`KeygenOptions::with_cancel`].
+    pub fn from_seed_with_options(
+        seed: &Seed,
+        log_lifetime: u32,
+        options: KeygenOptions<'_>,
+    ) -> Result<Self, Error> {
+        let Some(leaves) = leaf_range(log_lifetime) else {
+            return Err(Error::InvalidLogLifetime { log_lifetime });
+        };
+        if options.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let (public_param, sk_prf) = key_values(seed, &leaves);
+        let tree = Tree::build(&public_param, seed, log_lifetime, options)?;
+        Ok(Self {
+            key_seed: *seed,
+            sk_prf: *sk_prf,
+            public_key: PublicKey {
+                public_param,
+                merkle_root: tree.root(),
+            },
+            tree,
+        })
     }
 
     /// Derives a key over leaf indices `0..2^log_lifetime` (`log_lifetime <= 32`) using the GPU for
@@ -113,25 +153,17 @@ impl SecretKey {
         let Some(leaves) = leaf_range(log_lifetime) else {
             return Err(Error::InvalidLogLifetime { log_lifetime });
         };
-        let (public_param, mut sk_prf) = key_values(seed, &leaves);
-        let tree = match Tree::build_gpu(gpu, &public_param, seed, log_lifetime) {
-            Ok(tree) => tree,
-            Err(err) => {
-                wipe(&mut sk_prf);
-                return Err(err);
-            }
-        };
-        let key = Self {
+        let (public_param, sk_prf) = key_values(seed, &leaves);
+        let tree = Tree::build_gpu(gpu, &public_param, seed, log_lifetime)?;
+        Ok(Self {
             key_seed: *seed,
-            sk_prf,
+            sk_prf: *sk_prf,
             public_key: PublicKey {
                 public_param,
                 merkle_root: tree.root(),
             },
             tree,
-        };
-        wipe(&mut sk_prf);
-        Ok(key)
+        })
     }
 
     /// Encodes the key as its 32-byte secret seed.
@@ -177,7 +209,7 @@ impl SecretKey {
             return Err(Error::InvalidCache);
         }
         let log_lifetime = count.trailing_zeros();
-        Self::new(seed, log_lifetime, Some((public_key, cached)))
+        Self::from_cache(seed, log_lifetime, public_key, cached)
             .filter(|sk| sk.public_key == *public_key)
             .ok_or(Error::InvalidCache)
     }
@@ -214,33 +246,29 @@ pub(super) struct Tree {
 }
 
 impl Tree {
-    fn build(pp: &PublicParam, seed: &Seed, log_lifetime: u32) -> Self {
+    fn build(
+        pp: &PublicParam,
+        seed: &Seed,
+        log_lifetime: u32,
+        options: KeygenOptions<'_>,
+    ) -> Result<Self, Error> {
         let count = cached_nodes(log_lifetime);
-        let threads = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .min(count);
+        let (threads, cancel, mut reporter) = options.into_parts(count as u64);
         let mut cached = vec![[0u8; N]; count];
-        if threads <= 1 {
-            for (j, slot) in cached.iter_mut().enumerate() {
-                *slot =
-                    subtree(pp, seed, log_lifetime, (j as u32) << CACHED_LEVEL)[CACHED_LEVEL][0];
-            }
-        } else {
-            let chunk_size = count.div_ceil(threads);
-            std::thread::scope(|scope| {
-                for (chunk_idx, chunk) in cached.chunks_mut(chunk_size).enumerate() {
-                    let start = (chunk_idx * chunk_size) as u32;
-                    scope.spawn(move || {
-                        for (offset, slot) in chunk.iter_mut().enumerate() {
-                            let j = start + offset as u32;
-                            *slot = subtree(pp, seed, log_lifetime, j << CACHED_LEVEL)
-                                [CACHED_LEVEL][0];
-                        }
-                    });
-                }
-            });
-        }
-        Self::from_cached_level(pp, seed, log_lifetime, cached)
+        run_parallel_chunks(
+            &mut cached,
+            1,
+            threads,
+            cancel.as_ref(),
+            &mut reporter,
+            |chunk_idx, dst| {
+                let j = chunk_idx as u32;
+                dst[0] = subtree(pp, seed, log_lifetime, j << CACHED_LEVEL)[CACHED_LEVEL][0];
+            },
+        )?;
+        let tree = Self::from_cached_level(pp, seed, log_lifetime, cached);
+        reporter.finish_and_check(cancel.as_ref())?;
+        Ok(tree)
     }
 
     #[cfg(feature = "gpu")]
@@ -251,7 +279,7 @@ impl Tree {
         log_lifetime: u32,
     ) -> Result<Self, crate::Error> {
         if (log_lifetime as usize) < CACHED_LEVEL {
-            return Ok(Self::build(pp, seed, log_lifetime));
+            return Self::build(pp, seed, log_lifetime, KeygenOptions::new());
         }
         let cached = gpu.compute_cached_level(pp, seed, cached_nodes(log_lifetime))?;
         Ok(Self::from_cached_level(pp, seed, log_lifetime, cached))
@@ -381,9 +409,7 @@ fn wots_public_leaves(
             let chain_idx = idx % V;
             (chain_adrs(leaf, chain_idx, step), [val])
         });
-        let next = th_many(pp, inputs);
-        wipe(&mut values);
-        values = next;
+        values = Zeroizing::new(th_many(pp, inputs));
     }
 
     let pk_inputs = values
@@ -392,22 +418,24 @@ fn wots_public_leaves(
         .iter()
         .enumerate()
         .map(|(k, &ends)| (wots_pk_adrs(first + k as u32), ends));
-    let leaves = th_many(pp, pk_inputs);
-    wipe(&mut values);
-    leaves
+    th_many(pp, pk_inputs)
 }
 
-fn wots_secrets_many(pp: &PublicParam, seed: &Seed, first: LeafIndex, n: usize) -> Vec<Digest> {
+fn wots_secrets_many(
+    pp: &PublicParam,
+    seed: &Seed,
+    first: LeafIndex,
+    n: usize,
+) -> Zeroizing<Vec<Digest>> {
     const INPUT_LEN: usize = PREFIX_LEN + SEED_LEN;
-    let mut inputs = Vec::with_capacity(n * INPUT_LEN);
+    let mut inputs = Zeroizing::new(Vec::with_capacity(n * INPUT_LEN));
     for k in 0..n as u32 {
         inputs.extend_from_slice(pp);
         inputs.extend_from_slice(&adrs(ADRS_WOTS_PRF, first + k, 0, 0));
         inputs.extend_from_slice(seed);
     }
-    let mut out = vec![[0u8; N]; n * V];
+    let mut out = Zeroizing::new(vec![[0u8; N]; n * V]);
     shake256_many(&inputs, INPUT_LEN, out.as_flattened_mut(), V * N);
-    wipe(&mut inputs);
     out
 }
 
@@ -425,18 +453,19 @@ pub(super) type SkPrf = [u8; 32];
 
 /// Derives `(P, SK.prf)` from `seed` and leaf range `leaves`:
 /// `P | SK.prf = SHAKE256("leanXMSS" | 0^4 | BE32(first) | BE32(last) | ADRSc(KEYS) | S)`.
-pub(super) fn key_values(seed: &Seed, leaves: &RangeInclusive<LeafIndex>) -> (PublicParam, SkPrf) {
+pub(super) fn key_values(
+    seed: &Seed,
+    leaves: &RangeInclusive<LeafIndex>,
+) -> (PublicParam, Zeroizing<SkPrf>) {
     let mut prefix = [0u8; PUBLIC_PARAM_LEN];
     prefix[..SEED_TAG.len()].copy_from_slice(SEED_TAG);
     prefix[12..16].copy_from_slice(&leaves.start().to_be_bytes());
     prefix[16..].copy_from_slice(&leaves.end().to_be_bytes());
 
-    let mut out = [0u8; PUBLIC_PARAM_LEN + 32];
-    shake256(&[&prefix, &adrs(ADRS_KEYS, 0, 0, 0), seed], &mut out);
+    let mut out = Zeroizing::new([0u8; PUBLIC_PARAM_LEN + 32]);
+    shake256(&[&prefix, &adrs(ADRS_KEYS, 0, 0, 0), seed], &mut *out);
     let (pp, sk_prf) = out.split_first_chunk().unwrap();
-    let values = (*pp, sk_prf.try_into().unwrap());
-    wipe(&mut out);
-    values
+    (*pp, Zeroizing::new(sk_prf.try_into().unwrap()))
 }
 const _: () = assert!(SEED_TAG.len() + 4 == 12 && PUBLIC_PARAM_LEN == 20);
 
@@ -452,19 +481,16 @@ fn th_many<const K: usize>(
     inputs: impl ExactSizeIterator<Item = (Adrs, [Digest; K])>,
 ) -> Vec<Digest> {
     let input_len = PREFIX_LEN + K * N;
-    let mut data = Vec::with_capacity(inputs.len() * input_len);
+    let mut data = Zeroizing::new(Vec::with_capacity(inputs.len() * input_len));
     for (a, values) in inputs {
         data.extend_from_slice(pp);
         data.extend_from_slice(&a);
         data.extend_from_slice(values.as_flattened());
     }
     let count = data.len() / input_len;
-    let mut wide = vec![[0u8; OUT_LEN]; count];
+    let mut wide = Zeroizing::new(vec![[0u8; OUT_LEN]; count]);
     hash_many(&data, input_len, wide.as_flattened_mut());
-    let out = wide.iter().map(|&digest| truncate(digest)).collect();
-    wipe(&mut data);
-    wipe(&mut wide);
-    out
+    wide.iter().map(|&digest| truncate(digest)).collect()
 }
 
 #[cfg(test)]
@@ -521,7 +547,7 @@ mod tests {
         let seed = [5; 32];
         for b in [0, 1, 3, 10, 11, 12] {
             let (pp, _) = key_values(&seed, &(0..=((1u64 << b) - 1) as LeafIndex));
-            let root = Tree::build(&pp, &seed, b).root();
+            let root = Tree::build(&pp, &seed, b, KeygenOptions::new()).unwrap().root();
             assert_eq!(root, by_the_rule(&pp, &seed, b, LOG_LIFETIME, 0), "b = {b}");
         }
     }

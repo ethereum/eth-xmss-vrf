@@ -1,9 +1,11 @@
 //! leanXMSS keys, signatures and their byte encodings.
 
+use std::num::NonZeroUsize;
+
 use eth_xmss_vrf::xmss::{
     LeafIndex, PUBLIC_KEY_LEN, PublicKey, SIGNATURE_LEN, SecretKey, Signature,
 };
-use eth_xmss_vrf::{Encoding, Error};
+use eth_xmss_vrf::{CancelToken, Encoding, Error, KeygenOptions};
 use proptest::collection::vec;
 use proptest::prelude::*;
 
@@ -120,6 +122,228 @@ fn cli_keygen_writes_loadable_cache() {
     let proof = vrf_key.prove(150).unwrap();
     let output = vrf_pk.verify(150, &proof).unwrap();
     assert_eq!(output, proof.output());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn from_seed_with_options_matches_across_thread_counts() {
+    let seed = [0x2a; 32];
+    for b in [4u32, 10, 12] {
+        let expected = SecretKey::from_seed(&seed, b).unwrap();
+        let expected_pk = expected.public_key();
+        let expected_cache = expected.cache_to_bytes();
+
+        for threads in [1usize, 2, 8, 16] {
+            let opts = KeygenOptions::new().with_threads(NonZeroUsize::new(threads).unwrap());
+            let key = SecretKey::from_seed_with_options(&seed, b, opts).unwrap();
+            assert_eq!(key.public_key(), expected_pk, "b={b} threads={threads}");
+            assert_eq!(key.cache_to_bytes(), expected_cache, "b={b} threads={threads}");
+        }
+    }
+}
+
+#[test]
+fn from_seed_with_options_progress_and_cancellation() {
+    let seed = [0x5c; 32];
+    let caller_tid = std::thread::current().id();
+
+    // Progress is calling-thread-only, strictly monotonic, and finishes at done == total.
+    for (b, threads) in [(4u32, 2usize), (12, 1), (12, 4)] {
+        let mut events = Vec::new();
+        let opts = KeygenOptions::new()
+            .with_threads(NonZeroUsize::new(threads).unwrap())
+            .with_progress(|done, total| {
+                assert_eq!(std::thread::current().id(), caller_tid);
+                events.push((done, total));
+            });
+        let key = SecretKey::from_seed_with_options(&seed, b, opts).unwrap();
+        assert_eq!(key.public_key(), SecretKey::from_seed(&seed, b).unwrap().public_key());
+        assert!(!events.is_empty());
+        let expected_total = 1u64 << (b as usize).saturating_sub(10);
+        let mut prev = 0;
+        for &(done, total) in &events {
+            assert_eq!(total, expected_total);
+            assert!(done > prev && done <= total, "non-monotonic: {events:?}");
+            prev = done;
+        }
+        assert_eq!(events.last().copied(), Some((expected_total, expected_total)));
+    }
+
+    // Invalid log_lifetime takes precedence over cancellation.
+    let pre_cancelled = CancelToken::new();
+    pre_cancelled.cancel();
+    let opts = KeygenOptions::new().with_cancel(pre_cancelled.clone());
+    assert_eq!(
+        SecretKey::from_seed_with_options(&seed, 33, opts).unwrap_err(),
+        Error::InvalidLogLifetime { log_lifetime: 33 }
+    );
+
+    // Pre-cancelled token stops before doing work or invoking progress.
+    for threads in [1usize, 4] {
+        let mut progress_called = false;
+        let opts = KeygenOptions::new()
+            .with_threads(NonZeroUsize::new(threads).unwrap())
+            .with_cancel(pre_cancelled.clone())
+            .with_progress(|_, _| progress_called = true);
+        let err = SecretKey::from_seed_with_options(&seed, 12, opts).unwrap_err();
+        assert_eq!(err, Error::Cancelled);
+        assert!(!progress_called);
+    }
+
+    // Mid-flight cancellation via CancelToken from both threads == 1 and threads > 1.
+    for threads in [1usize, 2, 4] {
+        let token = CancelToken::new();
+        let token_cb = token.clone();
+        let mut seen = Vec::new();
+        let opts = KeygenOptions::new()
+            .with_threads(NonZeroUsize::new(threads).unwrap())
+            .with_cancel(token)
+            .with_progress(|done, total| {
+                seen.push((done, total));
+                token_cb.cancel();
+            });
+        let err = SecretKey::from_seed_with_options(&seed, 12, opts).unwrap_err();
+        assert_eq!(err, Error::Cancelled);
+        if threads == 1 {
+            assert_eq!(seen, vec![(1, 4)], "expected cancellation at intermediate event");
+        }
+    }
+}
+
+#[test]
+fn from_seed_with_options_respects_single_thread() {
+    let mut events = Vec::new();
+    let opts = KeygenOptions::new()
+        .with_threads(NonZeroUsize::MIN)
+        .with_progress(|done, total| {
+            events.push((done, total));
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        });
+    SecretKey::from_seed_with_options(&[7; 32], 12, opts).unwrap();
+    assert_eq!(events, vec![(1, 4), (2, 4), (3, 4), (4, 4)]);
+}
+
+#[cfg(feature = "cli")]
+#[test]
+fn cli_keygen_threads_flag_and_validation() {
+    use std::process::Command;
+
+    let dir = std::env::temp_dir().join(format!(
+        "eth-xmss-vrf-cli-threads-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let bin = env!("CARGO_BIN_EXE_eth-xmss-vrf");
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let seed = [0x11u8; 32];
+    let seed_file = dir.join("input_seed.bin");
+    std::fs::write(&seed_file, seed).unwrap();
+
+    // XMSS --threads 2 succeeds and matches library output.
+    let xmss_dir = dir.join("xmss-t2");
+    let out = Command::new(bin)
+        .args([
+            "xmss",
+            "keygen",
+            "--out",
+            xmss_dir.to_str().unwrap(),
+            "--b",
+            "11",
+            "--seed-file",
+            seed_file.to_str().unwrap(),
+            "--threads",
+            "2",
+        ])
+        .output()
+        .expect("run eth-xmss-vrf xmss keygen --threads 2");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "xmss --threads 2 failed: {stderr}");
+    assert!(
+        stderr.contains("up to 2 threads"),
+        "expected thread budget log, got: {stderr}"
+    );
+    let pk =
+        PublicKey::from_bytes(&std::fs::read(xmss_dir.join("public_key.bin")).unwrap()).unwrap();
+    assert_eq!(pk, SecretKey::from_seed(&seed, 11).unwrap().public_key());
+
+    // XMSS --threads 0 is rejected.
+    let xmss_zero = Command::new(bin)
+        .args([
+            "xmss",
+            "keygen",
+            "--out",
+            dir.join("xmss-t0").to_str().unwrap(),
+            "--b",
+            "4",
+            "--threads",
+            "0",
+        ])
+        .output()
+        .expect("run eth-xmss-vrf xmss keygen --threads 0");
+    assert!(!xmss_zero.status.success());
+    let zero_err = String::from_utf8_lossy(&xmss_zero.stderr);
+    assert!(zero_err.contains("--threads"), "unexpected stderr: {zero_err}");
+
+    // VRF --threads 2 on a multi-chunk range succeeds and matches library output.
+    let vrf_dir = dir.join("vrf-t2");
+    let out = Command::new(bin)
+        .args([
+            "vrf",
+            "keygen",
+            "--out",
+            vrf_dir.to_str().unwrap(),
+            "--first",
+            "12345",
+            "--last",
+            "162344",
+            "--seed-file",
+            seed_file.to_str().unwrap(),
+            "--threads",
+            "2",
+        ])
+        .output()
+        .expect("run eth-xmss-vrf vrf keygen --threads 2");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "vrf --threads 2 failed: {stderr}");
+    assert!(
+        stderr.contains("up to 2 threads"),
+        "expected thread budget log, got: {stderr}"
+    );
+    let vrf_pk = eth_xmss_vrf::vrf::PublicKey::from_bytes(
+        &std::fs::read(vrf_dir.join("public_key.bin")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        vrf_pk,
+        eth_xmss_vrf::vrf::SecretKey::from_seed(&seed, 12_345..=162_344)
+            .unwrap()
+            .public_key()
+    );
+
+    // VRF --threads 0 is rejected.
+    let vrf_zero = Command::new(bin)
+        .args([
+            "vrf",
+            "keygen",
+            "--out",
+            dir.join("vrf-t0").to_str().unwrap(),
+            "--first",
+            "100",
+            "--last",
+            "199",
+            "--threads",
+            "0",
+        ])
+        .output()
+        .expect("run eth-xmss-vrf vrf keygen --threads 0");
+    assert!(!vrf_zero.status.success());
+    let zero_err = String::from_utf8_lossy(&vrf_zero.stderr);
+    assert!(zero_err.contains("--threads"), "unexpected stderr: {zero_err}");
 
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -14,10 +14,14 @@
 
 mod error;
 mod keccak;
+#[cfg(feature = "std")]
+mod keygen;
 pub mod vrf;
 pub mod xmss;
 
 pub use error::{Encoding, Error};
+#[cfg(feature = "std")]
+pub use keygen::{CancelToken, KeygenOptions};
 
 /// Byte length of a [`Seed`], the whole secret material of an XMSS or VRF key.
 pub const SEED_LEN: usize = 32;

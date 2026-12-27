@@ -103,6 +103,8 @@ Generate XMSS or VRF keys and tree caches (`seed.bin`, `public_key.bin`, `cache.
 cargo run --release -- xmss keygen --out ./xmss-key --b 20
 cargo run --release --features gpu -- xmss keygen --out ./xmss-key --b 32 --gpu
 cargo run --release -- vrf keygen --out ./vrf-key --first 0 --last 1048575
+# Pass `--threads <N>` to cap CPU worker threads (defaults to available parallelism):
+cargo run --release -- xmss keygen --out ./xmss-key --b 20 --threads 8
 ```
 
 ## Benchmarks

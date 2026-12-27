@@ -1,9 +1,10 @@
 //! leanVRF known-answer, range, cache, encoding, and property tests.
 
+use std::num::NonZeroUsize;
 use std::ops::RangeInclusive;
 
 use eth_xmss_vrf::vrf::{PROOF_LEN, PUBLIC_KEY_LEN, Proof, PublicKey, SecretKey, verify_bytes};
-use eth_xmss_vrf::{Encoding, Error, SEED_LEN};
+use eth_xmss_vrf::{CancelToken, Encoding, Error, KeygenOptions, SEED_LEN};
 use proptest::collection::vec;
 use proptest::prelude::*;
 
@@ -161,6 +162,117 @@ fn vrf_debug_never_leaks_seed() {
     let debug = format!("{key:?}");
     assert!(!debug.contains("171"));
     assert!(!debug.contains("ab"));
+}
+
+#[test]
+fn vrf_from_seed_with_options_matches_across_thread_counts() {
+    let s = seed();
+    for slots in [100..=199, 12_345..=162_344, 0..=524_287] {
+        let expected = SecretKey::from_seed(&s, slots.clone()).unwrap();
+        let expected_pk = expected.public_key();
+        let expected_cache = expected.cache_to_bytes();
+
+        for threads in [1usize, 2, 8, 16] {
+            let opts = KeygenOptions::new().with_threads(NonZeroUsize::new(threads).unwrap());
+            let key = SecretKey::from_seed_with_options(&s, slots.clone(), opts).unwrap();
+            assert_eq!(key.public_key(), expected_pk, "{slots:?} threads={threads}");
+            assert_eq!(
+                key.cache_to_bytes(),
+                expected_cache,
+                "{slots:?} threads={threads}"
+            );
+        }
+    }
+}
+
+#[test]
+fn vrf_from_seed_with_options_progress_and_cancellation() {
+    let s = seed();
+    let caller_tid = std::thread::current().id();
+    let slots = 0..=524_287; // 2^19 slots -> level 10, 512 cached nodes, 8 chunks.
+
+    for threads in [1usize, 2, 4] {
+        let mut events = Vec::new();
+        let opts = KeygenOptions::new()
+            .with_threads(NonZeroUsize::new(threads).unwrap())
+            .with_progress(|done, total| {
+                assert_eq!(std::thread::current().id(), caller_tid);
+                events.push((done, total));
+            });
+        let key = SecretKey::from_seed_with_options(&s, slots.clone(), opts).unwrap();
+        assert_eq!(
+            key.public_key(),
+            SecretKey::from_seed(&s, slots.clone()).unwrap().public_key()
+        );
+        assert!(!events.is_empty());
+        let mut prev = 0;
+        for &(done, total) in &events {
+            assert_eq!(total, 512);
+            assert!(done > prev && done <= total, "non-monotonic: {events:?}");
+            prev = done;
+        }
+        assert_eq!(events.last().copied(), Some((512, 512)));
+    }
+
+    // Invalid slot range takes precedence over cancellation.
+    let pre_cancelled = CancelToken::new();
+    pre_cancelled.cancel();
+    #[allow(clippy::reversed_empty_ranges)]
+    let empty = 5..=4;
+    let opts = KeygenOptions::new().with_cancel(pre_cancelled.clone());
+    assert_eq!(
+        SecretKey::from_seed_with_options(&s, empty, opts).unwrap_err(),
+        Error::InvalidVrfRange { first: 5, last: 4 }
+    );
+
+    // Pre-cancelled token returns immediately without calling progress.
+    for threads in [1usize, 4] {
+        let mut progress_called = false;
+        let opts = KeygenOptions::new()
+            .with_threads(NonZeroUsize::new(threads).unwrap())
+            .with_cancel(pre_cancelled.clone())
+            .with_progress(|_, _| progress_called = true);
+        let err = SecretKey::from_seed_with_options(&s, slots.clone(), opts).unwrap_err();
+        assert_eq!(err, Error::Cancelled);
+        assert!(!progress_called);
+    }
+
+    // Mid-flight cancellation via CancelToken from both threads == 1 and threads > 1.
+    for threads in [1usize, 2, 4] {
+        let token = CancelToken::new();
+        let token_cb = token.clone();
+        let mut seen = Vec::new();
+        let opts = KeygenOptions::new()
+            .with_threads(NonZeroUsize::new(threads).unwrap())
+            .with_cancel(token)
+            .with_progress(|done, total| {
+                seen.push((done, total));
+                token_cb.cancel();
+            });
+        let err = SecretKey::from_seed_with_options(&s, slots.clone(), opts).unwrap_err();
+        assert_eq!(err, Error::Cancelled);
+        if threads == 1 {
+            assert_eq!(seen.len(), 1);
+            assert!(seen[0].0 < seen[0].1, "expected cancellation at intermediate event: {seen:?}");
+        }
+    }
+}
+
+#[test]
+fn vrf_from_seed_with_options_respects_single_thread() {
+    let mut events = Vec::new();
+    let opts = KeygenOptions::new()
+        .with_threads(NonZeroUsize::MIN)
+        .with_progress(|done, total| {
+            events.push((done, total));
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        });
+    SecretKey::from_seed_with_options(&seed(), 0..=262_143, opts).unwrap();
+    let total = events[0].1;
+    let step = events[0].0;
+    assert!(total / step >= 4, "{events:?}");
+    let want: Vec<_> = (1..=total / step).map(|i| (i * step, total)).collect();
+    assert_eq!(events, want);
 }
 
 fn unhex(s: &str) -> Vec<u8> {

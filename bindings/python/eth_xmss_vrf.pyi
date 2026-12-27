@@ -1,6 +1,7 @@
 """Python bindings for Ethereum post-quantum leanXMSS signatures and leanVRF."""
 
-from typing import Self, final
+from collections.abc import Callable
+from typing import Protocol, Self, final
 
 __all__ = [
     "__version__",
@@ -14,6 +15,7 @@ __all__ = [
     "VRF_PROOF_LEN",
     "VRF_TREE_DEPTH",
     "EthXmssVrfError",
+    "CancelledError",
     "XmssSecretKey",
     "xmss_verify",
     "VrfSecretKey",
@@ -34,12 +36,26 @@ VRF_TREE_DEPTH: int
 class EthXmssVrfError(Exception):
     """Unexpected native error from eth-xmss-vrf."""
 
+class CancelledError(EthXmssVrfError):
+    """Key generation was cancelled."""
+
+class _CancelEvent(Protocol):
+    def is_set(self) -> bool: ...
+
 @final
 class XmssSecretKey:
     """A stateful leanXMSS secret key. Never sign two different messages at the same leaf index."""
 
     @classmethod
-    def from_seed(cls, seed: bytes, log_lifetime: int) -> Self: ...
+    def from_seed(
+        cls,
+        seed: bytes,
+        log_lifetime: int,
+        *,
+        threads: int | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
+        cancel: _CancelEvent | None = None,
+    ) -> Self: ...
     @classmethod
     def from_cache_bytes(cls, seed: bytes, public_key: bytes, cache: bytes) -> Self: ...
     def to_bytes(self) -> bytes: ...
@@ -58,7 +74,16 @@ class VrfSecretKey:
     """A leanVRF secret key over a range of slots (the whole tree unless pruned)."""
 
     @classmethod
-    def from_seed(cls, seed: bytes, first: int, last: int) -> Self: ...
+    def from_seed(
+        cls,
+        seed: bytes,
+        first: int,
+        last: int,
+        *,
+        threads: int | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
+        cancel: _CancelEvent | None = None,
+    ) -> Self: ...
     @classmethod
     def from_cache_bytes(cls, seed: bytes, public_key: bytes, cache: bytes) -> Self: ...
     def to_bytes(self) -> bytes: ...

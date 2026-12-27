@@ -61,6 +61,10 @@ pub enum Error {
         slot: u64,
     },
 
+    /// Key generation was cancelled via [`crate::CancelToken`].
+    #[cfg(feature = "std")]
+    Cancelled,
+
     /// A GPU initialization or compute error.
     #[cfg(feature = "gpu")]
     Gpu(String),
@@ -93,6 +97,8 @@ impl fmt::Display for Error {
             Self::VrfVerificationFailed { slot } => {
                 write!(f, "VRF proof for slot {slot} does not verify")
             }
+            #[cfg(feature = "std")]
+            Self::Cancelled => f.write_str("key generation was cancelled"),
             #[cfg(feature = "gpu")]
             Self::Gpu(message) => write!(f, "leanXMSS GPU error: {message}"),
         }

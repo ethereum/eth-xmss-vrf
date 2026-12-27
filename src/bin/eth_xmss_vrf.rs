@@ -7,22 +7,24 @@
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use eth_xmss_vrf::{SEED_LEN, Seed, vrf, xmss};
+use eth_xmss_vrf::{KeygenOptions, SEED_LEN, Seed, vrf, xmss};
 use zeroize::Zeroize;
 
 const USAGE: &str = "\
 Usage:
-  eth-xmss-vrf xmss keygen --out <DIR> [--b <0..=32>] [--seed-file <PATH>] [--gpu] [--force]
-  eth-xmss-vrf vrf  keygen --out <DIR> [--first <u32> --last <u32>] [--seed-file <PATH>] [--force]
+  eth-xmss-vrf xmss keygen --out <DIR> [--b <0..=32>] [--seed-file <PATH>] [--threads <N>] [--gpu] [--force]
+  eth-xmss-vrf vrf  keygen --out <DIR> [--first <u32> --last <u32>] [--seed-file <PATH>] [--threads <N>] [--force]
 
 XMSS options:
   --out <DIR>         Output directory for seed.bin, public_key.bin, and cache.bin
   --b <0..=32>        Tree pruning height (2^b leaves; default: 32)
   --seed-file <PATH>  Read a 32-byte raw seed from PATH instead of generating one
+  --threads <N>       CPU worker thread count (>= 1; default: available parallelism; not with --gpu)
   --gpu               Use wgpu GPU acceleration (requires building with --features gpu)
   --force             Overwrite existing files in --out
 
@@ -31,6 +33,7 @@ VRF options:
   --first <u32>       First slot covered (inclusive; must be paired with --last)
   --last <u32>        Last slot covered (inclusive; must be paired with --first)
   --seed-file <PATH>  Read a 32-byte raw seed from PATH instead of generating one
+  --threads <N>       CPU worker thread count (>= 1; default: available parallelism)
   --force             Overwrite existing files in --out
 
   -h, --help          Show this help message";
@@ -48,6 +51,7 @@ struct XmssKeygenArgs {
     out_dir: PathBuf,
     b: u32,
     seed_file: Option<PathBuf>,
+    threads: Option<NonZeroUsize>,
     gpu: bool,
     force: bool,
 }
@@ -57,13 +61,34 @@ struct VrfKeygenArgs {
     first: u32,
     last: u32,
     seed_file: Option<PathBuf>,
+    threads: Option<NonZeroUsize>,
     force: bool,
+}
+
+fn parse_threads(val: &str) -> Result<NonZeroUsize, String> {
+    let n = val
+        .parse::<usize>()
+        .map_err(|_| format!("invalid --threads value '{val}': expected positive integer"))?;
+    NonZeroUsize::new(n).ok_or_else(|| "--threads must be at least 1, got 0".to_owned())
+}
+
+fn resolve_threads(requested: Option<NonZeroUsize>) -> NonZeroUsize {
+    requested.unwrap_or_else(|| std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN))
+}
+
+fn format_thread_budget(threads: NonZeroUsize) -> String {
+    if threads.get() == 1 {
+        "1 thread".to_owned()
+    } else {
+        format!("up to {threads} threads")
+    }
 }
 
 fn parse_xmss_keygen_args(mut args: impl Iterator<Item = String>) -> Result<XmssKeygenArgs, String> {
     let mut out_dir: Option<PathBuf> = None;
     let mut b: u32 = xmss::LOG_LIFETIME as u32;
     let mut seed_file: Option<PathBuf> = None;
+    let mut threads: Option<NonZeroUsize> = None;
     let mut gpu = false;
     let mut force = false;
 
@@ -86,6 +111,10 @@ fn parse_xmss_keygen_args(mut args: impl Iterator<Item = String>) -> Result<Xmss
                 let val = args.next().ok_or("--seed-file requires a file path")?;
                 seed_file = Some(PathBuf::from(val));
             }
+            "--threads" => {
+                let val = args.next().ok_or("--threads requires a positive integer")?;
+                threads = Some(parse_threads(&val)?);
+            }
             "--gpu" => gpu = true,
             "--force" => force = true,
             "-h" | "--help" => {
@@ -96,11 +125,15 @@ fn parse_xmss_keygen_args(mut args: impl Iterator<Item = String>) -> Result<Xmss
         }
     }
 
+    if gpu && threads.is_some() {
+        return Err("--threads cannot be used with --gpu".to_owned());
+    }
     let out_dir = out_dir.ok_or("missing required --out <DIR>")?;
     Ok(XmssKeygenArgs {
         out_dir,
         b,
         seed_file,
+        threads,
         gpu,
         force,
     })
@@ -111,6 +144,7 @@ fn parse_vrf_keygen_args(mut args: impl Iterator<Item = String>) -> Result<VrfKe
     let mut first: Option<u32> = None;
     let mut last: Option<u32> = None;
     let mut seed_file: Option<PathBuf> = None;
+    let mut threads: Option<NonZeroUsize> = None;
     let mut force = false;
 
     while let Some(flag) = args.next() {
@@ -137,6 +171,10 @@ fn parse_vrf_keygen_args(mut args: impl Iterator<Item = String>) -> Result<VrfKe
                 let val = args.next().ok_or("--seed-file requires a file path")?;
                 seed_file = Some(PathBuf::from(val));
             }
+            "--threads" => {
+                let val = args.next().ok_or("--threads requires a positive integer")?;
+                threads = Some(parse_threads(&val)?);
+            }
             "--force" => force = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -160,6 +198,7 @@ fn parse_vrf_keygen_args(mut args: impl Iterator<Item = String>) -> Result<VrfKe
         first,
         last,
         seed_file,
+        threads,
         force,
     })
 }
@@ -328,12 +367,18 @@ fn generate_xmss_key(
             )
         }
     } else {
-        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        let threads = resolve_threads(args.threads);
+        let label = format_thread_budget(threads);
         eprintln!(
-            "Generating leanXMSS key (b={}, 2^{} leaves) on CPU ({threads} threads)...",
+            "Generating leanXMSS key (b={}, 2^{} leaves) on CPU ({label})...",
             args.b, args.b
         );
-        xmss::SecretKey::from_seed(&seed.0, args.b).map_err(|e| e.to_string())
+        xmss::SecretKey::from_seed_with_options(
+            &seed.0,
+            args.b,
+            KeygenOptions::new().with_threads(threads),
+        )
+        .map_err(|e| e.to_string())
     }
 }
 
@@ -387,15 +432,20 @@ fn run_vrf_keygen(args: VrfKeygenArgs) -> Result<(), String> {
         None => random_seed()?,
     };
 
-    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let threads = resolve_threads(args.threads);
+    let label = format_thread_budget(threads);
     eprintln!(
-        "Generating leanVRF key (slots {}..={}) on CPU ({threads} threads)...",
+        "Generating leanVRF key (slots {}..={}) on CPU ({label})...",
         args.first, args.last
     );
 
     let start = Instant::now();
-    let key = vrf::SecretKey::from_seed(&seed.0, args.first..=args.last)
-        .map_err(|e| e.to_string())?;
+    let key = vrf::SecretKey::from_seed_with_options(
+        &seed.0,
+        args.first..=args.last,
+        KeygenOptions::new().with_threads(threads),
+    )
+    .map_err(|e| e.to_string())?;
     let elapsed = start.elapsed();
 
     let key_seed = ZeroizingSeed(key.to_bytes());
@@ -529,5 +579,48 @@ mod tests {
         assert_eq!(fs::read(&cache_p).unwrap(), b"orig-cache");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_args_accepts_and_validates_threads() {
+        fn args<'a>(xs: &'a [&'a str]) -> impl Iterator<Item = String> + 'a {
+            xs.iter().copied().map(str::to_owned)
+        }
+
+        let xmss = parse_xmss_keygen_args(args(&["--out", "/tmp/x", "--b", "11", "--threads", "2"]))
+            .unwrap();
+        assert_eq!(xmss.threads, NonZeroUsize::new(2));
+
+        let err = parse_xmss_keygen_args(args(&["--out", "/tmp/x", "--threads", "0"]))
+            .err()
+            .unwrap();
+        assert!(err.contains("at least 1"), "unexpected error: {err}");
+
+        assert!(parse_xmss_keygen_args(args(&["--out", "/tmp/x", "--threads", "abc"])).is_err());
+        assert!(parse_xmss_keygen_args(args(&["--out", "/tmp/x", "--threads"])).is_err());
+        assert!(
+            parse_xmss_keygen_args(args(&["--out", "/tmp/x", "--gpu", "--threads", "2"])).is_err()
+        );
+
+        let vrf = parse_vrf_keygen_args(args(&[
+            "--out",
+            "/tmp/v",
+            "--first",
+            "0",
+            "--last",
+            "10",
+            "--threads",
+            "2",
+        ]))
+        .unwrap();
+        assert_eq!(vrf.threads, NonZeroUsize::new(2));
+
+        let err = parse_vrf_keygen_args(args(&["--out", "/tmp/v", "--threads", "0"]))
+            .err()
+            .unwrap();
+        assert!(err.contains("at least 1"), "unexpected error: {err}");
+
+        assert!(parse_vrf_keygen_args(args(&["--out", "/tmp/v", "--threads", "abc"])).is_err());
+        assert!(parse_vrf_keygen_args(args(&["--out", "/tmp/v", "--threads"])).is_err());
     }
 }

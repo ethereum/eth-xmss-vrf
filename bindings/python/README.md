@@ -20,7 +20,7 @@ uv add eth-xmss-vrf
 ```python
 import eth_xmss_vrf as exv
 
-# XMSS
+# XMSS (`from_seed` also accepts keyword-only `threads`, `on_progress`, and `cancel`)
 xmss_key = exv.XmssSecretKey.from_seed(b"\x01" * exv.SEED_LEN, 4)
 message = b"\x42" * exv.XMSS_MESSAGE_LEN
 signature = xmss_key.sign(message, 0)
