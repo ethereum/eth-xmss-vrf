@@ -23,7 +23,7 @@ create_exception!(
 
 create_exception!(
     eth_xmss_vrf,
-    CancelledError,
+    KeygenCancelledError,
     EthXmssVrfError,
     "Key generation was cancelled."
 );
@@ -45,7 +45,7 @@ fn api_error(error: Error) -> PyErr {
         | Error::InvalidCache
         | Error::InvalidLeafIndex { .. }
         | Error::InvalidVrfSlot { .. } => PyValueError::new_err(error.to_string()),
-        Error::Cancelled => CancelledError::new_err(error.to_string()),
+        Error::Cancelled => KeygenCancelledError::new_err(error.to_string()),
         _ => EthXmssVrfError::new_err(error.to_string()),
     }
 }
@@ -165,7 +165,7 @@ where
 {
     py.check_signals()?;
     if is_cancel_set(py, cancel.as_ref())? {
-        return Err(CancelledError::new_err("key generation was cancelled"));
+        return Err(KeygenCancelledError::new_err("key generation was cancelled"));
     }
 
     let token = CancelToken::new();
@@ -188,13 +188,17 @@ where
                 let tick = (|| -> PyResult<()> {
                     py.check_signals()?;
                     if is_cancel_set(py, cancel_ref)? {
-                        return Err(CancelledError::new_err("key generation was cancelled"));
+                        return Err(KeygenCancelledError::new_err(
+                            "key generation was cancelled",
+                        ));
                     }
                     if let Some(cb) = on_progress_ref {
                         cb.bind(py).call1((done, total))?;
                         py.check_signals()?;
                         if is_cancel_set(py, cancel_ref)? {
-                            return Err(CancelledError::new_err("key generation was cancelled"));
+                            return Err(KeygenCancelledError::new_err(
+                                "key generation was cancelled",
+                            ));
                         }
                     }
                     Ok(())
@@ -232,9 +236,13 @@ impl PyXmssSecretKey {
     /// Derives a key with leaf indices `[0, 2^log_lifetime - 1]` (pass `32` for the full tree).
     ///
     /// Optional keyword-only arguments:
-    /// - `threads` (`>= 1`): cap CPU worker threads (`None` uses system parallelism).
+    /// - `threads` (`>= 1`): cap CPU worker threads (`None` uses system parallelism). Avoid setting
+    ///   this above available CPU threads (physical cores + SMT); extra threads add per-thread
+    ///   buffer memory (several MiB each for XMSS) without helping throughput.
     /// - `on_progress(done, total)`: called on the calling thread with cumulative progress.
-    /// - `cancel`: a `threading.Event` (or any object with `.is_set() -> bool`) to cancel keygen.
+    /// - `cancel`: a `threading.Event` (or any object with `.is_set() -> bool`) to cancel keygen,
+    ///   raising `KeygenCancelledError`. `Ctrl-C` (`SIGINT`) only interrupts keygen on the main
+    ///   thread; worker threads (such as `ThreadPoolExecutor`) should use `cancel`.
     ///
     /// Never reuse one seed with two lifetimes. Fails if `log_lifetime > 32`.
     #[classmethod]
@@ -360,9 +368,13 @@ impl PyVrfSecretKey {
     /// tree).
     ///
     /// Optional keyword-only arguments:
-    /// - `threads` (`>= 1`): cap CPU worker threads (`None` uses system parallelism).
+    /// - `threads` (`>= 1`): cap CPU worker threads (`None` uses system parallelism). Avoid setting
+    ///   this above available CPU threads (physical cores + SMT); extra threads add memory overhead
+    ///   without helping throughput.
     /// - `on_progress(done, total)`: called on the calling thread with cumulative progress.
-    /// - `cancel`: a `threading.Event` (or any object with `.is_set() -> bool`) to cancel keygen.
+    /// - `cancel`: a `threading.Event` (or any object with `.is_set() -> bool`) to cancel keygen,
+    ///   raising `KeygenCancelledError`. `Ctrl-C` (`SIGINT`) only interrupts keygen on the main
+    ///   thread; worker threads (such as `ThreadPoolExecutor`) should use `cancel`.
     ///
     /// Never reuse one seed with two slot ranges. Fails if `first > last`.
     #[classmethod]
@@ -495,7 +507,7 @@ fn eth_xmss_vrf(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
             "VRF_PROOF_LEN",
             "VRF_TREE_DEPTH",
             "EthXmssVrfError",
-            "CancelledError",
+            "KeygenCancelledError",
             "XmssSecretKey",
             "xmss_verify",
             "VrfSecretKey",
@@ -513,7 +525,7 @@ fn eth_xmss_vrf(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("VRF_PROOF_LEN", vrf::PROOF_LEN)?;
     module.add("VRF_TREE_DEPTH", vrf::TREE_DEPTH)?;
     module.add("EthXmssVrfError", py.get_type::<EthXmssVrfError>())?;
-    module.add("CancelledError", py.get_type::<CancelledError>())?;
+    module.add("KeygenCancelledError", py.get_type::<KeygenCancelledError>())?;
     module.add_class::<PyXmssSecretKey>()?;
     module.add_function(wrap_pyfunction!(xmss_verify, module)?)?;
     module.add_class::<PyVrfSecretKey>()?;

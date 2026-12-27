@@ -129,8 +129,8 @@ def test_vrf_reproduces_pinned_root_and_cache():
 
 def test_exports_version_and_constants():
     assert isinstance(exv.__version__, str) and len(exv.__version__) > 0
-    assert "CancelledError" in exv.__all__
-    assert issubclass(exv.CancelledError, exv.EthXmssVrfError)
+    assert "KeygenCancelledError" in exv.__all__
+    assert issubclass(exv.KeygenCancelledError, exv.EthXmssVrfError)
     assert (
         exv.SEED_LEN,
         exv.XMSS_PUBLIC_KEY_LEN,
@@ -275,7 +275,7 @@ def test_xmss_from_seed_progress_and_cancel_validation():
             assert key.public_key == expected_pk
             _assert_monotonic_progress(events, expected_total)
 
-    # Pre-cancelled event aborts with CancelledError without calling on_progress.
+    # Pre-cancelled event aborts with KeygenCancelledError without calling on_progress.
     pre_cancel = threading.Event()
     pre_cancel.set()
     called = False
@@ -284,7 +284,7 @@ def test_xmss_from_seed_progress_and_cancel_validation():
         nonlocal called
         called = True
 
-    with pytest.raises(exv.CancelledError):
+    with pytest.raises(exv.KeygenCancelledError):
         exv.XmssSecretKey.from_seed(seed, 12, on_progress=should_not_run, cancel=pre_cancel)
     assert not called
 
@@ -300,7 +300,7 @@ def test_xmss_from_seed_progress_and_cancel_validation():
         seen.append((done, total))
         duck.set()
 
-    with pytest.raises(exv.CancelledError):
+    with pytest.raises(exv.KeygenCancelledError):
         exv.XmssSecretKey.from_seed(seed, 12, threads=1, on_progress=cancel_on_first, cancel=duck)
     assert seen == [(1, 4)]
 
@@ -344,7 +344,7 @@ def test_vrf_from_seed_progress_and_cancel_validation():
             assert key.public_key == expected_pk
             _assert_monotonic_progress(events, expected_total)
 
-    # Pre-cancelled event aborts with CancelledError without calling on_progress.
+    # Pre-cancelled event aborts with KeygenCancelledError without calling on_progress.
     pre_cancel = threading.Event()
     pre_cancel.set()
     called = False
@@ -353,7 +353,7 @@ def test_vrf_from_seed_progress_and_cancel_validation():
         nonlocal called
         called = True
 
-    with pytest.raises(exv.CancelledError):
+    with pytest.raises(exv.KeygenCancelledError):
         exv.VrfSecretKey.from_seed(
             VRF_SEED, 0, 524_287, on_progress=should_not_run, cancel=pre_cancel
         )
@@ -371,7 +371,7 @@ def test_vrf_from_seed_progress_and_cancel_validation():
         seen.append((done, total))
         duck.set()
 
-    with pytest.raises(exv.CancelledError):
+    with pytest.raises(exv.KeygenCancelledError):
         exv.VrfSecretKey.from_seed(
             VRF_SEED, 0, 524_287, threads=1, on_progress=cancel_on_first, cancel=duck
         )
@@ -428,7 +428,7 @@ def test_thread_pool_executor_cancel_via_threading_event(scheme: str, with_progr
             if not with_progress:
                 time.sleep(0.1)
             cancel.set()
-            with pytest.raises(exv.CancelledError) as exc_info:
+            with pytest.raises(exv.KeygenCancelledError) as exc_info:
                 future.result(timeout=15.0)
             assert isinstance(exc_info.value, exv.EthXmssVrfError)
         finally:

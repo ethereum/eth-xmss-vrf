@@ -15,7 +15,7 @@ __all__ = [
     "VRF_PROOF_LEN",
     "VRF_TREE_DEPTH",
     "EthXmssVrfError",
-    "CancelledError",
+    "KeygenCancelledError",
     "XmssSecretKey",
     "xmss_verify",
     "VrfSecretKey",
@@ -36,7 +36,7 @@ VRF_TREE_DEPTH: int
 class EthXmssVrfError(Exception):
     """Unexpected native error from eth-xmss-vrf."""
 
-class CancelledError(EthXmssVrfError):
+class KeygenCancelledError(EthXmssVrfError):
     """Key generation was cancelled."""
 
 class _CancelEvent(Protocol):
