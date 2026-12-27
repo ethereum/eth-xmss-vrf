@@ -24,7 +24,7 @@ permissions:
   contents: read
 
 jobs:
-  native:
+  native-linux:
     name: Build native shared library (${{ matrix.platform }})
     strategy:
       fail-fast: false
@@ -32,12 +32,62 @@ jobs:
         include:
           - platform: linux-x86_64
             runner: ubuntu-latest
-            rust_targets: x86_64-unknown-linux-gnu
-            lib_name: libeth_xmss_vrf_native.so
+            rust_target: x86_64-unknown-linux-gnu
+            container: quay.io/pypa/manylinux_2_28_x86_64
           - platform: linux-aarch64
             runner: ubuntu-24.04-arm
-            rust_targets: aarch64-unknown-linux-gnu
-            lib_name: libeth_xmss_vrf_native.so
+            rust_target: aarch64-unknown-linux-gnu
+            container: quay.io/pypa/manylinux_2_28_aarch64
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ${{ matrix.container }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Install clang and Rust toolchain (glibc 2.28 baseline)
+        run: |
+          set -euo pipefail
+          dnf install -y clang
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain stable --component llvm-tools
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build eth-xmss-vrf-native shared library
+        run: |
+          set -euo pipefail
+          target="${{ matrix.rust_target }}"
+          mkdir -p "native/${{ matrix.platform }}"
+          (cd bindings && cargo rustc -p eth-xmss-vrf-native --release --locked --target "$target" --crate-type cdylib)
+          so="native/${{ matrix.platform }}/libeth_xmss_vrf_native.so"
+          cp "bindings/target/${target}/release/libeth_xmss_vrf_native.so" "$so"
+          newest=$(objdump -T "$so" | grep -o 'GLIBC_[0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -n 1)
+          if [ -n "$newest" ] && [ "$(printf '%s\n2.28\n' "$newest" | sort -V | tail -n 1)" != "2.28" ]; then
+            echo "ERROR: $so requires GLIBC_${newest}, above the 2.28 baseline" >&2
+            exit 1
+          fi
+          echo "newest glibc symbol version: GLIBC_${newest:-none}"
+          nm "$so" | grep -q '__eth_xmss_proved_xmss_verify$'
+          nm "$so" | grep -q '__eth_vrf_proved_vrf_verify$'
+          ls -lh "native/${{ matrix.platform }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: java-native-${{ matrix.platform }}
+          path: native/
+          if-no-files-found: error
+          retention-days: 1
+
+  native:
+    name: Build native shared library (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - platform: macos-universal
             runner: macos-latest
             rust_targets: x86_64-apple-darwin,aarch64-apple-darwin
@@ -55,24 +105,9 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
 
-      - name: Ensure clang is available on Linux
-        if: runner.os == 'Linux'
-        run: command -v clang >/dev/null || (sudo apt-get update && sudo apt-get install -y clang)
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust_targets }}
-          components: ${{ runner.os == 'Linux' && 'llvm-tools' || '' }}
-
-      - name: Set up Zig for Linux glibc 2.17 baseline
-        if: runner.os == 'Linux'
-        uses: mlugg/setup-zig@v2
-        with:
-          version: 0.15.2
-
-      - name: Install cargo-zigbuild
-        if: runner.os == 'Linux'
-        run: cargo install cargo-zigbuild --version 0.24.1 --locked
 
       - name: Build eth-xmss-vrf-native shared library
         run: |
@@ -86,19 +121,6 @@ jobs:
               "bindings/target/x86_64-apple-darwin/release/${{ matrix.lib_name }}" \
               "bindings/target/aarch64-apple-darwin/release/${{ matrix.lib_name }}"
             lipo "native/macos-universal/${{ matrix.lib_name }}" -verify_arch x86_64 arm64
-          elif [ "$RUNNER_OS" = "Linux" ]; then
-            target="${{ matrix.rust_targets }}"
-            (cd bindings && cargo zigbuild -p eth-xmss-vrf-native --release --locked --target "${target}.2.17")
-            so="native/${{ matrix.platform }}/${{ matrix.lib_name }}"
-            cp "bindings/target/${target}/release/${{ matrix.lib_name }}" "$so"
-            newest=$(objdump -T "$so" | grep -o 'GLIBC_[0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -n 1)
-            if [ -n "$newest" ] && [ "$(printf '%s\n2.17\n' "$newest" | sort -V | tail -n 1)" != "2.17" ]; then
-              echo "ERROR: $so requires GLIBC_${newest}, above the 2.17 baseline" >&2
-              exit 1
-            fi
-            echo "newest glibc symbol version: GLIBC_${newest:-none}"
-            nm "$so" | grep -q '__eth_xmss_proved_xmss_verify$'
-            nm "$so" | grep -q '__eth_vrf_proved_vrf_verify$'
           else
             target="${{ matrix.rust_targets }}"
             (cd bindings && RUSTFLAGS="-C target-feature=+crt-static" cargo rustc -p eth-xmss-vrf-native --release --locked --target "$target" --crate-type cdylib)
@@ -115,7 +137,7 @@ jobs:
 
   package:
     name: Assemble fat JAR and Maven repository files
-    needs: native
+    needs: [native-linux, native]
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.pack.outputs.version }}
