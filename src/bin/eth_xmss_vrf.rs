@@ -18,7 +18,7 @@ use zeroize::Zeroize;
 const USAGE: &str = "\
 Usage:
   eth-xmss-vrf xmss keygen --out <DIR> [--b <0..=32>] [--seed-file <PATH>] [--threads <N>] [--gpu] [--force]
-  eth-xmss-vrf vrf  keygen --out <DIR> [--first <u32> --last <u32>] [--seed-file <PATH>] [--threads <N>] [--force]
+  eth-xmss-vrf vrf  keygen --out <DIR> [--first <u32> --last <u32>] [--seed-file <PATH>] [--threads <N>] [--gpu] [--force]
 
 XMSS options:
   --out <DIR>         Output directory for seed.bin, public_key.bin, and cache.bin
@@ -33,7 +33,8 @@ VRF options:
   --first <u32>       First slot covered (inclusive; must be paired with --last)
   --last <u32>        Last slot covered (inclusive; must be paired with --first)
   --seed-file <PATH>  Read a 32-byte raw seed from PATH instead of generating one
-  --threads <N>       CPU worker thread count (>= 1; default: available parallelism)
+  --threads <N>       CPU worker thread count (>= 1; default: available parallelism; not with --gpu)
+  --gpu               Use wgpu GPU acceleration (requires building with --features gpu)
   --force             Overwrite existing files in --out
 
   -h, --help          Show this help message";
@@ -62,6 +63,7 @@ struct VrfKeygenArgs {
     last: u32,
     seed_file: Option<PathBuf>,
     threads: Option<NonZeroUsize>,
+    gpu: bool,
     force: bool,
 }
 
@@ -144,6 +146,7 @@ fn parse_vrf_keygen_args(mut args: impl Iterator<Item = String>) -> Result<VrfKe
     let mut last: Option<u32> = None;
     let mut seed_file: Option<PathBuf> = None;
     let mut threads: Option<NonZeroUsize> = None;
+    let mut gpu = false;
     let mut force = false;
 
     while let Some(flag) = args.next() {
@@ -174,6 +177,7 @@ fn parse_vrf_keygen_args(mut args: impl Iterator<Item = String>) -> Result<VrfKe
                 let val = args.next().ok_or("--threads requires a positive integer")?;
                 threads = Some(parse_threads(&val)?);
             }
+            "--gpu" => gpu = true,
             "--force" => force = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -183,6 +187,9 @@ fn parse_vrf_keygen_args(mut args: impl Iterator<Item = String>) -> Result<VrfKe
         }
     }
 
+    if gpu && threads.is_some() {
+        return Err("--threads cannot be used with --gpu".to_owned());
+    }
     let (first, last) = match (first, last) {
         (Some(f), Some(l)) => (f, l),
         (None, None) => (0, u32::MAX),
@@ -198,6 +205,7 @@ fn parse_vrf_keygen_args(mut args: impl Iterator<Item = String>) -> Result<VrfKe
         last,
         seed_file,
         threads,
+        gpu,
         force,
     })
 }
@@ -423,26 +431,64 @@ fn run_xmss_keygen(args: XmssKeygenArgs) -> Result<(), String> {
     Ok(())
 }
 
+fn generate_vrf_key(
+    args: &VrfKeygenArgs,
+    seed: ZeroizingSeed,
+) -> Result<vrf::SecretKey, String> {
+    if args.gpu {
+        #[cfg(feature = "gpu")]
+        {
+            let gpu = eth_xmss_vrf::GpuKeygen::new().map_err(|e| e.to_string())?;
+            eprintln!(
+                "Generating leanVRF key (slots {}..={}) on GPU ({} via {})...",
+                args.first,
+                args.last,
+                gpu.adapter_name(),
+                gpu.backend_name()
+            );
+            vrf::SecretKey::from_seed_gpu(&gpu, &seed.0, args.first..=args.last)
+                .map_err(|e| e.to_string())
+        }
+        #[cfg(not(feature = "gpu"))]
+        {
+            drop(seed);
+            Err(
+                "--gpu requires building with --features gpu (e.g. `cargo run --release --features gpu -- vrf keygen ...`)"
+                    .to_owned(),
+            )
+        }
+    } else {
+        let (threads, label) = cpu_threads(args.threads);
+        eprintln!(
+            "Generating leanVRF key (slots {}..={}) on CPU ({label})...",
+            args.first, args.last
+        );
+        vrf::SecretKey::from_seed_with_options(
+            &seed.0,
+            args.first..=args.last,
+            KeygenOptions::new().with_threads(threads),
+        )
+        .map_err(|e| e.to_string())
+    }
+}
+
 fn run_vrf_keygen(args: VrfKeygenArgs) -> Result<(), String> {
+    #[cfg(not(feature = "gpu"))]
+    if args.gpu {
+        return Err(
+            "--gpu requires building with --features gpu (e.g. `cargo run --release --features gpu -- vrf keygen ...`)"
+                .to_owned(),
+        );
+    }
+
     let (seed_path, pk_path, cache_path) = prepare_out_dir(&args.out_dir, args.force)?;
     let seed = match &args.seed_file {
         Some(path) => read_seed(path)?,
         None => random_seed()?,
     };
 
-    let (threads, label) = cpu_threads(args.threads);
-    eprintln!(
-        "Generating leanVRF key (slots {}..={}) on CPU ({label})...",
-        args.first, args.last
-    );
-
     let start = Instant::now();
-    let key = vrf::SecretKey::from_seed_with_options(
-        &seed.0,
-        args.first..=args.last,
-        KeygenOptions::new().with_threads(threads),
-    )
-    .map_err(|e| e.to_string())?;
+    let key = generate_vrf_key(&args, seed)?;
     let elapsed = start.elapsed();
 
     let key_seed = ZeroizingSeed(key.to_bytes());
@@ -606,5 +652,6 @@ mod tests {
             assert!(parse_vrf_keygen_args(mk(bad)).is_err());
         }
         assert!(parse_xmss_keygen_args(mk(&["--out", "/tmp/x", "--gpu", "--threads", "2"])).is_err());
+        assert!(parse_vrf_keygen_args(mk(&["--out", "/tmp/v", "--gpu", "--threads", "2"])).is_err());
     }
 }

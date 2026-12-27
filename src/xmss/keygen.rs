@@ -145,7 +145,7 @@ impl SecretKey {
     /// execution fails.
     #[cfg(feature = "gpu")]
     pub fn from_seed_gpu(
-        gpu: &super::gpu::GpuKeygen,
+        gpu: &crate::GpuKeygen,
         seed: &Seed,
         log_lifetime: u32,
     ) -> Result<Self, Error> {
@@ -256,7 +256,7 @@ impl Tree {
 
     #[cfg(feature = "gpu")]
     fn build_gpu(
-        gpu: &super::gpu::GpuKeygen,
+        gpu: &crate::GpuKeygen,
         pp: &PublicParam,
         seed: &Seed,
         log_lifetime: u32,
@@ -264,7 +264,7 @@ impl Tree {
         if (log_lifetime as usize) < CACHED_LEVEL {
             return Self::build(pp, seed, log_lifetime, KeygenOptions::new());
         }
-        let cached = gpu.compute_cached_level(pp, seed, cached_nodes(log_lifetime))?;
+        let cached = gpu.compute_xmss_cached_level(pp, seed, cached_nodes(log_lifetime))?;
         Ok(Self::from_cached_level(pp, seed, log_lifetime, cached))
     }
 

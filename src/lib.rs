@@ -13,6 +13,8 @@
 #![cfg_attr(not(any(test, feature = "cli")), warn(unused_crate_dependencies))]
 
 mod error;
+#[cfg(feature = "gpu")]
+mod gpu;
 mod keccak;
 #[cfg(feature = "std")]
 mod keygen;
@@ -20,6 +22,8 @@ pub mod vrf;
 pub mod xmss;
 
 pub use error::{Encoding, Error};
+#[cfg(feature = "gpu")]
+pub use gpu::GpuKeygen;
 #[cfg(feature = "std")]
 pub use keygen::{CancelToken, KeygenOptions};
 

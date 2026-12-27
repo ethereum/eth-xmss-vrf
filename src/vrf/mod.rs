@@ -296,6 +296,8 @@ mod verify_tests {
     }
 }
 
+#[cfg(feature = "gpu")]
+pub use crate::GpuKeygen;
 #[cfg(feature = "std")]
 pub use proving::SecretKey;
 
@@ -409,6 +411,78 @@ mod proving {
             let key = Self::cached(*seed, range, level, cache);
             progress.finish()?;
             Ok(key)
+        }
+
+        /// Derives a key over `slots` (inclusive) from its 32-byte seed using the GPU for full
+        /// cached subtrees when `slots` spans enough slots to benefit from GPU execution.
+        ///
+        /// Produces the exact same public key and cache bytes as [`Self::from_seed`]. Pass
+        /// `0..=Slot::MAX` for the full `2^32`-slot tree; smaller ranges build a pruned key whose
+        /// root depends on the range. Never reuse one seed with two different slot ranges.
+        ///
+        /// The caller retains ownership of `seed` and is responsible for zeroizing it when no
+        /// longer needed.
+        ///
+        /// # Errors
+        ///
+        /// Fails with [`Error::InvalidVrfRange`] if `slots` is empty, or [`Error::Gpu`] if GPU
+        /// execution fails.
+        #[cfg(feature = "gpu")]
+        pub fn from_seed_gpu(
+            gpu: &crate::GpuKeygen,
+            seed: &Seed,
+            slots: RangeInclusive<Slot>,
+        ) -> Result<Self, Error> {
+            let Some(range) = span(&slots) else {
+                return Err(Error::InvalidVrfRange {
+                    first: *slots.start(),
+                    last: *slots.end(),
+                });
+            };
+            let (level, first, last) = layer(&range);
+            // When `level < SECRET_BATCH_LOG` (range <= 2^18 slots), each cached node is smaller
+            // than one 1,024-slot secret batch and CPU construction already finishes in
+            // milliseconds.
+            if level < SECRET_BATCH_LOG {
+                return Self::from_seed(seed, slots);
+            }
+
+            let end = last + 1;
+            let count = (end - first) as usize;
+
+            // A cached node `j` contains no surrogates iff `[j << level, (j + 1) << level)` lies
+            // wholly inside `range`. Only the first and last cached nodes can be partial.
+            let left_partial = (first << level) < range.start;
+            let right_partial = ((last + 1) << level) > range.end;
+            let full_first = first + u64::from(left_partial);
+            let full_end = end - u64::from(right_partial);
+
+            let mut cache = vec![[0u8; VALUE_LEN]; count];
+
+            let compute_cpu_node = |j: u64| -> Value {
+                let below = j << level..(j + 1) << level;
+                let (mut secs, mut levels) = subtrees(seed, &range, below, level);
+                wipe(&mut secs);
+                levels.pop().expect("a subtree has a top level")[0]
+            };
+            if left_partial {
+                cache[0] = compute_cpu_node(first);
+            }
+            if right_partial && last > first {
+                cache[count - 1] = compute_cpu_node(last);
+            }
+
+            if full_first < full_end {
+                let full_count = (full_end - full_first) as usize;
+                let fold_steps = level - SECRET_BATCH_LOG;
+                debug_assert!(fold_steps <= 6);
+                let gpu_nodes =
+                    gpu.compute_vrf_cached_level(seed, full_first, full_count, fold_steps)?;
+                let dst_start = (full_first - first) as usize;
+                cache[dst_start..dst_start + full_count].copy_from_slice(&gpu_nodes);
+            }
+
+            Ok(Self::cached(*seed, range, level, cache))
         }
 
         /// Rebuilds a key from its 32-byte seed, authentic 40-byte public key (root), and cache

@@ -15,10 +15,7 @@
 // - `verify` (`no_std`): `Verify`, `PublicKey`, and `Signature`.
 // - `keygen` (`std`): `KeyGen`, cached Merkle tree construction, and `SecretKey` storage/cache.
 // - `sign` (`std`): `Sign`, WOTS+C randomizer grinding, and Merkle authentication paths.
-// - `gpu` (`gpu`): optional `wgpu` accelerator for level-10 keygen subtrees.
 
-#[cfg(feature = "gpu")]
-mod gpu;
 #[cfg(feature = "std")]
 mod keygen;
 mod primitives;
@@ -30,7 +27,7 @@ use crate::keccak::RATE;
 use primitives::DIGEST_INPUT_LEN;
 
 #[cfg(feature = "gpu")]
-pub use gpu::GpuKeygen;
+pub use crate::GpuKeygen;
 #[cfg(feature = "std")]
 pub use keygen::SecretKey;
 pub use verify::{PublicKey, Signature, verify_bytes};

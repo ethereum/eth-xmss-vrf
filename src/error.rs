@@ -101,7 +101,7 @@ impl fmt::Display for Error {
             #[cfg(feature = "std")]
             Self::Cancelled => f.write_str("key generation was cancelled"),
             #[cfg(feature = "gpu")]
-            Self::Gpu(message) => write!(f, "leanXMSS GPU error: {message}"),
+            Self::Gpu(message) => write!(f, "GPU error: {message}"),
         }
     }
 }
