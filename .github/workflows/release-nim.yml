@@ -114,7 +114,7 @@ jobs:
           mkdir -p "$install_dir"
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/$NIM_ARCHIVE" "https://nim-lang.org/download/$NIM_ARCHIVE"
           case "$NIM_ARCHIVE" in
-            *.zip) tar -xf "$RUNNER_TEMP/$NIM_ARCHIVE" -C "$install_dir" ;;
+            *.zip) unzip -q "$RUNNER_TEMP/$NIM_ARCHIVE" -d "$install_dir" ;;
             *.tar.xz) tar -xJf "$RUNNER_TEMP/$NIM_ARCHIVE" -C "$install_dir" ;;
           esac
           nim_bin=$(dirname "$(find "$install_dir" -maxdepth 3 -type f \( -name 'nim' -o -name 'nim.exe' \) | head -n 1)")
