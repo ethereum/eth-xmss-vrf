@@ -8,7 +8,7 @@ Supported backends: **Vulkan** (Linux / Windows), **Metal** (macOS), and **Direc
 ## Installation
 
 Requires Python 3.11+. Prebuilt `abi3` wheels are published to [PyPI](https://pypi.org/project/eth-xmss-vrf-gpu/)
-for Linux (`x86_64`, `aarch64`, `manylinux_2_28`), macOS (`arm64`, `x86_64`), and Windows (`x86_64`):
+for Linux (`x86_64`, `aarch64`, `manylinux_2_28`), macOS (`arm64`, `x86_64`), and Windows (`x86_64`, `arm64`):
 
 ```sh
 pip install eth-xmss-vrf-gpu
