@@ -1,0 +1,31 @@
+[workspace]
+
+[package]
+name = "eth-xmss-vrf-gpu"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "eth_xmss_vrf_gpu"
+crate-type = ["cdylib"]
+
+[dependencies]
+# maturin enables pyo3/extension-module (pyproject.toml), so plain cargo builds link normally.
+# abi3-py311 lets one wheel per OS/arch support Python 3.11+.
+pyo3 = { version = "0.29.3", features = ["abi3-py311"] }
+eth-xmss-vrf = { path = "../..", default-features = false, features = ["gpu"] }
+zeroize = { version = "1.8", default-features = false }
+
+[lints.rust]
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

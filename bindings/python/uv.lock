@@ -89,6 +89,22 @@ dev = [
     { name = "mypy" },
     { name = "pytest" },
 ]
+gpu = [
+    { name = "eth-xmss-vrf-gpu" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "eth-xmss-vrf-gpu", marker = "extra == 'gpu'", directory = "../python-gpu" },
+    { name = "maturin", marker = "extra == 'dev'", specifier = ">=1.7,<2.0" },
+    { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.10" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
+]
+provides-extras = ["dev", "gpu"]
+
+[[package]]
+name = "eth-xmss-vrf-gpu"
+source = { directory = "../python-gpu" }
 
 [package.metadata]
 requires-dist = [

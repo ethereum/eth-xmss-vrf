@@ -15,6 +15,13 @@ pip install eth-xmss-vrf
 uv add eth-xmss-vrf
 ```
 
+For GPU-accelerated leanXMSS and leanVRF key generation via WebGPU (`wgpu`), install the companion
+[`eth-xmss-vrf-gpu`](../python-gpu/README.md) package:
+
+```sh
+pip install "eth-xmss-vrf[gpu]"
+```
+
 ## Example
 
 ```python

@@ -43,6 +43,8 @@ pip install eth-xmss-vrf
 # or: uv add eth-xmss-vrf
 ```
 
+For GPU-accelerated leanXMSS and leanVRF key generation via WebGPU (`wgpu`), install the companion [`eth-xmss-vrf-gpu`](bindings/python-gpu/README.md) package (`pip install "eth-xmss-vrf[gpu]"`).
+
 ### Node.js
 
 ```sh
@@ -103,6 +105,7 @@ Generate XMSS or VRF keys and tree caches (`seed.bin`, `public_key.bin`, `cache.
 cargo run --release -- xmss keygen --out ./xmss-key --b 20
 cargo run --release --features gpu -- xmss keygen --out ./xmss-key --b 32 --gpu
 cargo run --release -- vrf keygen --out ./vrf-key --first 0 --last 1048575
+cargo run --release --features gpu -- vrf keygen --out ./vrf-key --gpu
 # Pass `--threads <N>` to cap CPU worker threads (defaults to available parallelism):
 cargo run --release -- xmss keygen --out ./xmss-key --b 20 --threads 8
 ```
@@ -113,7 +116,7 @@ To run the benchmarks:
 
 ```sh
 RUSTFLAGS="-C target-cpu=native" cargo bench --locked --bench eth_xmss_vrf  # CPU core crate (XMSS + VRF)
-cargo bench --locked --features gpu --bench gpu_keygen  # XMSS GPU keygen (Vulkan / Metal / DX12)
+cargo bench --locked --features gpu --bench gpu_keygen  # XMSS + VRF GPU keygen (Vulkan / Metal / DX12)
 (cd bindings && cargo bench --locked -p proved --bench verify)  # Pure Rust vs. proved Linux asm verify
 ```
 

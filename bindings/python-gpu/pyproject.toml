@@ -1,0 +1,45 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "eth-xmss-vrf-gpu"
+dynamic = ["version"]
+description = "GPU-accelerated leanXMSS and leanVRF key generation for eth-xmss-vrf via WebGPU (wgpu)"
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+requires-python = ">=3.11"
+keywords = ["xmss", "vrf", "post-quantum", "ethereum", "cryptography", "gpu", "wgpu"]
+classifiers = [
+  "Programming Language :: Rust",
+  "Programming Language :: Python :: Implementation :: CPython",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Security :: Cryptography",
+]
+
+[project.optional-dependencies]
+dev = ["maturin>=1.7,<2.0", "pytest>=8", "mypy>=1.10"]
+
+[project.urls]
+Repository = "https://github.com/ethereum/eth-xmss-vrf/tree/master/bindings/python-gpu"
+Issues = "https://github.com/ethereum/eth-xmss-vrf/issues"
+
+[tool.maturin]
+features = ["pyo3/extension-module"]
+include = [{ path = "eth_xmss_vrf_gpu.pyi", format = "sdist" }]
+# `uv run`'s editable install builds in release too: debug builds run far slower.
+profile = "release"
+
+[tool.uv]
+cache-keys = [
+  { file = "pyproject.toml" },
+  { file = "Cargo.toml" },
+  { file = "Cargo.lock" },
+  { file = "src/**/*.rs" },
+  { file = "../../Cargo.toml" },
+  { file = "../../src/**/*.rs" },
+  { file = "../../src/**/*.wgsl" },
+]

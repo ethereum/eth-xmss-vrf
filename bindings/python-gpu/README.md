@@ -1,0 +1,55 @@
+# `eth-xmss-vrf-gpu` (Python)
+
+Standalone companion package providing GPU-accelerated leanXMSS and leanVRF key generation for
+[`eth-xmss-vrf`](../python/README.md) via WebGPU (`wgpu`).
+
+Supported backends: **Vulkan** (Linux / Windows), **Metal** (macOS), and **DirectX 12** (Windows).
+
+## Installation
+
+Requires Python 3.11+. Prebuilt `abi3` wheels are published to [PyPI](https://pypi.org/project/eth-xmss-vrf-gpu/)
+for Linux (`x86_64`, `aarch64`, `manylinux_2_28`), macOS (`arm64`, `x86_64`), and Windows (`x86_64`):
+
+```sh
+pip install eth-xmss-vrf-gpu
+# or alongside the core package:
+pip install "eth-xmss-vrf[gpu]"
+```
+
+## Example
+
+One shared `GpuKeygen` context generates `(public_key, cache)` bytes on the GPU for both
+leanXMSS (`xmss_keygen`) and leanVRF (`vrf_keygen`), which load directly into
+`eth_xmss_vrf.XmssSecretKey.from_cache_bytes` and `eth_xmss_vrf.VrfSecretKey.from_cache_bytes`:
+
+```python
+import eth_xmss_vrf as exv
+from eth_xmss_vrf_gpu import GpuKeygen
+
+gpu = GpuKeygen()
+print(f"Using {gpu.adapter_name} ({gpu.backend_name})")
+
+# leanXMSS
+xmss_seed = b"\x01" * exv.SEED_LEN
+xmss_pk, xmss_cache = gpu.xmss_keygen(xmss_seed, 20)
+xmss_key = exv.XmssSecretKey.from_cache_bytes(xmss_seed, xmss_pk, xmss_cache)
+message = b"\x42" * exv.XMSS_MESSAGE_LEN
+signature = xmss_key.sign(message, 0)
+assert exv.xmss_verify(xmss_pk, message, signature)
+
+# leanVRF (pass 0, 2**32 - 1 for the full tree)
+vrf_seed = b"\x02" * exv.SEED_LEN
+vrf_pk, vrf_cache = gpu.vrf_keygen(vrf_seed, 0, (1 << 20) - 1)
+vrf_key = exv.VrfSecretKey.from_cache_bytes(vrf_seed, vrf_pk, vrf_cache)
+proof = vrf_key.prove(0)
+assert exv.vrf_verify(vrf_pk, 0, proof)
+```
+
+## Building from source
+
+Requires Rust (1.88+) and `uv`:
+
+```sh
+cd bindings/python-gpu
+uv run --extra dev pytest -v tests/
+```

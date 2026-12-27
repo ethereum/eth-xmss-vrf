@@ -1,0 +1,2 @@
+# Maturin places the native extension at eth_xmss_vrf_gpu.eth_xmss_vrf_gpu and re-exports it from eth_xmss_vrf_gpu.
+eth_xmss_vrf_gpu\.eth_xmss_vrf_gpu

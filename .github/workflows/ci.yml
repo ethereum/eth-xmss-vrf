@@ -147,6 +147,29 @@ jobs:
           path: bindings/python/eth_xmss_vrf.so
           retention-days: 1
 
+  python-gpu:
+    name: Python GPU bindings
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bindings/python-gpu
+      - name: Clippy
+        run: cargo clippy --manifest-path bindings/python-gpu/Cargo.toml --release --all-targets -- -D warnings
+      - name: Test and stubtest
+        working-directory: bindings/python-gpu
+        run: |
+          uv run --extra dev pytest -v tests/
+          uv run --extra dev python -m mypy.stubtest --allowlist stubtest_allowlist.txt eth_xmss_vrf_gpu
+
   node:
     name: Node.js bindings
     runs-on: ubuntu-latest

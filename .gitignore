@@ -4,6 +4,9 @@
 /formal/**/.lake
 /bindings/python/.venv
 /bindings/python/*.egg-info
+/bindings/python-gpu/target
+/bindings/python-gpu/.venv
+/bindings/python-gpu/*.egg-info
 /bindings/node/node_modules
 /bindings/node/*.node
 /bindings/java/.gradle

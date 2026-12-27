@@ -44,6 +44,21 @@
           "jsonpath": "$.package[?(@.name==='eth-xmss-vrf-py' || @.name.value==='eth-xmss-vrf-py')].version"
         },
         {
+          "type": "toml",
+          "path": "bindings/python-gpu/Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "bindings/python-gpu/Cargo.lock",
+          "jsonpath": "$.package[?(@.name==='eth-xmss-vrf' || @.name.value==='eth-xmss-vrf')].version"
+        },
+        {
+          "type": "toml",
+          "path": "bindings/python-gpu/Cargo.lock",
+          "jsonpath": "$.package[?(@.name==='eth-xmss-vrf-gpu' || @.name.value==='eth-xmss-vrf-gpu')].version"
+        },
+        {
           "type": "json",
           "path": "bindings/node/package.json",
           "jsonpath": "$.version"

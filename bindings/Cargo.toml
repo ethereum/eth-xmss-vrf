@@ -6,6 +6,7 @@ members = [
     "python",
     "node",
 ]
+exclude = ["python-gpu"]
 resolver = "2"
 
 [workspace.package]

@@ -21,6 +21,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+gpu = ["eth-xmss-vrf-gpu>=0.2.0"]
 dev = ["maturin>=1.7,<2.0", "pytest>=8", "mypy>=1.10"]
 
 [project.urls]
@@ -32,6 +33,9 @@ features = ["pyo3/extension-module"]
 include = [{ path = "eth_xmss_vrf.pyi", format = "sdist" }]
 # `uv run`'s editable install builds in release too: debug builds sign far slower.
 profile = "release"
+
+[tool.uv.sources]
+eth-xmss-vrf-gpu = { path = "../python-gpu" }
 
 [tool.uv]
 cache-keys = [
