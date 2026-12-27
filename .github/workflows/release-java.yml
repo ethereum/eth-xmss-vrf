@@ -288,7 +288,9 @@ jobs:
   deploy-pages:
     name: Deploy static Maven repo to GitHub Pages
     needs: attach
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    # When called from release-please.yml, release-please runs a single shared deploy-pages job
+    # after both release-go and release-java finish so we don't upload two github-pages artifacts.
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run }}
     permissions:
       contents: read
       pages: write

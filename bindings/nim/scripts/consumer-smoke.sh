@@ -87,6 +87,17 @@ vrf.close()
 echo "Nim consumer smoke test passed"
 EOF
 
+for attempt in 1 2 3; do
+    if nimble --nimbleDir:"$nimble_dir" -y refresh; then
+        break
+    fi
+    if [ "$attempt" -eq 3 ]; then
+        echo "nimble refresh failed after 3 attempts" >&2
+        exit 1
+    fi
+    sleep $((attempt * 5))
+done
+
 nimble --nimbleDir:"$nimble_dir" -y build -d:release --mm:orc --threads:on -d:ethXmssVrfNativeUrl="$native_url"
 ls -l "$project"/nimbledir/pkgs2/eth_xmss_vrf-*/native/*/libeth_xmss_vrf_native.a
 if [ -f consumer.exe ]; then ./consumer.exe; else ./consumer; fi

@@ -75,8 +75,6 @@ jobs:
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
     permissions:
       contents: write
-      pages: write
-      id-token: write
     uses: ./.github/workflows/release-go.yml
     with:
       ref: ${{ needs.release-please.outputs.tag_name }}
@@ -86,8 +84,6 @@ jobs:
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
     permissions:
       contents: write
-      pages: write
-      id-token: write
     uses: ./.github/workflows/release-java.yml
     with:
       ref: ${{ needs.release-please.outputs.tag_name }}
@@ -100,3 +96,12 @@ jobs:
     uses: ./.github/workflows/release-nim.yml
     with:
       ref: ${{ needs.release-please.outputs.tag_name }}
+
+  deploy-pages:
+    needs: [release-please, release-go, release-java]
+    if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' && (needs.release-go.result == 'success' || needs.release-java.result == 'success') }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
