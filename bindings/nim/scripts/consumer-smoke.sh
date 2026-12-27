@@ -87,6 +87,8 @@ vrf.close()
 echo "Nim consumer smoke test passed"
 EOF
 
+# eth_xmss_vrf.nimble resolves `results` via Nimble's official package list; retry refresh so a
+# transient HTTP 404/network blip from the package-list host does not abort a release.
 for attempt in 1 2 3; do
     if nimble --nimbleDir:"$nimble_dir" -y refresh; then
         break
