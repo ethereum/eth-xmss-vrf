@@ -43,7 +43,7 @@ All language bindings ship prebuilt native binaries for Linux (`x86_64`, `aarch6
 ## Releases
 
 <!-- x-release-please-start-version -->
-Current release version: `0.2.0` (tag `v0.1.0`).
+Current release version: `0.2.0`.
 <!-- x-release-please-end -->
 
 Merging the pull request maintained by [release-please](../release-please-config.json) bumps the

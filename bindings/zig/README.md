@@ -12,7 +12,8 @@ GNU) — no Rust toolchain is required:
 
 <!-- x-release-please-start-version -->
 ```sh
-zig fetch --save=eth_xmss_vrf "https://github.com/ethereum/eth-xmss-vrf/releases/download/v0.2.0/eth-xmss-vrf-zig-0.1.0.tar.gz"
+VERSION=0.2.0
+zig fetch --save=eth_xmss_vrf "https://github.com/ethereum/eth-xmss-vrf/releases/download/v${VERSION}/eth-xmss-vrf-zig-${VERSION}.tar.gz"
 ```
 <!-- x-release-please-end -->
 
