@@ -87,18 +87,11 @@ vrf.close()
 echo "Nim consumer smoke test passed"
 EOF
 
-# eth_xmss_vrf.nimble resolves `results` via Nimble's official package list; retry refresh so a
-# transient HTTP 404/network blip from the package-list host does not abort a release.
-for attempt in 1 2 3; do
-    if nimble --nimbleDir:"$nimble_dir" -y refresh; then
-        break
-    fi
-    if [ "$attempt" -eq 3 ]; then
-        echo "nimble refresh failed after 3 attempts" >&2
-        exit 1
-    fi
-    sleep $((attempt * 5))
-done
+# Fetch Nimble's official package list with curl so Windows runners do not fall back to
+# nim-lang.org/nimble/packages.json (which returns 404) when Nimble's HTTP client fails.
+mkdir -p "$project/nimbledir"
+curl -fsSL --retry 3 -o "$project/nimbledir/packages_official.json" \
+    https://raw.githubusercontent.com/nim-lang/packages/master/packages.json
 
 nimble --nimbleDir:"$nimble_dir" -y build -d:release --mm:orc --threads:on -d:ethXmssVrfNativeUrl="$native_url"
 ls -l "$project"/nimbledir/pkgs2/eth_xmss_vrf-*/native/*/libeth_xmss_vrf_native.a
