@@ -209,41 +209,12 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
 
-      - name: Download wheel-linux-x86_64
+      - name: Download all built wheels
         uses: actions/download-artifact@v4
         with:
-          name: wheel-linux-x86_64
-          path: staged-wheels/linux-x86_64
-
-      - name: Download wheel-linux-aarch64
-        uses: actions/download-artifact@v4
-        with:
-          name: wheel-linux-aarch64
-          path: staged-wheels/linux-aarch64
-
-      - name: Download wheel-macos-aarch64
-        uses: actions/download-artifact@v4
-        with:
-          name: wheel-macos-aarch64
-          path: staged-wheels/macos-aarch64
-
-      - name: Download wheel-macos-x86_64
-        uses: actions/download-artifact@v4
-        with:
-          name: wheel-macos-x86_64
-          path: staged-wheels/macos-x86_64
-
-      - name: Download wheel-windows-x86_64
-        uses: actions/download-artifact@v4
-        with:
-          name: wheel-windows-x86_64
-          path: staged-wheels/windows-x86_64
-
-      - name: Download wheel-windows-aarch64
-        uses: actions/download-artifact@v4
-        with:
-          name: wheel-windows-aarch64
-          path: staged-wheels/windows-aarch64
+          pattern: wheel-*
+          merge-multiple: false
+          path: staged-wheels
 
       - name: Validate all wheels, hash artifacts, and unpack Linux .so files
         id: verify_wheels
@@ -309,13 +280,24 @@ jobs:
               ),
           }
 
+          stage_root = "staged-wheels"
+          expected_dirs = {f"wheel-{platform}" for platform in expected_platforms}
+          actual_dirs = set(os.listdir(stage_root)) if os.path.isdir(stage_root) else set()
+          if actual_dirs != expected_dirs:
+              sys.exit(
+                  f"ERROR: expected artifact directories {sorted(expected_dirs)!r} in {stage_root}, "
+                  f"found {sorted(actual_dirs)!r}"
+              )
+
           manifest = {}
           seen_filenames = set()
           linux_sos = {}
 
           for platform, (req_pat, allow_pat) in expected_platforms.items():
-              stage_dir = os.path.join("staged-wheels", platform)
-              entries = sorted(os.listdir(stage_dir)) if os.path.isdir(stage_dir) else []
+              stage_dir = os.path.join(stage_root, f"wheel-{platform}")
+              if not os.path.isdir(stage_dir) or os.path.islink(stage_dir):
+                  sys.exit(f"ERROR: {stage_dir} is not a directory")
+              entries = sorted(os.listdir(stage_dir))
               if len(entries) != 1 or not entries[0].endswith(".whl"):
                   sys.exit(
                       f"ERROR: expected exactly 1 .whl file in {stage_dir}, found {entries!r}"
@@ -465,41 +447,12 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - name: Download wheel-linux-x86_64
+      - name: Download all built wheels
         uses: actions/download-artifact@v4
         with:
-          name: wheel-linux-x86_64
-          path: staged/linux-x86_64
-
-      - name: Download wheel-linux-aarch64
-        uses: actions/download-artifact@v4
-        with:
-          name: wheel-linux-aarch64
-          path: staged/linux-aarch64
-
-      - name: Download wheel-macos-aarch64
-        uses: actions/download-artifact@v4
-        with:
-          name: wheel-macos-aarch64
-          path: staged/macos-aarch64
-
-      - name: Download wheel-macos-x86_64
-        uses: actions/download-artifact@v4
-        with:
-          name: wheel-macos-x86_64
-          path: staged/macos-x86_64
-
-      - name: Download wheel-windows-x86_64
-        uses: actions/download-artifact@v4
-        with:
-          name: wheel-windows-x86_64
-          path: staged/windows-x86_64
-
-      - name: Download wheel-windows-aarch64
-        uses: actions/download-artifact@v4
-        with:
-          name: wheel-windows-aarch64
-          path: staged/windows-aarch64
+          pattern: wheel-*
+          merge-multiple: false
+          path: staged
 
       - name: Re-verify release tag and stage verified wheels
         env:
@@ -575,6 +528,15 @@ jobs:
                   f"expected {sorted(expected_platforms)!r}"
               )
 
+          stage_root = "staged"
+          expected_dirs = {f"wheel-{platform}" for platform in expected_platforms}
+          actual_dirs = set(os.listdir(stage_root)) if os.path.isdir(stage_root) else set()
+          if actual_dirs != expected_dirs:
+              sys.exit(
+                  f"ERROR: expected artifact directories {sorted(expected_dirs)!r} in {stage_root}, "
+                  f"found {sorted(actual_dirs)!r}"
+              )
+
           out_dir = "publish-dist"
           if os.path.exists(out_dir):
               shutil.rmtree(out_dir)
@@ -585,8 +547,10 @@ jobs:
               entry = manifest[platform]
               expected_name = entry["filename"]
               expected_sha256 = entry["sha256"]
-              stage_dir = os.path.join("staged", platform)
-              entries = sorted(os.listdir(stage_dir)) if os.path.isdir(stage_dir) else []
+              stage_dir = os.path.join(stage_root, f"wheel-{platform}")
+              if not os.path.isdir(stage_dir) or os.path.islink(stage_dir):
+                  sys.exit(f"ERROR: {stage_dir} is not a directory")
+              entries = sorted(os.listdir(stage_dir))
               if entries != [expected_name]:
                   sys.exit(
                       f"ERROR: {stage_dir} contains {entries!r}, expected [{expected_name!r}]"
