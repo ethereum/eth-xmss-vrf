@@ -37,6 +37,13 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+for so in ${x64_sos[@]+"${x64_sos[@]}"} ${arm_sos[@]+"${arm_sos[@]}"}; do
+  if [ ! -f "$so" ]; then
+    echo "ERROR: ELF binary not found: $so" >&2
+    exit 1
+  fi
+done
+
 echo "=== 1. Verify formal/verified_asm/SHA256SUMS ==="
 (
   cd "$formal/verified_asm"
@@ -101,8 +108,8 @@ verify_elf_pair() {
   checked_elf=1
 }
 
-for so in "${x64_sos[@]}"; do verify_elf_pair "6. Verify linked x86_64 binary" x64 "$so"; done
-for so in "${arm_sos[@]}"; do verify_elf_pair "6. Verify linked aarch64 binary" arm "$so"; done
+for so in ${x64_sos[@]+"${x64_sos[@]}"}; do verify_elf_pair "6. Verify linked x86_64 binary" x64 "$so"; done
+for so in ${arm_sos[@]+"${arm_sos[@]}"}; do verify_elf_pair "6. Verify linked aarch64 binary" arm "$so"; done
 
 if [ "${#x64_sos[@]}" -eq 0 ] && [ "${#arm_sos[@]}" -eq 0 ] && [ "$(uname -s)" = "Linux" ]; then
   case "$(uname -m)" in

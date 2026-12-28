@@ -20,7 +20,7 @@ These XMSS assembly verifiers are used in the multi-language bindings.
 
 ## Installation
 
-Prebuilt packages and native archives are published for Linux (`x86_64`, `aarch64`), macOS (`arm64`, `x86_64`), and Windows (`x86_64`). No Rust toolchain is required to install any of the language bindings.
+Prebuilt packages and native archives are published for Linux (`x86_64`, `aarch64`), macOS (`arm64`, `x86_64`), and Windows (`x86_64`; Python also ships Windows `arm64`). No Rust toolchain is required to install any of the language bindings.
 
 ### Rust
 
