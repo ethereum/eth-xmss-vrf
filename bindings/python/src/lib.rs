@@ -237,12 +237,13 @@ impl PyXmssSecretKey {
     ///
     /// Optional keyword-only arguments:
     /// - `threads` (`>= 1`): cap CPU worker threads (`None` uses system parallelism). Avoid setting
-    ///   this above available CPU threads (physical cores + SMT); extra threads add per-thread
-    ///   buffer memory (several MiB each for XMSS) without helping throughput.
+    ///   this above the number of logical CPUs (`os.cpu_count()`); extra threads add per-thread
+    ///   buffer memory (roughly 10 MiB each) without helping throughput.
     /// - `on_progress(done, total)`: called on the calling thread with cumulative progress.
     /// - `cancel`: a `threading.Event` (or any object with `.is_set() -> bool`) to cancel keygen,
-    ///   raising `KeygenCancelledError`. `Ctrl-C` (`SIGINT`) only interrupts keygen on the main
-    ///   thread; worker threads (such as `ThreadPoolExecutor`) should use `cancel`.
+    ///   raising `KeygenCancelledError`. `Ctrl-C` (`SIGINT`) interrupts keygen only when `from_seed`
+    ///   is called from the main thread (regardless of `threads`); calls from other threads (for
+    ///   example, in a `ThreadPoolExecutor`) need `cancel`.
     ///
     /// Never reuse one seed with two lifetimes. Fails if `log_lifetime > 32`.
     #[classmethod]
@@ -369,12 +370,13 @@ impl PyVrfSecretKey {
     ///
     /// Optional keyword-only arguments:
     /// - `threads` (`>= 1`): cap CPU worker threads (`None` uses system parallelism). Avoid setting
-    ///   this above available CPU threads (physical cores + SMT); extra threads add memory overhead
-    ///   without helping throughput.
+    ///   this above the number of logical CPUs (`os.cpu_count()`); extra threads add per-thread
+    ///   buffer memory (roughly 10 MiB each) without helping throughput.
     /// - `on_progress(done, total)`: called on the calling thread with cumulative progress.
     /// - `cancel`: a `threading.Event` (or any object with `.is_set() -> bool`) to cancel keygen,
-    ///   raising `KeygenCancelledError`. `Ctrl-C` (`SIGINT`) only interrupts keygen on the main
-    ///   thread; worker threads (such as `ThreadPoolExecutor`) should use `cancel`.
+    ///   raising `KeygenCancelledError`. `Ctrl-C` (`SIGINT`) interrupts keygen only when `from_seed`
+    ///   is called from the main thread (regardless of `threads`); calls from other threads (for
+    ///   example, in a `ThreadPoolExecutor`) need `cancel`.
     ///
     /// Never reuse one seed with two slot ranges. Fails if `first > last`.
     #[classmethod]
