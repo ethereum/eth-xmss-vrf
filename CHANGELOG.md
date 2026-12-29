@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/ethereum/eth-xmss-vrf/compare/v0.3.0...v0.4.0) (2026-12-29)
+
+
+### Features
+
+* **gpu:** add leanVRF GPU keygen and eth-xmss-vrf-gpu Python package ([#57](https://github.com/ethereum/eth-xmss-vrf/issues/57)) ([e0e51ad](https://github.com/ethereum/eth-xmss-vrf/commit/e0e51ad0e91d91f737eb5a760a292ccc545a99dc))
+
 ## [0.3.0](https://github.com/ethereum/eth-xmss-vrf/compare/v0.2.0...v0.3.0) (2026-12-28)
 
 
