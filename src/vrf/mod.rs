@@ -312,6 +312,8 @@ mod proving {
         VALUE_LEN, VRF_LEAF_DOMAIN, VRF_SECRET_DOMAIN, VRF_SURROGATE_DOMAIN, Value, shake40,
     };
     use crate::keccak::{shake256_many, wipe};
+    #[cfg(feature = "gpu")]
+    use crate::keygen::BatchProgress;
     use crate::keygen::par_fill_chunks;
     use crate::{Error, KeygenOptions};
 
@@ -433,22 +435,49 @@ mod proving {
             seed: &Seed,
             slots: RangeInclusive<Slot>,
         ) -> Result<Self, Error> {
+            Self::from_seed_gpu_with_options(gpu, seed, slots, KeygenOptions::new())
+        }
+
+        /// Derives a key over `slots` (inclusive) on the GPU using custom [`KeygenOptions`]
+        /// (cooperative cancellation and/or calling-thread progress callback checked between GPU
+        /// batches; `with_threads` applies only if a small range falls back to CPU).
+        ///
+        /// Pass `0..=Slot::MAX` for the full `2^32`-slot tree; smaller ranges build a pruned key
+        /// whose root depends on the range. Never reuse one seed with two different slot ranges.
+        ///
+        /// The caller retains ownership of `seed` and is responsible for zeroizing it when no
+        /// longer needed.
+        ///
+        /// # Errors
+        ///
+        /// Fails with [`Error::InvalidVrfRange`] if `slots` is empty, [`Error::Cancelled`] if
+        /// cancelled via [`KeygenOptions::with_cancel`] or [`KeygenOptions::with_cancel_check`],
+        /// or [`Error::Gpu`] if GPU execution fails.
+        #[cfg(feature = "gpu")]
+        pub fn from_seed_gpu_with_options(
+            gpu: &crate::GpuKeygen,
+            seed: &Seed,
+            slots: RangeInclusive<Slot>,
+            mut options: KeygenOptions<'_>,
+        ) -> Result<Self, Error> {
             let Some(range) = span(&slots) else {
                 return Err(Error::InvalidVrfRange {
                     first: *slots.start(),
                     last: *slots.end(),
                 });
             };
+            options.check_cancelled()?;
             let (level, first, last) = layer(&range);
             // When `level < SECRET_BATCH_LOG` (range <= 2^18 slots), each cached node is smaller
             // than one 1,024-slot secret batch and CPU construction already finishes in
             // milliseconds.
             if level < SECRET_BATCH_LOG {
-                return Self::from_seed(seed, slots);
+                return Self::from_seed_with_options(seed, slots, options);
             }
 
             let end = last + 1;
             let count = (end - first) as usize;
+            let mut progress = BatchProgress::new(count as u64, options)?;
 
             // A cached node `j` contains no surrogates iff `[j << level, (j + 1) << level)` lies
             // wholly inside `range`. Only the first and last cached nodes can be partial.
@@ -465,23 +494,35 @@ mod proving {
                 levels.pop().expect("a subtree has a top level")[0]
             };
             if left_partial {
+                progress.check_cancelled()?;
                 cache[0] = compute_cpu_node(first);
-            }
-            if right_partial && last > first {
-                cache[count - 1] = compute_cpu_node(last);
+                progress.advance(1)?;
             }
 
             if full_first < full_end {
                 let full_count = (full_end - full_first) as usize;
                 let fold_steps = level - SECRET_BATCH_LOG;
                 debug_assert!(fold_steps <= 6);
-                let gpu_nodes =
-                    gpu.compute_vrf_cached_level(seed, full_first, full_count, fold_steps)?;
                 let dst_start = (full_first - first) as usize;
+                let gpu_nodes = gpu.compute_vrf_cached_level(
+                    seed,
+                    full_first,
+                    full_count,
+                    fold_steps,
+                    &mut progress,
+                    dst_start as u64,
+                )?;
                 cache[dst_start..dst_start + full_count].copy_from_slice(&gpu_nodes);
             }
 
-            Ok(Self::cached(*seed, range, level, cache))
+            if right_partial && last > first {
+                progress.check_cancelled()?;
+                cache[count - 1] = compute_cpu_node(last);
+            }
+
+            let key = Self::cached(*seed, range, level, cache);
+            progress.into_final().finish()?;
+            Ok(key)
         }
 
         /// Rebuilds a key from its 32-byte seed, authentic 40-byte public key (root), and cache

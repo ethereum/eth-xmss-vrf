@@ -36,6 +36,7 @@ profile = "release"
 [tool.uv]
 cache-keys = [
   { file = "pyproject.toml" },
+  { file = "eth_xmss_vrf_gpu.pyi" },
   { file = "Cargo.toml" },
   { file = "Cargo.lock" },
   { file = "src/**/*.rs" },

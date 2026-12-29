@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import threading
 
 import pytest
 
@@ -12,7 +13,18 @@ EXPECTED_EXPORTS = [
     "VRF_PUBLIC_KEY_LEN",
     "VRF_TREE_DEPTH",
     "EthXmssVrfGpuError",
+    "KeygenCancelledError",
     "GpuKeygen",
+]
+
+VRF_RANGES = [
+    (0, 0),
+    (100, 1_999),
+    (0, (1 << 19) - 1),
+    (37, (1 << 19) + 123),
+    (0, 1 << 20),  # 2^20 + 1 slots -> level=11, fold_steps=1
+    ((1 << 32) - (1 << 19) - 13, (1 << 32) - 1),
+    ((1 << 32) - 1, (1 << 32) - 1),
 ]
 
 
@@ -29,22 +41,12 @@ def test_exports_version_and_constants():
         exv_gpu.VRF_TREE_DEPTH,
     ) == (32, 40, 32, 40, 32)
     assert issubclass(exv_gpu.EthXmssVrfGpuError, Exception)
-
-
-VRF_RANGES = [
-    (0, 0),
-    (100, 1_999),
-    (0, (1 << 19) - 1),
-    (37, (1 << 19) + 123),
-    (0, 1 << 20),  # 2^20 + 1 slots -> level=11, fold_steps=1
-    ((1 << 32) - (1 << 19) - 13, (1 << 32) - 1),
-    ((1 << 32) - 1, (1 << 32) - 1),
-]
+    assert issubclass(exv_gpu.KeygenCancelledError, exv_gpu.EthXmssVrfGpuError)
 
 
 def _gpu_or_skip() -> exv_gpu.GpuKeygen:
     try:
-        return exv_gpu.GpuKeygen()
+        return exv_gpu.GpuKeygen(allow_software=True)
     except exv_gpu.EthXmssVrfGpuError as exc:
         assert len(str(exc)) > 0
         pytest.skip(f"no GPU adapter available: {exc}")
@@ -55,6 +57,11 @@ def test_gpu_keygen_and_validation():
 
     assert isinstance(gpu.adapter_name, str) and len(gpu.adapter_name) > 0
     assert isinstance(gpu.backend_name, str) and len(gpu.backend_name) > 0
+    assert isinstance(gpu.is_software_adapter, bool)
+    if gpu.is_software_adapter:
+        # Default constructor rejects CPU software emulators unless allow_software=True.
+        with pytest.raises(exv_gpu.EthXmssVrfGpuError, match="software GPU adapter"):
+            exv_gpu.GpuKeygen()
     rep = repr(gpu)
     assert "GpuKeygen(" in rep
     assert gpu.adapter_name in rep
@@ -85,6 +92,49 @@ def test_gpu_keygen_and_validation():
         assert isinstance(pk, bytes) and len(pk) == exv_gpu.VRF_PUBLIC_KEY_LEN
         assert isinstance(cache, bytes) and len(cache) > 0
 
+    # Progress & cancellation support on both XMSS and VRF GPU keygen
+    caller_tid = threading.get_ident()
+    xmss_events: list[tuple[int, int]] = []
+    gpu.xmss_keygen(
+        seed,
+        10,
+        on_progress=lambda done, total: (
+            assert_eq(threading.get_ident(), caller_tid),
+            xmss_events.append((done, total)),
+        ),
+    )
+    assert xmss_events and xmss_events[-1] == (1, 1)
+
+    vrf_events: list[tuple[int, int]] = []
+    gpu.vrf_keygen(
+        seed,
+        0,
+        (1 << 19) - 1,
+        on_progress=lambda done, total: (
+            assert_eq(threading.get_ident(), caller_tid),
+            vrf_events.append((done, total)),
+        ),
+    )
+    assert vrf_events and vrf_events[-1] == (512, 512)
+
+    pre_cancel = threading.Event()
+    pre_cancel.set()
+    with pytest.raises(exv_gpu.KeygenCancelledError):
+        gpu.xmss_keygen(seed, 10, cancel=pre_cancel)
+    with pytest.raises(exv_gpu.KeygenCancelledError):
+        gpu.vrf_keygen(seed, 0, (1 << 19) - 1, cancel=pre_cancel)
+    # Parameter validation takes precedence over pre-set cancellation.
+    with pytest.raises(ValueError):
+        gpu.xmss_keygen(seed, 33, cancel=pre_cancel)
+    with pytest.raises(ValueError):
+        gpu.vrf_keygen(seed, 10, 5, cancel=pre_cancel)
+    with pytest.raises(TypeError, match="on_progress must be callable"):
+        gpu.xmss_keygen(seed, 4, on_progress=123)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="cancel must expose a callable is_set"):
+        gpu.vrf_keygen(seed, 0, 10, cancel=123)  # type: ignore[arg-type]
+    with pytest.raises(RuntimeError, match="callback boom"):
+        gpu.xmss_keygen(seed, 10, on_progress=lambda _d, _t: (_ for _ in ()).throw(RuntimeError("callback boom")))
+
     # Concurrent XMSS + VRF calls sharing one GpuKeygen instance
     seed2 = b"\x5c" * exv_gpu.SEED_LEN
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -105,6 +155,10 @@ def test_gpu_keygen_and_validation():
         gpu.vrf_keygen(seed, -1, 10)
     with pytest.raises(OverflowError):
         gpu.vrf_keygen(seed, 0, 2**32)
+
+
+def assert_eq(a: object, b: object) -> None:
+    assert a == b
 
 
 def test_cross_package_interop():

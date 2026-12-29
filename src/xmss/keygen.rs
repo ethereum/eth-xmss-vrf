@@ -20,6 +20,8 @@ use super::{
     PublicParam, SEED_LEN, SEED_TAG, Seed, V,
 };
 use crate::keccak::{OUT_LEN, hash_many, shake256, shake256_many, wipe};
+#[cfg(feature = "gpu")]
+use crate::keygen::BatchProgress;
 use crate::keygen::par_fill_chunks;
 use crate::{Error, KeygenOptions};
 
@@ -149,11 +151,39 @@ impl SecretKey {
         seed: &Seed,
         log_lifetime: u32,
     ) -> Result<Self, Error> {
+        Self::from_seed_gpu_with_options(gpu, seed, log_lifetime, KeygenOptions::new())
+    }
+
+    /// Derives a key over leaf indices `0..2^log_lifetime` (`log_lifetime <= 32`) on the GPU using
+    /// custom [`KeygenOptions`] (cooperative cancellation and/or calling-thread progress callback
+    /// checked between GPU batches; `with_threads` applies only if `log_lifetime < 10` falls back
+    /// to CPU).
+    ///
+    /// Pass `32` ([`LOG_LIFETIME`]) for the full `2^32`-leaf tree; smaller values build a pruned
+    /// key with a distinct public key. Never reuse one seed with two different values of
+    /// `log_lifetime`.
+    ///
+    /// The caller retains ownership of `seed` and is responsible for zeroizing it when no longer
+    /// needed.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::InvalidLogLifetime`] when `log_lifetime > 32`, [`Error::Cancelled`] if
+    /// cancelled via [`KeygenOptions::with_cancel`] or [`KeygenOptions::with_cancel_check`], or
+    /// [`Error::Gpu`] if GPU execution fails.
+    #[cfg(feature = "gpu")]
+    pub fn from_seed_gpu_with_options(
+        gpu: &crate::GpuKeygen,
+        seed: &Seed,
+        log_lifetime: u32,
+        mut options: KeygenOptions<'_>,
+    ) -> Result<Self, Error> {
         let Some(leaves) = leaf_range(log_lifetime) else {
             return Err(Error::InvalidLogLifetime { log_lifetime });
         };
+        options.check_cancelled()?;
         let (public_param, sk_prf) = key_values(seed, &leaves);
-        let tree = Tree::build_gpu(gpu, &public_param, seed, log_lifetime)?;
+        let tree = Tree::build_gpu(gpu, &public_param, seed, log_lifetime, options)?;
         Ok(Self::from_tree(seed, public_param, sk_prf, tree))
     }
 
@@ -260,12 +290,17 @@ impl Tree {
         pp: &PublicParam,
         seed: &Seed,
         log_lifetime: u32,
+        options: KeygenOptions<'_>,
     ) -> Result<Self, crate::Error> {
         if (log_lifetime as usize) < CACHED_LEVEL {
-            return Self::build(pp, seed, log_lifetime, KeygenOptions::new());
+            return Self::build(pp, seed, log_lifetime, options);
         }
-        let cached = gpu.compute_xmss_cached_level(pp, seed, cached_nodes(log_lifetime))?;
-        Ok(Self::from_cached_level(pp, seed, log_lifetime, cached))
+        let count = cached_nodes(log_lifetime);
+        let mut progress = BatchProgress::new(count as u64, options)?;
+        let cached = gpu.compute_xmss_cached_level(pp, seed, count, &mut progress)?;
+        let tree = Self::from_cached_level(pp, seed, log_lifetime, cached);
+        progress.into_final().finish()?;
+        Ok(tree)
     }
 
     fn from_cached_level(

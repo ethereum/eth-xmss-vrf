@@ -18,11 +18,12 @@ type ProgressCallback<'a> = Box<dyn FnMut(u64, u64) + 'a>;
 /// Calling-thread cooperative cancellation predicate returning `true` to cancel key generation.
 type CancelCheck<'a> = Box<dyn FnMut() -> bool + 'a>;
 
-/// Cooperative cancellation handle shared across CPU worker threads.
+/// Cooperative cancellation handle shared across keygen execution (CPU worker threads and GPU
+/// batch boundaries).
 ///
 /// Cloning a `CancelToken` produces another handle to the same underlying flag. Calling
 /// [`CancelToken::cancel`] signals any in-flight key generation using this token to stop at the
-/// next work-unit boundary and return [`Error::Cancelled`].
+/// next work-unit or GPU-batch boundary and return [`Error::Cancelled`].
 #[derive(Clone, Debug, Default)]
 pub struct CancelToken {
     cancelled: Arc<AtomicBool>,
@@ -243,6 +244,73 @@ impl FinalProgress<'_> {
             }
         }
         Ok(())
+    }
+}
+
+/// Calling-thread progress & cancellation driver for sequential batch loops (such as GPU
+/// submissions), sharing the exact throttling, monotonicity, and cancellation semantics of
+/// [`par_fill_chunks`].
+#[cfg(feature = "gpu")]
+pub(crate) struct BatchProgress<'a> {
+    total: u64,
+    last_done: u64,
+    last_reported: Option<Instant>,
+    cancel: Option<CancelToken>,
+    cancel_check: Option<CancelCheck<'a>>,
+    on_progress: Option<ProgressCallback<'a>>,
+}
+
+#[cfg(feature = "gpu")]
+impl<'a> BatchProgress<'a> {
+    pub(crate) fn new(total: u64, mut options: KeygenOptions<'a>) -> Result<Self, Error> {
+        options.check_cancelled()?;
+        Ok(Self {
+            total,
+            last_done: 0,
+            last_reported: None,
+            cancel: options.cancel,
+            cancel_check: options.cancel_check,
+            on_progress: options.on_progress,
+        })
+    }
+
+    pub(crate) fn check_cancelled(&mut self) -> Result<(), Error> {
+        if self.cancel.as_ref().is_some_and(CancelToken::is_cancelled)
+            || self.cancel_check.as_mut().is_some_and(|check| check())
+        {
+            return Err(Error::Cancelled);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn advance(&mut self, done: u64) -> Result<(), Error> {
+        self.check_cancelled()?;
+        if let Some(cb) = self.on_progress.as_mut()
+            && done < self.total
+            && done > self.last_done
+        {
+            let now = Instant::now();
+            if self
+                .last_reported
+                .is_none_or(|prev| now.duration_since(prev) >= DEFAULT_PROGRESS_INTERVAL)
+            {
+                self.last_done = done;
+                self.last_reported = Some(now);
+                cb(done, self.total);
+                self.check_cancelled()?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn into_final(self) -> FinalProgress<'a> {
+        FinalProgress {
+            total: self.total,
+            last_done: self.last_done,
+            cancel: self.cancel,
+            cancel_check: self.cancel_check,
+            on_progress: self.on_progress,
+        }
     }
 }
 
