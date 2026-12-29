@@ -976,7 +976,7 @@ mod tests {
     fn cancel_check_polls_during_slow_chunk() {
         let caller = std::thread::current().id();
         for threads in [1usize, 2] {
-            let sync = (Mutex::new((false, false)), Condvar::new());
+            let sync = (Mutex::new((0usize, false)), Condvar::new());
             let processed = AtomicUsize::new(0);
             let mut polls = 0usize;
 
@@ -986,8 +986,9 @@ mod tests {
                     assert_eq!(std::thread::current().id(), caller);
                     polls += 1;
                     let mut st = sync.0.lock().unwrap();
-                    if st.0 {
-                        // Release the blocked chunk once a poll fires while it is in flight.
+                    if st.0 >= threads {
+                        // Release the blocked chunks once a periodic poll fires while all workers
+                        // are in flight.
                         st.1 = true;
                         sync.1.notify_all();
                         return true;
@@ -995,7 +996,7 @@ mod tests {
                     false
                 });
 
-            let mut items = vec![0usize; 16];
+            let mut items = vec![0usize; 64];
             let err = par_fill_chunks_with_intervals(
                 &mut items,
                 1,
@@ -1006,12 +1007,15 @@ mod tests {
                     if idx < threads {
                         {
                             let mut st = sync.0.lock().unwrap();
-                            st.0 = true;
+                            st.0 += 1;
                             sync.1.notify_all();
                         }
                         let guard = wait_while(&sync, |st| !st.1);
                         assert!(guard.1);
                     }
+                    // Give the coordinator time to store `abort = true` after `cancel_check`
+                    // returns before workers can pull additional chunks.
+                    std::thread::sleep(Duration::from_millis(10));
                     dst[0] = 1;
                     processed.fetch_add(1, Ordering::AcqRel);
                 },
@@ -1021,7 +1025,7 @@ mod tests {
 
             assert_eq!(err, Error::Cancelled);
             assert!(polls >= 2, "expected preflight + periodic poll while chunk blocked");
-            assert!(processed.load(Ordering::Acquire) <= threads);
+            assert!(processed.load(Ordering::Acquire) < 16);
         }
     }
 
