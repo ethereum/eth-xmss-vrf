@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/ethereum/eth-xmss-vrf/compare/v0.4.0...v0.4.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **python:** document Windows SIGINT timer delay for 0.4.1 release ([#84](https://github.com/ethereum/eth-xmss-vrf/issues/84)) ([6511312](https://github.com/ethereum/eth-xmss-vrf/commit/6511312b8d697c2ee4ddee931c9370f235760f39))
+
 ## [0.4.0](https://github.com/ethereum/eth-xmss-vrf/compare/v0.3.0...v0.4.0) (2026-12-29)
 
 
