@@ -101,36 +101,31 @@ echo "=== 5. Run scripts/faithful.sh ==="
 
 checked_elf=0
 verify_elf_pair() {
-  local label="$1" arch="$2" bin="$3"
-  echo "=== $label (XMSS + VRF): $bin ==="
-  "$formal/.lake/build/bin/check-linked-elf-xmss-$arch" "$bin"
-  "$formal/.lake/build/bin/check-linked-elf-vrf-$arch" "$bin"
+  "$here/check-linked-artifacts.sh" "$@"
   checked_elf=1
 }
 
-for so in ${x64_sos[@]+"${x64_sos[@]}"}; do verify_elf_pair "6. Verify linked x86_64 binary" x64 "$so"; done
-for so in ${arm_sos[@]+"${arm_sos[@]}"}; do verify_elf_pair "6. Verify linked aarch64 binary" arm "$so"; done
+if [ "${#x64_sos[@]}" -gt 0 ]; then verify_elf_pair x86_64 "${x64_sos[@]}"; fi
+if [ "${#arm_sos[@]}" -gt 0 ]; then verify_elf_pair aarch64 "${arm_sos[@]}"; fi
 
 if [ "${#x64_sos[@]}" -eq 0 ] && [ "${#arm_sos[@]}" -eq 0 ] && [ "$(uname -s)" = "Linux" ]; then
   case "$(uname -m)" in
-    x86_64)  host_arch="x64"; node_glob="*linux-x64*.node" ;;
-    aarch64) host_arch="arm"; node_glob="*linux-arm64*.node" ;;
+    x86_64)  host_arch="x86_64"; node_glob="*linux-x64*.node" ;;
+    aarch64) host_arch="aarch64"; node_glob="*linux-arm64*.node" ;;
     *)       host_arch="";    node_glob="" ;;
   esac
   if [ -n "$host_arch" ]; then
-    for entry in \
-      "6a. Verify linked native shared library:$root/bindings/target/release/libeth_xmss_vrf_native.so" \
-      "6b. Verify linked Python extension:$root/bindings/target/release/libeth_xmss_vrf.so"; do
-      label="${entry%%:*}"
-      so="${entry#*:}"
+    for so in \
+      "$root/bindings/target/release/libeth_xmss_vrf_native.so" \
+      "$root/bindings/target/release/libeth_xmss_vrf.so"; do
       if [ -f "$so" ]; then
-        verify_elf_pair "$label" "$host_arch" "$so"
+        verify_elf_pair "$host_arch" "$so"
       else
         echo "SKIP: $so not built"
       fi
     done
     for node_bin in "$root"/bindings/node/$node_glob; do
-      [ -f "$node_bin" ] && verify_elf_pair "6c. Verify linked Node.js addon" "$host_arch" "$node_bin"
+      [ -f "$node_bin" ] && verify_elf_pair "$host_arch" "$node_bin"
     done
   fi
 fi

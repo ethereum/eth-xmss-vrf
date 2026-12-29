@@ -1,8 +1,11 @@
 # `eth-xmss-vrf` (Python)
 
 Python bindings for Ethereum post-quantum leanXMSS signatures and leanVRF. On Linux (`x86_64`
-and `aarch64`), both leanXMSS and leanVRF verification run the formally verified `xmss_verify` and
-`vrf_verify` assembly.
+and `aarch64`), `xmss_verify` and `vrf_verify` run Lean 4–verified assembly, and the published
+Linux wheel `.so` ELFs are formally verified as final linked shared libraries in CI and on release
+([formal verification scope](https://github.com/ethereum/eth-xmss-vrf/blob/master/formal/README.md)).
+Key generation, signing/proving, cache reconstruction, and non-Linux verifiers are implemented in
+Rust and covered by unit, KAT, and differential tests rather than Lean 4 proofs.
 
 ## Installation
 
@@ -21,6 +24,13 @@ For GPU-accelerated leanXMSS and leanVRF key generation via WebGPU (`wgpu`), ins
 ```sh
 pip install "eth-xmss-vrf[gpu]"
 ```
+
+## Stateful XMSS signing
+
+> **Warning:** **leanXMSS is stateful and this library does not persist used leaf indices.**
+> Callers must durably and atomically reserve each `leaf_index` before calling `sign` (including
+> across crashes, restarts, backups, and concurrent signer instances). Signing two different
+> messages with the same `(seed, leaf_index)` breaks security.
 
 ## Example
 

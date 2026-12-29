@@ -21,6 +21,7 @@ jobs:
       group: pages
       cancel-in-progress: false
     permissions:
+      actions: read
       contents: read
       pages: write
       id-token: write
@@ -118,8 +119,32 @@ jobs:
           fi
 
       - uses: actions/upload-pages-artifact@v3
+        id: upload
         with:
           path: doc/site
+
+      # The run's artifact list can lag behind a successful upload.
+      - name: Wait for the Pages artifact to appear
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          : "${ARTIFACT_ID:?Missing Pages artifact ID}"
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages"
+          for delay in 0 2 4 8 16; do
+            if (( delay > 0 )); then
+              echo "Retrying lookup for github-pages artifact $ARTIFACT_ID in ${delay}s"
+              sleep "$delay"
+            fi
+            if gh api "$endpoint" | jq -e --arg id "$ARTIFACT_ID" \
+              'any(.artifacts[]; (.id | tostring) == $id and .expired == false)' >/dev/null; then
+              exit 0
+            fi
+          done
+          echo "::error::Could not find github-pages artifact $ARTIFACT_ID after 5 attempts"
+          exit 1
 
       - name: Deploy to GitHub Pages
         id: deployment

@@ -11,6 +11,15 @@ if [ "$#" -ne 2 ]; then
     exit 64
 fi
 
+# Optionally preserve the executable that passed the second smoke test (Linux only).
+out=${ETH_XMSS_VRF_CONSUMER_OUT:-}
+if [ -n "$out" ]; then
+    case "$(uname -s):$out" in
+        Linux:/*) ;;
+        *) echo "ETH_XMSS_VRF_CONSUMER_OUT requires an absolute path on Linux" >&2; exit 64 ;;
+    esac
+fi
+
 native_dir=$(CDPATH= cd -- "$1" && pwd)
 version=$2
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -99,5 +108,10 @@ if [ -f consumer.exe ]; then ./consumer.exe; else ./consumer; fi
 
 # Second build under --mm:refc with an invalid URL proves the downloaded archive is cached & reused.
 nimble --nimbleDir:"$nimble_dir" -y build -d:release --mm:refc --threads:on -d:ethXmssVrfNativeUrl="file:///nonexistent-cache-check"
-if [ -f consumer.exe ]; then ./consumer.exe; else ./consumer; fi
+binary=consumer
+if [ -f consumer.exe ]; then binary=consumer.exe; fi
+"./$binary"
+if [ -n "$out" ]; then
+    install -T -m 0755 "$binary" "$out"
+fi
 echo "consumer built and ran (orc + refc + cache hit) against eth_xmss_vrf v$version"

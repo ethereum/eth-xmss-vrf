@@ -1,8 +1,12 @@
 # Go bindings (`ethxmssvrf`)
 
 Go cgo bindings for Ethereum post-quantum leanXMSS signatures and leanVRF. On Linux (`x86_64` /
-`amd64` and `aarch64` / `arm64`), both leanXMSS and leanVRF verification run the formally verified
-`xmss_verify` and `vrf_verify` assembly.
+`amd64` and `aarch64` / `arm64`), `XmssVerify` and `VrfVerify` link prebuilt static archives
+(`libeth_xmss_vrf_native.a`) containing the Lean 4–verified `xmss_verify` and `vrf_verify` assembly
+([formal verification scope](https://github.com/ethereum/eth-xmss-vrf/blob/master/formal/README.md));
+final consumer binaries are linked downstream by your Go/C toolchain. Key generation,
+signing/proving, cache reconstruction, and non-Linux verifiers are implemented in Rust and covered
+by unit, KAT, and differential tests rather than Lean 4 proofs.
 
 ## Installation
 
@@ -23,6 +27,13 @@ formally verified assembly bytes verbatim:
 ```sh
 CGO_LDFLAGS=-Wl,--no-relax go build ./...
 ```
+
+## Stateful XMSS signing
+
+> **Warning:** **leanXMSS is stateful and this library does not persist used leaf indices.**
+> Callers must durably and atomically reserve each `leafIndex` before calling `Sign` (including
+> across crashes, restarts, backups, and concurrent signer instances). Signing two different
+> messages with the same `(seed, leafIndex)` breaks security.
 
 ## Example
 

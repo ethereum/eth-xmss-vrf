@@ -9,6 +9,15 @@ if [ "$#" -ne 2 ]; then
     exit 64
 fi
 
+# Optionally preserve the executable that passed the smoke test (Linux only).
+out=${ETH_XMSS_VRF_CONSUMER_OUT:-}
+if [ -n "$out" ]; then
+    case "$(uname -s):$out" in
+        Linux:/*) ;;
+        *) echo "ETH_XMSS_VRF_CONSUMER_OUT requires an absolute path on Linux" >&2; exit 64 ;;
+    esac
+fi
+
 proxy=$(CDPATH= cd -- "$1" && pwd)
 version=$2
 module=ethereum.github.io/eth-xmss-vrf/go
@@ -94,4 +103,7 @@ if ! go build -ldflags=-v -o "$binary" . 2> build.log; then
 fi
 grep '^host link:' build.log
 "./$binary"
+if [ -n "$out" ]; then
+    install -T -m 0755 "$binary" "$out"
+fi
 echo "consumer built and ran against $module@v$version"

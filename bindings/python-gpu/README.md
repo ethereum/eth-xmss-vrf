@@ -1,7 +1,9 @@
 # `eth-xmss-vrf-gpu` (Python)
 
 Standalone companion package providing GPU-accelerated leanXMSS and leanVRF key generation for
-[`eth-xmss-vrf`](https://pypi.org/project/eth-xmss-vrf/) via WebGPU (`wgpu`).
+[`eth-xmss-vrf`](https://pypi.org/project/eth-xmss-vrf/) via WebGPU (`wgpu`). This package performs
+GPU key generation only (no signature or VRF verification) and is covered by unit and differential
+tests rather than Lean 4 proofs; generated `(public_key, cache)` bytes load into `eth-xmss-vrf`.
 
 Supported backends: **Vulkan** (Linux / Windows), **Metal** (macOS), and **DirectX 12** (Windows).
 
@@ -15,6 +17,12 @@ pip install eth-xmss-vrf-gpu
 # or alongside the core package:
 pip install "eth-xmss-vrf[gpu]"
 ```
+
+## Seed and state safety
+
+> **Warning:** Never reuse a seed across two XMSS lifetimes or overlapping slot ranges. Once a key
+> is loaded into `eth-xmss-vrf`, callers must durably and atomically reserve each XMSS `leaf_index`
+> before signing — the library does not persist used leaf indices.
 
 ## Example
 

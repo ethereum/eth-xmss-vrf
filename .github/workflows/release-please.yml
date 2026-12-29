@@ -132,6 +132,7 @@ jobs:
     needs: release-please
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
     permissions:
+      actions: read
       contents: write
       pages: write
       id-token: write
@@ -143,6 +144,7 @@ jobs:
     needs: release-please
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
     permissions:
+      actions: read
       contents: write
       pages: write
       id-token: write
@@ -163,6 +165,7 @@ jobs:
     needs: [release-please, release-go, release-java]
     if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' && (needs.release-go.result == 'success' || needs.release-java.result == 'success') }}
     permissions:
+      actions: read
       contents: read
       pages: write
       id-token: write

@@ -292,6 +292,7 @@ jobs:
     # after both release-go and release-java finish so we don't upload two github-pages artifacts.
     if: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run }}
     permissions:
+      actions: read
       contents: read
       pages: write
       id-token: write
