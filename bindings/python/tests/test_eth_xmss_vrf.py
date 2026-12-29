@@ -478,6 +478,7 @@ def on_progress(done, total):
         signalled = True
         print("READY", flush=True)
         if {on_windows!r}:
+            # Delay >=50ms so Thread.start() returns before SIGINT fires (avoids CPython Condition.wait bug).
             threading.Timer(0.05, signal.raise_signal, args=(signal.SIGINT,)).start()
 
 cb = on_progress if {with_progress!r} else None
