@@ -26,8 +26,10 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Test (std)
-        run: cargo test --release
+      - name: Test (std + cli)
+        run: |
+          cargo check --release
+          cargo test --release --features cli
       - name: Test and check (no_std)
         run: |
           cargo check --no-default-features
@@ -38,7 +40,7 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: |
           cargo clippy --no-default-features -- -D warnings
-          cargo clippy --release --all-targets -- -D warnings
+          cargo clippy --release --all-targets --features cli -- -D warnings
           cargo doc --release --no-deps
 
   asm-gen:

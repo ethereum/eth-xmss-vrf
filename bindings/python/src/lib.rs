@@ -14,7 +14,7 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyFloat, PyInt, PyType};
 use pyo3::wrap_pyfunction;
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 create_exception!(
     eth_xmss_vrf,
@@ -29,15 +29,6 @@ create_exception!(
     EthXmssVrfError,
     "Key generation was cancelled."
 );
-
-/// Stack seed wiped automatically on drop (including early returns and unwinds).
-struct ZeroizingSeed(Seed);
-
-impl Drop for ZeroizingSeed {
-    fn drop(&mut self) {
-        Zeroize::zeroize(&mut self.0);
-    }
-}
 
 fn api_error(error: Error) -> PyErr {
     match error {
@@ -100,45 +91,20 @@ impl<'a, 'py> FromPyObject<'a, 'py> for ThreadCount {
                 .map(Self)
                 .ok_or_else(|| PyValueError::new_err("threads must be at least 1, got 0"));
         }
-        // Use base `int.__lt__` so `int` subclasses overriding `__lt__` cannot hijack sign checks.
-        let is_negative = PyInt::type_object(py)
-            .getattr(intern!(py, "__lt__"))?
-            .call1((&idx, 0))?
-            .is_truthy()?;
-        if is_negative {
-            Err(PyValueError::new_err("threads must be at least 1"))
-        } else {
-            Err(PyOverflowError::new_err(format!(
-                "threads exceeds maximum supported value ({})",
-                usize::MAX
-            )))
+        // Negative `int`s (including huge negative values) -> ValueError; > usize::MAX -> OverflowError.
+        if idx.extract::<isize>().is_ok()
+            || PyInt::type_object(py)
+                .getattr(intern!(py, "__lt__"))?
+                .call1((&idx, 0))?
+                .is_truthy()?
+        {
+            return Err(PyValueError::new_err("threads must be at least 1"));
         }
+        Err(PyOverflowError::new_err(format!(
+            "threads exceeds maximum supported value ({})",
+            usize::MAX
+        )))
     }
-}
-
-fn is_async_callable(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<bool> {
-    let inspect = py.import(intern!(py, "inspect"))?;
-    let is_coro = inspect.getattr(intern!(py, "iscoroutinefunction"))?;
-    let is_agen = inspect.getattr(intern!(py, "isasyncgenfunction"))?;
-    let partial_ty = py
-        .import(intern!(py, "functools"))?
-        .getattr(intern!(py, "partial"))?;
-
-    let mut target = obj.clone();
-    while target.is_instance(&partial_ty)? {
-        target = target.getattr(intern!(py, "func"))?;
-    }
-    if is_coro.call1((&target,))?.is_truthy()? || is_agen.call1((&target,))?.is_truthy()? {
-        return Ok(true);
-    }
-    if !target.is_instance_of::<PyType>()
-        && let Ok(call_attr) = target.getattr(intern!(py, "__call__"))
-        && (is_coro.call1((&call_attr,))?.is_truthy()?
-            || is_agen.call1((&call_attr,))?.is_truthy()?)
-    {
-        return Ok(true);
-    }
-    Ok(false)
 }
 
 /// Validated synchronous callable passed to `on_progress(done, total)`.
@@ -151,13 +117,22 @@ impl<'a, 'py> FromPyObject<'a, 'py> for ProgressCallback {
         if !obj.is_callable() {
             return Err(PyTypeError::new_err("on_progress must be callable or None"));
         }
-        let owned = obj.to_owned();
-        if is_async_callable(obj.py(), &owned)? {
+        let py = obj.py();
+        let inspect = py.import(intern!(py, "inspect"))?;
+        if inspect
+            .getattr(intern!(py, "iscoroutinefunction"))?
+            .call1((&obj,))?
+            .is_truthy()?
+            || inspect
+                .getattr(intern!(py, "isasyncgenfunction"))?
+                .call1((&obj,))?
+                .is_truthy()?
+        {
             return Err(PyTypeError::new_err(
-                "on_progress must be a synchronous callable, not an async coroutine function",
+                "on_progress must be a synchronous callable, not an async function",
             ));
         }
-        Ok(Self(owned.unbind()))
+        Ok(Self(obj.to_owned().unbind()))
     }
 }
 
@@ -171,18 +146,16 @@ fn invoke_progress(py: Python<'_>, cb: &Py<PyAny>, done: u64, total: u64) -> PyR
         return Ok(());
     }
     let inspect = py.import(intern!(py, "inspect"))?;
-    let is_awaitable = inspect
+    if inspect
         .getattr(intern!(py, "isawaitable"))?
         .call1((&ret,))?
-        .is_truthy()?;
-    let is_asyncgen = inspect
-        .getattr(intern!(py, "isasyncgen"))?
-        .call1((&ret,))?
-        .is_truthy()?;
-    if is_awaitable || is_asyncgen {
-        if let Ok(close) = ret.getattr(intern!(py, "close"))
-            && close.is_callable()
-            && let Err(err) = close.call0()
+        .is_truthy()?
+        || inspect
+            .getattr(intern!(py, "isasyncgen"))?
+            .call1((&ret,))?
+            .is_truthy()?
+    {
+        if let Err(err) = ret.call_method0(intern!(py, "close"))
             && !err.is_instance_of::<PyException>(py)
         {
             return Err(err);
@@ -321,13 +294,13 @@ impl PyXmssSecretKey {
         on_progress: Option<ProgressCallback>,
         cancel: Option<CancelHandle>,
     ) -> PyResult<Self> {
-        let seed = ZeroizingSeed(fixed(seed, "seed")?);
+        let seed: Zeroizing<Seed> = Zeroizing::new(fixed(seed, "seed")?);
         if log_lifetime > xmss::LOG_LIFETIME as u32 {
             return Err(api_error(Error::InvalidLogLifetime { log_lifetime }));
         }
         Ok(Self {
             inner: run_keygen(py, threads, on_progress, cancel, |options| {
-                xmss::SecretKey::from_seed_with_options(&seed.0, log_lifetime, options)
+                xmss::SecretKey::from_seed_with_options(&seed, log_lifetime, options)
             })?,
         })
     }
@@ -342,10 +315,10 @@ impl PyXmssSecretKey {
         cache: &[u8],
     ) -> PyResult<Self> {
         let public_key = xmss::PublicKey::from_bytes(public_key).map_err(api_error)?;
-        let seed = ZeroizingSeed(fixed(seed, "seed")?);
+        let seed: Zeroizing<Seed> = Zeroizing::new(fixed(seed, "seed")?);
         Ok(Self {
             inner: native(py, move || {
-                xmss::SecretKey::from_cache_bytes(&seed.0, &public_key, cache)
+                xmss::SecretKey::from_cache_bytes(&seed, &public_key, cache)
             })?
             .map_err(api_error)?,
         })
@@ -353,10 +326,8 @@ impl PyXmssSecretKey {
 
     /// Returns the 32-byte secret seed.
     fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
-        let mut seed = self.inner.to_bytes();
-        let bytes = PyBytes::new(py, &seed);
-        Zeroize::zeroize(&mut seed);
-        bytes
+        let seed = Zeroizing::new(self.inner.to_bytes());
+        PyBytes::new(py, &*seed)
     }
 
     /// Returns the key's tree cache (no secret material) for `from_cache_bytes`.
@@ -451,13 +422,13 @@ impl PyVrfSecretKey {
         on_progress: Option<ProgressCallback>,
         cancel: Option<CancelHandle>,
     ) -> PyResult<Self> {
-        let seed = ZeroizingSeed(fixed(seed, "seed")?);
+        let seed: Zeroizing<Seed> = Zeroizing::new(fixed(seed, "seed")?);
         if first > last {
             return Err(api_error(Error::InvalidVrfRange { first, last }));
         }
         Ok(Self {
             inner: run_keygen(py, threads, on_progress, cancel, |options| {
-                vrf::SecretKey::from_seed_with_options(&seed.0, first..=last, options)
+                vrf::SecretKey::from_seed_with_options(&seed, first..=last, options)
             })?,
         })
     }
@@ -472,10 +443,10 @@ impl PyVrfSecretKey {
         cache: &[u8],
     ) -> PyResult<Self> {
         let public_key = vrf::PublicKey::from_bytes(public_key).map_err(api_error)?;
-        let seed = ZeroizingSeed(fixed(seed, "seed")?);
+        let seed: Zeroizing<Seed> = Zeroizing::new(fixed(seed, "seed")?);
         Ok(Self {
             inner: native(py, move || {
-                vrf::SecretKey::from_cache_bytes(&seed.0, &public_key, cache)
+                vrf::SecretKey::from_cache_bytes(&seed, &public_key, cache)
             })?
             .map_err(api_error)?,
         })
@@ -483,10 +454,8 @@ impl PyVrfSecretKey {
 
     /// Returns the 32-byte secret seed.
     fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
-        let mut seed = self.inner.to_bytes();
-        let bytes = PyBytes::new(py, &seed);
-        Zeroize::zeroize(&mut seed);
-        bytes
+        let seed = Zeroizing::new(self.inner.to_bytes());
+        PyBytes::new(py, &*seed)
     }
 
     /// Returns the key's cache (no secret material) for `from_cache_bytes`.

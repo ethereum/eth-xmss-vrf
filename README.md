@@ -102,12 +102,12 @@ cargo check --no-default-features
 Generate XMSS or VRF keys and tree caches (`seed.bin`, `public_key.bin`, `cache.bin`) loadable from Rust or any binding via `from_cache_bytes`:
 
 ```sh
-cargo run --release -- xmss keygen --out ./xmss-key --b 20
-cargo run --release --features gpu -- xmss keygen --out ./xmss-key --b 32 --gpu
-cargo run --release -- vrf keygen --out ./vrf-key --first 0 --last 1048575
-cargo run --release --features gpu -- vrf keygen --out ./vrf-key --gpu
+cargo run --release --features cli -- xmss keygen --out ./xmss-key --b 20
+cargo run --release --features cli,gpu -- xmss keygen --out ./xmss-key --b 32 --gpu
+cargo run --release --features cli -- vrf keygen --out ./vrf-key --first 0 --last 1048575
+cargo run --release --features cli,gpu -- vrf keygen --out ./vrf-key --gpu
 # Pass `--threads <N>` to cap CPU worker threads (defaults to available parallelism):
-cargo run --release -- xmss keygen --out ./xmss-key --b 20 --threads 8
+cargo run --release --features cli -- xmss keygen --out ./xmss-key --b 20 --threads 8
 ```
 
 ## Benchmarks

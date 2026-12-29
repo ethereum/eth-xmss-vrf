@@ -22,7 +22,7 @@ use super::{
 use crate::keccak::{OUT_LEN, hash_many, shake256, shake256_many, wipe};
 #[cfg(feature = "gpu")]
 use crate::keygen::BatchProgress;
-use crate::keygen::par_fill_chunks;
+use crate::keygen::par_fill_vec;
 use crate::{Error, KeygenOptions};
 
 /// A stateful leanXMSS secret key holding the seed, `SK.prf`, public key, and cached upper tree
@@ -120,12 +120,11 @@ impl SecretKey {
     pub fn from_seed_with_options(
         seed: &Seed,
         log_lifetime: u32,
-        mut options: KeygenOptions<'_>,
+        options: KeygenOptions<'_>,
     ) -> Result<Self, Error> {
         let Some(leaves) = leaf_range(log_lifetime) else {
             return Err(Error::InvalidLogLifetime { log_lifetime });
         };
-        options.check_cancelled()?;
         let (public_param, sk_prf) = key_values(seed, &leaves);
         let tree = Tree::build(&public_param, seed, log_lifetime, options)?;
         Ok(Self::from_tree(seed, public_param, sk_prf, tree))
@@ -176,12 +175,11 @@ impl SecretKey {
         gpu: &crate::GpuKeygen,
         seed: &Seed,
         log_lifetime: u32,
-        mut options: KeygenOptions<'_>,
+        options: KeygenOptions<'_>,
     ) -> Result<Self, Error> {
         let Some(leaves) = leaf_range(log_lifetime) else {
             return Err(Error::InvalidLogLifetime { log_lifetime });
         };
-        options.check_cancelled()?;
         let (public_param, sk_prf) = key_values(seed, &leaves);
         let tree = Tree::build_gpu(gpu, &public_param, seed, log_lifetime, options)?;
         Ok(Self::from_tree(seed, public_param, sk_prf, tree))
@@ -271,14 +269,13 @@ impl Tree {
         pp: &PublicParam,
         seed: &Seed,
         log_lifetime: u32,
-        mut options: KeygenOptions<'_>,
+        options: KeygenOptions<'_>,
     ) -> Result<Self, Error> {
-        options.check_cancelled()?;
-        let mut cached = vec![[0u8; N]; cached_nodes(log_lifetime)];
-        let mut progress = par_fill_chunks(&mut cached, 1, options, |chunk_idx, dst| {
-            dst[0] = subtree(pp, seed, log_lifetime, (chunk_idx as u32) << CACHED_LEVEL)
-                [CACHED_LEVEL][0];
-        })?;
+        let (cached, mut progress) =
+            par_fill_vec(cached_nodes(log_lifetime), 1, [0u8; N], options, |chunk_idx, dst| {
+                dst[0] = subtree(pp, seed, log_lifetime, (chunk_idx as u32) << CACHED_LEVEL)
+                    [CACHED_LEVEL][0];
+            })?;
         progress.check_cancelled()?;
         let tree = Self::from_cached_level(pp, seed, log_lifetime, cached);
         progress.finish()?;

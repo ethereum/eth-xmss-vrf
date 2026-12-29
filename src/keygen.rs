@@ -3,7 +3,7 @@
 
 use core::fmt;
 use core::num::NonZeroUsize;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -69,7 +69,6 @@ pub struct KeygenOptions<'a> {
     cancel: Option<CancelToken>,
     cancel_check: Option<CancelCheck<'a>>,
     on_progress: Option<ProgressCallback<'a>>,
-    preflight_done: bool,
 }
 
 impl<'a> KeygenOptions<'a> {
@@ -128,23 +127,6 @@ impl<'a> KeygenOptions<'a> {
     {
         self.on_progress = Some(Box::new(on_progress));
         self
-    }
-
-    /// Returns [`Error::Cancelled`] if [`Self::with_cancel`] is cancelled or (at most once during
-    /// preflight) [`Self::with_cancel_check`] reports cancellation.
-    pub(crate) fn check_cancelled(&mut self) -> Result<(), Error> {
-        if self.cancel.as_ref().is_some_and(CancelToken::is_cancelled) {
-            return Err(Error::Cancelled);
-        }
-        if !self.preflight_done {
-            self.preflight_done = true;
-            if self.cancel_check.as_mut().is_some_and(|check| check())
-                || self.cancel.as_ref().is_some_and(CancelToken::is_cancelled)
-            {
-                return Err(Error::Cancelled);
-            }
-        }
-        Ok(())
     }
 }
 
@@ -230,8 +212,7 @@ enum StepOutcome {
 }
 
 /// Calling-thread progress throttling and cooperative cancellation policy shared across
-/// [`par_fill_chunks`] (fast path, coordinator loop, inline fallback), [`BatchProgress`], and
-/// [`FinalProgress`].
+/// [`par_fill_chunks`], [`BatchProgress`], and [`FinalProgress`].
 struct ProgressDriver<'a> {
     total: u64,
     last_done: u64,
@@ -245,26 +226,34 @@ struct ProgressDriver<'a> {
 }
 
 impl<'a> ProgressDriver<'a> {
-    fn new(
+    /// Consumes `options`, runs the single preflight cancellation check (before callers allocate
+    /// large tree buffers), and returns `(requested_threads, driver)`.
+    fn start(
         total: u64,
-        cancel: Option<CancelToken>,
-        cancel_check: Option<CancelCheck<'a>>,
-        on_progress: Option<ProgressCallback<'a>>,
+        options: KeygenOptions<'a>,
         min_interval: Duration,
         poll_interval: Duration,
-    ) -> Self {
-        let last_poll = cancel_check.as_ref().map(|_| Instant::now());
-        Self {
+    ) -> Result<(Option<NonZeroUsize>, Self), Error> {
+        let KeygenOptions {
+            threads,
+            cancel,
+            cancel_check,
+            on_progress,
+        } = options;
+        let mut driver = Self {
             total,
             last_done: 0,
             last_reported: None,
-            last_poll,
+            last_poll: None,
             min_interval,
             poll_interval,
             cancel,
             cancel_check,
             on_progress,
-        }
+        };
+        driver.check_cancelled()?;
+        driver.reset_poll_timer();
+        Ok((threads, driver))
     }
 
     fn reset_poll_timer(&mut self) {
@@ -352,7 +341,10 @@ impl<'a> ProgressDriver<'a> {
             self.last_done = done;
             self.last_reported = Some(now);
             cb(done, self.total);
-            if aborted() || (has_cancel_check && self.poll_cancel_at(Instant::now())) {
+            if aborted()
+                || self.is_token_cancelled()
+                || (has_cancel_check && self.poll_cancel_at(Instant::now()))
+            {
                 return StepOutcome::Cancelled;
             }
             return StepOutcome::Progressed;
@@ -410,18 +402,14 @@ pub(crate) struct BatchProgress<'a> {
 
 #[cfg(feature = "gpu")]
 impl<'a> BatchProgress<'a> {
-    pub(crate) fn new(total: u64, mut options: KeygenOptions<'a>) -> Result<Self, Error> {
-        options.check_cancelled()?;
-        Ok(Self {
-            driver: ProgressDriver::new(
-                total,
-                options.cancel,
-                options.cancel_check,
-                options.on_progress,
-                DEFAULT_PROGRESS_INTERVAL,
-                DEFAULT_PROGRESS_INTERVAL,
-            ),
-        })
+    pub(crate) fn new(total: u64, options: KeygenOptions<'a>) -> Result<Self, Error> {
+        let (_, driver) = ProgressDriver::start(
+            total,
+            options,
+            DEFAULT_PROGRESS_INTERVAL,
+            DEFAULT_PROGRESS_INTERVAL,
+        )?;
+        Ok(Self { driver })
     }
 
     pub(crate) fn check_cancelled(&mut self) -> Result<(), Error> {
@@ -456,14 +444,214 @@ impl<'a> BatchProgress<'a> {
     }
 }
 
+fn run_inline<T, F>(
+    items: &mut [T],
+    chunk_size: usize,
+    driver: &mut ProgressDriver<'_>,
+    work: &F,
+) -> Result<(), Error>
+where
+    F: Fn(usize, &mut [T]),
+{
+    let mut done = 0u64;
+    for (chunk_idx, dst) in items.chunks_mut(chunk_size).enumerate() {
+        if driver.is_token_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        work(chunk_idx, dst);
+        done += dst.len() as u64;
+        if matches!(driver.step(done, &|| false), StepOutcome::Cancelled) {
+            return Err(Error::Cancelled);
+        }
+    }
+    Ok(())
+}
+
+fn run_coordinated<T, F>(
+    items: &mut [T],
+    chunk_size: usize,
+    threads: usize,
+    driver: &mut ProgressDriver<'_>,
+    work: &F,
+) -> Result<(), Error>
+where
+    T: Send,
+    F: Fn(usize, &mut [T]) + Sync,
+{
+    let count = items.len();
+    let cancel_workers = driver.cancel.clone();
+    let abort = AtomicBool::new(false);
+    let should_stop = || {
+        abort.load(Ordering::Acquire)
+            || cancel_workers
+                .as_ref()
+                .is_some_and(CancelToken::is_cancelled)
+    };
+
+    let (spawned, done_count) = {
+        let queue = Mutex::new(items.chunks_mut(chunk_size).enumerate());
+        let coord = (
+            Mutex::new(CoordinatorState {
+                completed: 0,
+                active_workers: 1, // Placeholder held until the spawn loop completes.
+                want_progress_notify: false,
+            }),
+            Condvar::new(),
+        );
+        let (abort_ref, coord_ref, queue_ref, should_stop_ref) =
+            (&abort, &coord, &queue, &should_stop);
+
+        let spawned = std::thread::scope(|scope| {
+            let mut caller_guard = AbortOnDrop(abort_ref, true);
+            let mut spawned = 0usize;
+
+            for _ in 0..threads {
+                if should_stop() {
+                    break;
+                }
+                lock_unpoisoned(&coord_ref.0).active_workers += 1;
+                let res = std::thread::Builder::new().spawn_scoped(scope, move || {
+                    let mut guard = WorkerGuard {
+                        abort: abort_ref,
+                        coord: coord_ref,
+                        armed: true,
+                    };
+                    loop {
+                        if should_stop_ref() {
+                            break;
+                        }
+                        let Some((chunk_idx, dst)) =
+                            queue_ref.lock().ok().and_then(|mut q| q.next())
+                        else {
+                            break;
+                        };
+                        let len = dst.len();
+                        work(chunk_idx, dst);
+                        let mut st = lock_unpoisoned(&coord_ref.0);
+                        st.completed += len;
+                        if st.want_progress_notify {
+                            st.want_progress_notify = false;
+                            coord_ref.1.notify_one();
+                        }
+                    }
+                    guard.armed = false;
+                });
+                if res.is_ok() {
+                    spawned += 1;
+                } else {
+                    lock_unpoisoned(&coord_ref.0).active_workers -= 1;
+                    break;
+                }
+            }
+
+            // Release the spawn-phase placeholder (calling thread is the sole Condvar waiter
+            // and has not entered the wait loop yet, so no notification is needed here).
+            lock_unpoisoned(&coord_ref.0).active_workers -= 1;
+            driver.reset_poll_timer();
+
+            if spawned > 0 {
+                loop {
+                    // Snapshot (done, active) FIRST so locking `coord_ref.0` establishes a
+                    // happens-before edge with any worker's `token.cancel()` or panic `abort`
+                    // that ran before releasing `coord_ref.0`.
+                    let (done, active) = {
+                        let st = lock_unpoisoned(&coord_ref.0);
+                        (st.completed as u64, st.active_workers)
+                    };
+                    let (wait_for_progress, timeout) = match driver.step(done, &should_stop) {
+                        StepOutcome::Cancelled => {
+                            abort.store(true, Ordering::Release);
+                            break;
+                        }
+                        StepOutcome::Progressed => continue,
+                        StepOutcome::Idle {
+                            wait_for_progress,
+                            timeout,
+                        } => (wait_for_progress, timeout),
+                    };
+
+                    if active == 0 {
+                        break;
+                    }
+
+                    let mut st = lock_unpoisoned(&coord_ref.0);
+                    let wake_now = |st: &CoordinatorState| {
+                        (wait_for_progress && st.completed as u64 > done)
+                            || st.active_workers == 0
+                            || should_stop()
+                    };
+                    if !wake_now(&st) {
+                        st.want_progress_notify = wait_for_progress;
+                        st = match timeout {
+                            Some(dur) => coord_ref
+                                .1
+                                .wait_timeout_while(st, dur, |st| !wake_now(st))
+                                .unwrap_or_else(|e| e.into_inner())
+                                .0,
+                            None => coord_ref
+                                .1
+                                .wait_while(st, |st| !wake_now(st))
+                                .unwrap_or_else(|e| e.into_inner()),
+                        };
+                        st.want_progress_notify = false;
+                    }
+                    drop(st);
+                }
+            }
+
+            caller_guard.1 = false;
+            spawned
+        });
+
+        (spawned, lock_unpoisoned(&coord.0).completed)
+    };
+
+    if spawned == 0 {
+        // OS refused all worker threads (or cancelled before spawning): run inline on the caller.
+        return run_inline(items, chunk_size, driver, work);
+    }
+    if should_stop() || done_count < count {
+        return Err(Error::Cancelled);
+    }
+    Ok(())
+}
+
+/// Runs the single preflight cancellation check before allocating a `count`-element `Vec`, then
+/// fills it in chunks of `chunk_size` via a dynamic work queue and returns `(vec, FinalProgress)`.
+pub(crate) fn par_fill_vec<'a, T, F>(
+    count: usize,
+    chunk_size: usize,
+    fill: T,
+    options: KeygenOptions<'a>,
+    work: F,
+) -> Result<(Vec<T>, FinalProgress<'a>), Error>
+where
+    T: Clone + Send,
+    F: Fn(usize, &mut [T]) + Sync,
+{
+    assert!(chunk_size > 0);
+    let (threads, mut driver) = ProgressDriver::start(
+        count as u64,
+        options,
+        DEFAULT_PROGRESS_INTERVAL,
+        DEFAULT_PROGRESS_INTERVAL,
+    )?;
+    let mut items = vec![fill; count];
+    if count > 0 {
+        let threads = effective_threads(threads, count.div_ceil(chunk_size));
+        if threads == 1 && driver.cancel_check.is_none() {
+            run_inline(&mut items, chunk_size, &mut driver, &work)?;
+        } else {
+            run_coordinated(&mut items, chunk_size, threads, &mut driver, &work)?;
+        }
+    }
+    Ok((items, FinalProgress { driver }))
+}
+
 /// Fills `items` in chunks of `chunk_size` via a dynamic work queue and returns a
 /// [`FinalProgress`] handle to emit the final `(total, total)` progress tick after upper-tree
 /// finalization.
-///
-/// When a `cancel_check` predicate is attached or `on_progress` is used with multiple threads,
-/// workers run on spawned threads while the calling thread sleeps on a [`Condvar`], waking on
-/// chunk completions or every ~50 ms. That keeps callbacks strictly calling-thread-only while
-/// preventing a slow chunk from stalling progress updates or signal/cancellation polling.
+#[cfg(test)]
 pub(crate) fn par_fill_chunks<'a, T, F>(
     items: &mut [T],
     chunk_size: usize,
@@ -484,10 +672,11 @@ where
     )
 }
 
+#[cfg(test)]
 fn par_fill_chunks_with_intervals<'a, T, F>(
     items: &mut [T],
     chunk_size: usize,
-    mut options: KeygenOptions<'a>,
+    options: KeygenOptions<'a>,
     min_interval: Duration,
     poll_interval: Duration,
     work: F,
@@ -497,222 +686,16 @@ where
     F: Fn(usize, &mut [T]) + Sync,
 {
     assert!(chunk_size > 0);
-    options.check_cancelled()?;
-    let KeygenOptions {
-        threads,
-        cancel,
-        cancel_check,
-        on_progress,
-        preflight_done: _,
-    } = options;
-
     let count = items.len();
-    let total = count as u64;
-    let cancel_workers = cancel.clone();
-    let mut driver = ProgressDriver::new(
-        total,
-        cancel,
-        cancel_check,
-        on_progress,
-        min_interval,
-        poll_interval,
-    );
+    let (threads, mut driver) =
+        ProgressDriver::start(count as u64, options, min_interval, poll_interval)?;
 
     if count > 0 {
         let threads = effective_threads(threads, count.div_ceil(chunk_size));
-        let queue = Mutex::new(items.chunks_mut(chunk_size).enumerate());
-        let abort = AtomicBool::new(false);
-        let should_stop = || {
-            abort.load(Ordering::Acquire)
-                || cancel_workers
-                    .as_ref()
-                    .is_some_and(CancelToken::is_cancelled)
-        };
-        let use_coordinator =
-            driver.cancel_check.is_some() || (driver.on_progress.is_some() && threads > 1);
-
-        let done_count = if !use_coordinator {
-            // Fast path: no cancel_check, and either no progress callback or single-threaded.
-            let completed = AtomicUsize::new(0);
-            let step = || -> Option<u64> {
-                if should_stop() {
-                    return None;
-                }
-                // Temporary MutexGuard drops at the semicolon before `work` runs.
-                let (chunk_idx, dst) = queue.lock().ok()?.next()?;
-                let len = dst.len();
-                work(chunk_idx, dst);
-                Some((completed.fetch_add(len, Ordering::AcqRel) + len) as u64)
-            };
-            let (abort_ref, step_ref) = (&abort, &step);
-
-            std::thread::scope(|scope| {
-                let mut caller_guard = AbortOnDrop(abort_ref, true);
-                for _ in 1..threads {
-                    if should_stop() {
-                        break;
-                    }
-                    let spawned = std::thread::Builder::new().spawn_scoped(scope, move || {
-                        let mut worker_guard = AbortOnDrop(abort_ref, true);
-                        while step_ref().is_some() {}
-                        worker_guard.1 = false;
-                    });
-                    if spawned.is_err() {
-                        break;
-                    }
-                }
-                while let Some(done) = step() {
-                    if matches!(driver.step(done, &should_stop), StepOutcome::Cancelled) {
-                        break;
-                    }
-                }
-                caller_guard.1 = false;
-            });
-
-            completed.load(Ordering::Acquire)
+        if threads == 1 && driver.cancel_check.is_none() {
+            run_inline(items, chunk_size, &mut driver, &work)?;
         } else {
-            // Coordinator path: spawn worker threads and keep the calling thread responsive on a
-            // Condvar for throttled progress updates and periodic cancel_check polling.
-            let coord = (
-                Mutex::new(CoordinatorState {
-                    completed: 0,
-                    active_workers: 1, // Placeholder held until the spawn loop completes.
-                    want_progress_notify: false,
-                }),
-                Condvar::new(),
-            );
-            let (abort_ref, coord_ref, queue_ref, work_ref, should_stop_ref) =
-                (&abort, &coord, &queue, &work, &should_stop);
-
-            std::thread::scope(|scope| {
-                let mut caller_guard = AbortOnDrop(abort_ref, true);
-                let mut spawned = 0usize;
-
-                for _ in 0..threads {
-                    if should_stop() {
-                        break;
-                    }
-                    lock_unpoisoned(&coord_ref.0).active_workers += 1;
-                    let res = std::thread::Builder::new().spawn_scoped(scope, move || {
-                        let mut guard = WorkerGuard {
-                            abort: abort_ref,
-                            coord: coord_ref,
-                            armed: true,
-                        };
-                        loop {
-                            if should_stop_ref() {
-                                break;
-                            }
-                            let Some((chunk_idx, dst)) =
-                                queue_ref.lock().ok().and_then(|mut q| q.next())
-                            else {
-                                break;
-                            };
-                            let len = dst.len();
-                            work_ref(chunk_idx, dst);
-                            let mut st = lock_unpoisoned(&coord_ref.0);
-                            st.completed += len;
-                            if st.want_progress_notify {
-                                st.want_progress_notify = false;
-                                coord_ref.1.notify_one();
-                            }
-                        }
-                        guard.armed = false;
-                    });
-                    if res.is_ok() {
-                        spawned += 1;
-                    } else {
-                        lock_unpoisoned(&coord_ref.0).active_workers -= 1;
-                        break;
-                    }
-                }
-
-                // Release the spawn-phase placeholder (calling thread is the sole Condvar waiter
-                // and has not entered the wait loop yet, so no notification is needed here).
-                lock_unpoisoned(&coord_ref.0).active_workers -= 1;
-
-                driver.reset_poll_timer();
-                if spawned == 0 {
-                    // OS refused all worker threads: fall back to inline execution on caller.
-                    loop {
-                        if should_stop() {
-                            break;
-                        }
-                        let Some((chunk_idx, dst)) =
-                            queue_ref.lock().ok().and_then(|mut q| q.next())
-                        else {
-                            break;
-                        };
-                        let len = dst.len();
-                        work(chunk_idx, dst);
-                        let done = {
-                            let mut st = lock_unpoisoned(&coord_ref.0);
-                            st.completed += len;
-                            st.completed as u64
-                        };
-                        if matches!(driver.step(done, &should_stop), StepOutcome::Cancelled) {
-                            abort.store(true, Ordering::Release);
-                            break;
-                        }
-                    }
-                } else {
-                    loop {
-                        // Snapshot (done, active) FIRST so locking `coord_ref.0` establishes a
-                        // happens-before edge with any worker's `token.cancel()` or panic `abort`
-                        // that ran before releasing `coord_ref.0`.
-                        let (done, active) = {
-                            let st = lock_unpoisoned(&coord_ref.0);
-                            (st.completed as u64, st.active_workers)
-                        };
-                        let (wait_for_progress, timeout) = match driver.step(done, &should_stop) {
-                            StepOutcome::Cancelled => {
-                                abort.store(true, Ordering::Release);
-                                break;
-                            }
-                            StepOutcome::Progressed => continue,
-                            StepOutcome::Idle {
-                                wait_for_progress,
-                                timeout,
-                            } => (wait_for_progress, timeout),
-                        };
-
-                        if active == 0 {
-                            break;
-                        }
-
-                        let mut st = lock_unpoisoned(&coord_ref.0);
-                        let wake_now = |st: &CoordinatorState| {
-                            (wait_for_progress && st.completed as u64 > done)
-                                || st.active_workers == 0
-                                || should_stop()
-                        };
-                        if !wake_now(&st) {
-                            st.want_progress_notify = wait_for_progress;
-                            st = match timeout {
-                                Some(dur) => coord_ref
-                                    .1
-                                    .wait_timeout_while(st, dur, |st| !wake_now(st))
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .0,
-                                None => coord_ref
-                                    .1
-                                    .wait_while(st, |st| !wake_now(st))
-                                    .unwrap_or_else(|e| e.into_inner()),
-                            };
-                            st.want_progress_notify = false;
-                        }
-                        drop(st);
-                    }
-                }
-
-                caller_guard.1 = false;
-            });
-
-            lock_unpoisoned(&coord.0).completed
-        };
-
-        if should_stop() || done_count < count {
-            return Err(Error::Cancelled);
+            run_coordinated(items, chunk_size, threads, &mut driver, &work)?;
         }
     }
 
@@ -722,6 +705,7 @@ where
 #[cfg(test)]
 mod tests {
     use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::sync::atomic::AtomicUsize;
 
     use super::*;
 
@@ -1019,15 +1003,14 @@ mod tests {
     }
 
     #[test]
-    fn spawned_worker_panic_aborts_caller() {
-        let caller = std::thread::current().id();
+    fn spawned_worker_panic_aborts_siblings() {
         let sync = (Mutex::new(false), Condvar::new());
         let processed = AtomicUsize::new(0);
 
         let res = catch_unwind(AssertUnwindSafe(|| {
             let opts = KeygenOptions::new().with_threads(nz(2));
-            let _ = run_with_interval(64, 1, opts, Duration::ZERO, |_, dst| {
-                if std::thread::current().id() != caller {
+            let _ = run_with_interval(64, 1, opts, Duration::ZERO, |idx, dst| {
+                if idx == 0 {
                     let _signal = SignalOnDrop(&sync);
                     panic!("worker boom");
                 }

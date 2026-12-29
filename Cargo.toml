@@ -24,7 +24,7 @@ name = "eth_xmss_vrf"
 path = "src/lib.rs"
 
 [features]
-default = ["std", "cli"]
+default = ["std"]
 std = ["dep:keccak", "dep:sha3", "dep:zeroize"]
 cli = ["std", "dep:getrandom"]
 gpu = ["std", "dep:wgpu", "dep:pollster"]

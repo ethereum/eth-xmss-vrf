@@ -8,8 +8,8 @@ use pyo3::create_exception;
 use pyo3::exceptions::{PyAttributeError, PyException, PyTypeError, PyValueError};
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyFloat, PyInt, PyType};
-use zeroize::Zeroize;
+use pyo3::types::{PyBool, PyBytes, PyFloat, PyInt};
+use zeroize::Zeroizing;
 
 create_exception!(
     eth_xmss_vrf_gpu,
@@ -24,15 +24,6 @@ create_exception!(
     EthXmssVrfGpuError,
     "GPU key generation was cancelled."
 );
-
-/// Stack/closure seed wiped automatically on drop (including early returns and unwinds).
-struct ZeroizingSeed(Seed);
-
-impl Drop for ZeroizingSeed {
-    fn drop(&mut self) {
-        Zeroize::zeroize(&mut self.0);
-    }
-}
 
 fn api_error(error: &Error) -> PyErr {
     match error {
@@ -69,31 +60,6 @@ fn fixed<const N: usize>(bytes: &[u8], name: &str) -> PyResult<[u8; N]> {
     })
 }
 
-fn is_async_callable(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<bool> {
-    let inspect = py.import(intern!(py, "inspect"))?;
-    let is_coro = inspect.getattr(intern!(py, "iscoroutinefunction"))?;
-    let is_agen = inspect.getattr(intern!(py, "isasyncgenfunction"))?;
-    let partial_ty = py
-        .import(intern!(py, "functools"))?
-        .getattr(intern!(py, "partial"))?;
-
-    let mut target = obj.clone();
-    while target.is_instance(&partial_ty)? {
-        target = target.getattr(intern!(py, "func"))?;
-    }
-    if is_coro.call1((&target,))?.is_truthy()? || is_agen.call1((&target,))?.is_truthy()? {
-        return Ok(true);
-    }
-    if !target.is_instance_of::<PyType>()
-        && let Ok(call_attr) = target.getattr(intern!(py, "__call__"))
-        && (is_coro.call1((&call_attr,))?.is_truthy()?
-            || is_agen.call1((&call_attr,))?.is_truthy()?)
-    {
-        return Ok(true);
-    }
-    Ok(false)
-}
-
 /// Validated synchronous callable passed to `on_progress(done, total)`.
 struct ProgressCallback(Py<PyAny>);
 
@@ -104,13 +70,22 @@ impl<'a, 'py> FromPyObject<'a, 'py> for ProgressCallback {
         if !obj.is_callable() {
             return Err(PyTypeError::new_err("on_progress must be callable or None"));
         }
-        let owned = obj.to_owned();
-        if is_async_callable(obj.py(), &owned)? {
+        let py = obj.py();
+        let inspect = py.import(intern!(py, "inspect"))?;
+        if inspect
+            .getattr(intern!(py, "iscoroutinefunction"))?
+            .call1((&obj,))?
+            .is_truthy()?
+            || inspect
+                .getattr(intern!(py, "isasyncgenfunction"))?
+                .call1((&obj,))?
+                .is_truthy()?
+        {
             return Err(PyTypeError::new_err(
-                "on_progress must be a synchronous callable, not an async coroutine function",
+                "on_progress must be a synchronous callable, not an async function",
             ));
         }
-        Ok(Self(owned.unbind()))
+        Ok(Self(obj.to_owned().unbind()))
     }
 }
 
@@ -124,18 +99,16 @@ fn invoke_progress(py: Python<'_>, cb: &Py<PyAny>, done: u64, total: u64) -> PyR
         return Ok(());
     }
     let inspect = py.import(intern!(py, "inspect"))?;
-    let is_awaitable = inspect
+    if inspect
         .getattr(intern!(py, "isawaitable"))?
         .call1((&ret,))?
-        .is_truthy()?;
-    let is_asyncgen = inspect
-        .getattr(intern!(py, "isasyncgen"))?
-        .call1((&ret,))?
-        .is_truthy()?;
-    if is_awaitable || is_asyncgen {
-        if let Ok(close) = ret.getattr(intern!(py, "close"))
-            && close.is_callable()
-            && let Err(err) = close.call0()
+        .is_truthy()?
+        || inspect
+            .getattr(intern!(py, "isasyncgen"))?
+            .call1((&ret,))?
+            .is_truthy()?
+    {
+        if let Err(err) = ret.call_method0(intern!(py, "close"))
             && !err.is_instance_of::<PyException>(py)
         {
             return Err(err);
@@ -304,14 +277,14 @@ impl PyGpuKeygen {
         on_progress: Option<ProgressCallback>,
         cancel: Option<CancelHandle>,
     ) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
-        let seed = ZeroizingSeed(fixed::<SEED_LEN>(seed, "seed")?);
+        let seed: Zeroizing<Seed> = Zeroizing::new(fixed::<SEED_LEN>(seed, "seed")?);
         if u64::from(log_lifetime) > xmss::LOG_LIFETIME as u64 {
             return Err(api_error(&Error::InvalidLogLifetime { log_lifetime }));
         }
         let gpu = Arc::clone(&self.inner);
         let (pk, cache) = run_gpu_keygen(py, on_progress.as_ref(), cancel.as_ref(), |options| {
             let sk =
-                xmss::SecretKey::from_seed_gpu_with_options(&gpu, &seed.0, log_lifetime, options)?;
+                xmss::SecretKey::from_seed_gpu_with_options(&gpu, &seed, log_lifetime, options)?;
             let pk = sk.public_key().to_bytes();
             let cache = sk.cache_to_bytes();
             drop(sk);
@@ -342,7 +315,7 @@ impl PyGpuKeygen {
         on_progress: Option<ProgressCallback>,
         cancel: Option<CancelHandle>,
     ) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
-        let seed = ZeroizingSeed(fixed::<SEED_LEN>(seed, "seed")?);
+        let seed: Zeroizing<Seed> = Zeroizing::new(fixed::<SEED_LEN>(seed, "seed")?);
         if first > last {
             return Err(api_error(&Error::InvalidVrfRange { first, last }));
         }
@@ -350,7 +323,7 @@ impl PyGpuKeygen {
         let (pk, cache) = run_gpu_keygen(py, on_progress.as_ref(), cancel.as_ref(), |options| {
             let sk = vrf::SecretKey::from_seed_gpu_with_options(
                 &gpu,
-                &seed.0,
+                &seed,
                 first..=last,
                 options,
             )?;

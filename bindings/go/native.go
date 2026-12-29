@@ -55,6 +55,48 @@ var (
 // Seed is a 32-byte XMSS or VRF secret seed.
 type Seed [SeedLen]byte
 
+type keyHandle[P comparable] struct {
+	mu      sync.RWMutex
+	ptr     P
+	destroy func(P)
+}
+
+func newKeyHandle[P comparable](ptr P, kind string, destroy func(P)) (*keyHandle[P], error) {
+	var zero P
+	if ptr == zero {
+		return nil, fmt.Errorf("ethxmssvrf: native operation returned a null %s secret-key handle", kind)
+	}
+	return &keyHandle[P]{ptr: ptr, destroy: destroy}, nil
+}
+
+func (h *keyHandle[P]) acquire() (P, func(), error) {
+	var zero P
+	if h == nil {
+		return zero, nil, ErrClosed
+	}
+	h.mu.RLock()
+	if h.ptr == zero {
+		h.mu.RUnlock()
+		return zero, nil, ErrClosed
+	}
+	return h.ptr, h.mu.RUnlock, nil
+}
+
+func (h *keyHandle[P]) close() error {
+	if h == nil {
+		return nil
+	}
+	var zero P
+	h.mu.Lock()
+	ptr := h.ptr
+	h.ptr = zero
+	h.mu.Unlock()
+	if ptr != zero {
+		h.destroy(ptr)
+	}
+	return nil
+}
+
 // ---------------------------------------------------------------------------
 // leanXMSS
 // ---------------------------------------------------------------------------
@@ -74,27 +116,17 @@ func (s XmssSignature) LeafIndex() uint32 {
 	return binary.BigEndian.Uint32(s[:4])
 }
 
-type xmssKeyState struct {
-	mu  sync.RWMutex
-	ptr *C.exv_xmss_secret_key
-}
-
 // XmssSecretKey owns a stateful leanXMSS secret key in the native bridge. Never sign two different
 // messages at the same leaf index. Call Close when finished.
 type XmssSecretKey struct {
-	state *xmssKeyState
+	handle *keyHandle[*C.exv_xmss_secret_key]
 }
 
 func (k *XmssSecretKey) acquire() (*C.exv_xmss_secret_key, func(), error) {
-	if k == nil || k.state == nil {
+	if k == nil {
 		return nil, nil, ErrClosed
 	}
-	k.state.mu.RLock()
-	if k.state.ptr == nil {
-		k.state.mu.RUnlock()
-		return nil, nil, ErrClosed
-	}
-	return k.state.ptr, k.state.mu.RUnlock, nil
+	return k.handle.acquire()
 }
 
 // XmssSecretKeyFromSeed derives a leanXMSS secret key with leaf indices [0, 2^logLifetime - 1]
@@ -127,11 +159,14 @@ func XmssSecretKeyFromCacheBytes(seed Seed, publicKey XmssPublicKey, cache []byt
 	return wrapXmssKey(handle)
 }
 
-func wrapXmssKey(handle *C.exv_xmss_secret_key) (*XmssSecretKey, error) {
-	if handle == nil {
-		return nil, errors.New("ethxmssvrf: native operation returned a null XMSS secret-key handle")
+func wrapXmssKey(ptr *C.exv_xmss_secret_key) (*XmssSecretKey, error) {
+	handle, err := newKeyHandle(ptr, "XMSS", func(p *C.exv_xmss_secret_key) {
+		C.exv_xmss_secret_key_destroy(p)
+	})
+	if err != nil {
+		return nil, err
 	}
-	return &XmssSecretKey{state: &xmssKeyState{ptr: handle}}, nil
+	return &XmssSecretKey{handle: handle}, nil
 }
 
 // ToBytes returns the 32-byte secret seed.
@@ -204,17 +239,10 @@ func (k *XmssSecretKey) Sign(message XmssMessage, leafIndex uint32) (XmssSignatu
 
 // Close frees the native secret key handle. Calling Close more than once is safe.
 func (k *XmssSecretKey) Close() error {
-	if k == nil || k.state == nil {
+	if k == nil {
 		return nil
 	}
-	k.state.mu.Lock()
-	ptr := k.state.ptr
-	k.state.ptr = nil
-	k.state.mu.Unlock()
-	if ptr != nil {
-		C.exv_xmss_secret_key_destroy(ptr)
-	}
-	return nil
+	return k.handle.close()
 }
 
 // XmssVerify checks whether signature is a valid leanXMSS signature of message under publicKey.
@@ -259,26 +287,16 @@ func (p VrfProof) Output() VrfOutput {
 	return out
 }
 
-type vrfKeyState struct {
-	mu  sync.RWMutex
-	ptr *C.exv_vrf_secret_key
-}
-
 // VrfSecretKey owns a leanVRF secret key in the native bridge. Call Close when finished.
 type VrfSecretKey struct {
-	state *vrfKeyState
+	handle *keyHandle[*C.exv_vrf_secret_key]
 }
 
 func (k *VrfSecretKey) acquire() (*C.exv_vrf_secret_key, func(), error) {
-	if k == nil || k.state == nil {
+	if k == nil {
 		return nil, nil, ErrClosed
 	}
-	k.state.mu.RLock()
-	if k.state.ptr == nil {
-		k.state.mu.RUnlock()
-		return nil, nil, ErrClosed
-	}
-	return k.state.ptr, k.state.mu.RUnlock, nil
+	return k.handle.acquire()
 }
 
 // VrfSecretKeyFromSeed derives a leanVRF secret key over inclusive slots [first, last]
@@ -315,11 +333,14 @@ func VrfSecretKeyFromCacheBytes(seed Seed, publicKey VrfPublicKey, cache []byte)
 	return wrapVrfKey(handle)
 }
 
-func wrapVrfKey(handle *C.exv_vrf_secret_key) (*VrfSecretKey, error) {
-	if handle == nil {
-		return nil, errors.New("ethxmssvrf: native operation returned a null VRF secret-key handle")
+func wrapVrfKey(ptr *C.exv_vrf_secret_key) (*VrfSecretKey, error) {
+	handle, err := newKeyHandle(ptr, "VRF", func(p *C.exv_vrf_secret_key) {
+		C.exv_vrf_secret_key_destroy(p)
+	})
+	if err != nil {
+		return nil, err
 	}
-	return &VrfSecretKey{state: &vrfKeyState{ptr: handle}}, nil
+	return &VrfSecretKey{handle: handle}, nil
 }
 
 // ToBytes returns the 32-byte secret seed.
@@ -392,17 +413,10 @@ func (k *VrfSecretKey) Prove(slot uint32) (VrfProof, error) {
 
 // Close frees the native VRF secret key handle. Calling Close more than once is safe.
 func (k *VrfSecretKey) Close() error {
-	if k == nil || k.state == nil {
+	if k == nil {
 		return nil
 	}
-	k.state.mu.Lock()
-	ptr := k.state.ptr
-	k.state.ptr = nil
-	k.state.mu.Unlock()
-	if ptr != nil {
-		C.exv_vrf_secret_key_destroy(ptr)
-	}
-	return nil
+	return k.handle.close()
 }
 
 // VrfVerify checks whether proof opens slot under publicKey.

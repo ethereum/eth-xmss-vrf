@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::ffi::c_int;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{self, NonNull};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 pub const EXV_OK: c_int = 0;
 pub const EXV_ERROR: c_int = 1;
@@ -30,15 +30,6 @@ pub struct XmssSecretKeyHandle(xmss::SecretKey);
 
 /// Opaque ownership handle for a VRF secret key.
 pub struct VrfSecretKeyHandle(vrf::SecretKey);
-
-/// Stack-allocated seed wiped automatically on drop (including early returns and unwinds).
-struct ZeroizingSeed(Seed);
-
-impl Drop for ZeroizingSeed {
-    fn drop(&mut self) {
-        Zeroize::zeroize(&mut self.0);
-    }
-}
 
 fn set_error(message: impl Into<String>) {
     LAST_ERROR.with(|error| *error.borrow_mut() = message.into());
@@ -157,8 +148,8 @@ pub unsafe extern "C" fn exv_xmss_secret_key_from_seed(
 ) -> c_int {
     ffi(|| {
         let out = unsafe { handle_slot(out, "XMSS secret-key") }?;
-        let seed = ZeroizingSeed(unsafe { array(seed, seed_len, "seed") }?);
-        let key = xmss::SecretKey::from_seed(&seed.0, log_lifetime).map_err(|e| e.to_string())?;
+        let seed = Zeroizing::new(unsafe { array::<{ eth_xmss_vrf::SEED_LEN }>(seed, seed_len, "seed") }?);
+        let key = xmss::SecretKey::from_seed(&seed, log_lifetime).map_err(|e| e.to_string())?;
         unsafe { put_handle(out, XmssSecretKeyHandle(key)) };
         Ok(())
     })
@@ -170,8 +161,9 @@ pub unsafe extern "C" fn exv_xmss_secret_key_to_bytes(
     out: *mut ExvBuffer,
 ) -> c_int {
     ffi(|| {
-        let seed = ZeroizingSeed(unsafe { handle_ref(key, "XMSS secret-key") }?.0.to_bytes());
-        unsafe { put_buffer(out, seed.0.to_vec()) }
+        let seed: Zeroizing<Seed> =
+            Zeroizing::new(unsafe { handle_ref(key, "XMSS secret-key") }?.0.to_bytes());
+        unsafe { put_buffer(out, seed.to_vec()) }
     })
 }
 
@@ -187,12 +179,12 @@ pub unsafe extern "C" fn exv_xmss_secret_key_from_cache_bytes(
 ) -> c_int {
     ffi(|| {
         let out = unsafe { handle_slot(out, "XMSS secret-key") }?;
-        let seed = ZeroizingSeed(unsafe { array(seed, seed_len, "seed") }?);
+        let seed: Zeroizing<Seed> = Zeroizing::new(unsafe { array(seed, seed_len, "seed") }?);
         let public_key =
             xmss::PublicKey::from_bytes(unsafe { bytes(public_key, public_key_len, "public key") }?)
                 .map_err(|e| e.to_string())?;
         let cache = unsafe { bytes(cache, cache_len, "cache") }?;
-        let key = xmss::SecretKey::from_cache_bytes(&seed.0, &public_key, cache)
+        let key = xmss::SecretKey::from_cache_bytes(&seed, &public_key, cache)
             .map_err(|e| e.to_string())?;
         unsafe { put_handle(out, XmssSecretKeyHandle(key)) };
         Ok(())
@@ -361,8 +353,8 @@ pub unsafe extern "C" fn exv_vrf_secret_key_from_seed(
 ) -> c_int {
     ffi(|| {
         let out = unsafe { handle_slot(out, "VRF secret-key") }?;
-        let seed = ZeroizingSeed(unsafe { array(seed, seed_len, "seed") }?);
-        let key = vrf::SecretKey::from_seed(&seed.0, first..=last).map_err(|e| e.to_string())?;
+        let seed: Zeroizing<Seed> = Zeroizing::new(unsafe { array(seed, seed_len, "seed") }?);
+        let key = vrf::SecretKey::from_seed(&seed, first..=last).map_err(|e| e.to_string())?;
         unsafe { put_handle(out, VrfSecretKeyHandle(key)) };
         Ok(())
     })
@@ -374,8 +366,9 @@ pub unsafe extern "C" fn exv_vrf_secret_key_to_bytes(
     out: *mut ExvBuffer,
 ) -> c_int {
     ffi(|| {
-        let seed = ZeroizingSeed(unsafe { handle_ref(key, "VRF secret-key") }?.0.to_bytes());
-        unsafe { put_buffer(out, seed.0.to_vec()) }
+        let seed: Zeroizing<Seed> =
+            Zeroizing::new(unsafe { handle_ref(key, "VRF secret-key") }?.0.to_bytes());
+        unsafe { put_buffer(out, seed.to_vec()) }
     })
 }
 
@@ -391,12 +384,12 @@ pub unsafe extern "C" fn exv_vrf_secret_key_from_cache_bytes(
 ) -> c_int {
     ffi(|| {
         let out = unsafe { handle_slot(out, "VRF secret-key") }?;
-        let seed = ZeroizingSeed(unsafe { array(seed, seed_len, "seed") }?);
+        let seed: Zeroizing<Seed> = Zeroizing::new(unsafe { array(seed, seed_len, "seed") }?);
         let public_key =
             vrf::PublicKey::from_bytes(unsafe { bytes(public_key, public_key_len, "VRF public key") }?)
                 .map_err(|e| e.to_string())?;
         let cache = unsafe { bytes(cache, cache_len, "cache") }?;
-        let key = vrf::SecretKey::from_cache_bytes(&seed.0, &public_key, cache)
+        let key = vrf::SecretKey::from_cache_bytes(&seed, &public_key, cache)
             .map_err(|e| e.to_string())?;
         unsafe { put_handle(out, VrfSecretKeyHandle(key)) };
         Ok(())

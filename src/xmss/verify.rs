@@ -40,6 +40,8 @@ pub fn verify_bytes(
     message: &Message,
     signature: &[u8; SIGNATURE_LEN],
 ) -> Result<(), Error> {
+    // Use fallible slice-splitting instead of indexing/unwrap so `formal/scripts/gen-asm.sh`
+    // emits panic-free `no_std` scalar assembly.
     let Some((leaf_bytes, rest)) = signature.split_first_chunk::<LEAF_INDEX_SIZE>() else {
         return Err(Error::VerificationFailed { leaf_index: 0 });
     };

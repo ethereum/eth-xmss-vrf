@@ -8,16 +8,7 @@ use napi::bindgen_prelude::{
 };
 use napi::{Env, JsDeferred};
 use napi_derive::napi;
-use zeroize::Zeroize;
-
-/// Stack/heap seed wiped automatically on drop (including early returns and unwinds).
-struct ZeroizingSeed(Seed);
-
-impl Drop for ZeroizingSeed {
-    fn drop(&mut self) {
-        Zeroize::zeroize(&mut self.0);
-    }
-}
+use zeroize::Zeroizing;
 
 /// Runs `work` inside a panic boundary (required across C/libuv callbacks).
 fn native_work<T>(work: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -51,6 +42,8 @@ where
     Js: napi::bindgen_prelude::ToNapiValue + Send + 'static,
 {
     let (deferred, promise) = env.create_deferred::<Js, _>()?;
+    // Transfer `deferred` over a one-shot channel only after `spawn` succeeds so the caller still
+    // owns `deferred` to reject the Promise if the OS refuses to create the thread.
     let (sender, receiver) = mpsc::channel::<JsDeferred<Js, _>>();
     let spawned = thread::Builder::new().spawn(move || {
         let Ok(deferred) = receiver.recv() else {
@@ -92,6 +85,47 @@ fn array<const N: usize>(bytes: &[u8], what: &str) -> Result<[u8; N]> {
     bytes
         .try_into()
         .map_err(|_| invalid_arg(format!("{what} must be {N} bytes, got {}", bytes.len())))
+}
+
+fn array_ref<'a, const N: usize>(bytes: &'a [u8], what: &str) -> Result<&'a [u8; N]> {
+    bytes
+        .try_into()
+        .map_err(|_| invalid_arg(format!("{what} must be {N} bytes, got {}", bytes.len())))
+}
+
+fn parse_seed(bytes: &[u8]) -> Result<Zeroizing<Seed>> {
+    array(bytes, "seed").map(Zeroizing::new)
+}
+
+fn parse_xmss_seed_args(seed: &[u8], log_lifetime: f64) -> Result<(Zeroizing<Seed>, u32)> {
+    let log_lifetime = uint32(log_lifetime, "logLifetime")?;
+    Ok((parse_seed(seed)?, log_lifetime))
+}
+
+fn parse_xmss_cache_args(
+    seed: &[u8],
+    public_key: &[u8],
+) -> Result<(Zeroizing<Seed>, xmss::PublicKey)> {
+    let public_key = xmss::PublicKey::from_bytes(public_key).map_err(api_error)?;
+    Ok((parse_seed(seed)?, public_key))
+}
+
+fn parse_xmss_sign_args(message: &[u8], leaf_index: f64) -> Result<(xmss::Message, u32)> {
+    Ok((array(message, "message")?, uint32(leaf_index, "leafIndex")?))
+}
+
+fn parse_vrf_seed_args(seed: &[u8], first: f64, last: f64) -> Result<(Zeroizing<Seed>, u32, u32)> {
+    let first = uint32(first, "first")?;
+    let last = uint32(last, "last")?;
+    Ok((parse_seed(seed)?, first, last))
+}
+
+fn parse_vrf_cache_args(
+    seed: &[u8],
+    public_key: &[u8],
+) -> Result<(Zeroizing<Seed>, vrf::PublicKey)> {
+    let public_key = vrf::PublicKey::from_bytes(public_key).map_err(api_error)?;
+    Ok((parse_seed(seed)?, public_key))
 }
 
 /// JavaScript numbers are doubles; reject anything that is not exactly a `u32`.
@@ -188,18 +222,13 @@ impl XmssSecretKey {
     /// Never reuse one seed with two lifetimes. Fails if `logLifetime > 32`.
     #[napi(ts_return_type = "Promise<XmssSecretKey>")]
     pub fn from_seed<'a>(env: &'a Env, seed: Uint8Array, log_lifetime: f64) -> Result<Object<'a>> {
-        let parsed = (|| -> Result<(ZeroizingSeed, u32)> {
-            let log_lifetime = uint32(log_lifetime, "logLifetime")?;
-            let seed = ZeroizingSeed(array(&seed, "seed")?);
-            Ok((seed, log_lifetime))
-        })();
-        let (seed, log_lifetime) = match parsed {
+        let (seed, log_lifetime) = match parse_xmss_seed_args(&seed, log_lifetime) {
             Ok(v) => v,
             Err(err) => return reject_promise(env, err),
         };
         spawn_key(
             env,
-            move || xmss::SecretKey::from_seed(&seed.0, log_lifetime).map_err(api_error),
+            move || xmss::SecretKey::from_seed(&seed, log_lifetime).map_err(api_error),
             wrap_xmss,
         )
     }
@@ -212,19 +241,14 @@ impl XmssSecretKey {
         public_key: Uint8Array,
         cache: Uint8Array,
     ) -> Result<Object<'a>> {
-        let parsed = (|| -> Result<(ZeroizingSeed, xmss::PublicKey)> {
-            let public_key = xmss::PublicKey::from_bytes(&public_key).map_err(api_error)?;
-            let seed = ZeroizingSeed(array(&seed, "seed")?);
-            Ok((seed, public_key))
-        })();
-        let (seed, public_key) = match parsed {
+        let (seed, public_key) = match parse_xmss_cache_args(&seed, &public_key) {
             Ok(v) => v,
             Err(err) => return reject_promise(env, err),
         };
         let cache = cache.to_vec();
         spawn_key(
             env,
-            move || xmss::SecretKey::from_cache_bytes(&seed.0, &public_key, &cache).map_err(api_error),
+            move || xmss::SecretKey::from_cache_bytes(&seed, &public_key, &cache).map_err(api_error),
             wrap_xmss,
         )
     }
@@ -232,8 +256,8 @@ impl XmssSecretKey {
     /// SECRET KEY MATERIAL: the 32-byte seed.
     #[napi]
     pub fn to_bytes(&self) -> Buffer {
-        let seed = ZeroizingSeed(self.inner.to_bytes());
-        seed.0.to_vec().into()
+        let seed = Zeroizing::new(self.inner.to_bytes());
+        seed.to_vec().into()
     }
 
     /// The key's cache, without any secret material.
@@ -263,12 +287,9 @@ impl XmssSecretKey {
     /// Resolves to a 2264-byte signature, which starts with `leafIndex`.
     #[napi(ts_return_type = "Promise<Buffer>")]
     pub fn sign(&self, message: Uint8Array, leaf_index: f64) -> AsyncTask<XmssSignTask> {
-        let parsed = (|| -> Result<(xmss::Message, u32)> {
-            Ok((array(&message, "message")?, uint32(leaf_index, "leafIndex")?))
-        })();
         AsyncTask::new(XmssSignTask {
             key: self.inner.clone(),
-            input: parsed,
+            input: parse_xmss_sign_args(&message, leaf_index),
         })
     }
 }
@@ -309,10 +330,10 @@ pub fn xmss_verify(
     signature: Uint8Array,
 ) -> Result<bool> {
     native_work(|| {
-        let public_key = array::<{ xmss::PUBLIC_KEY_LEN }>(&public_key, "leanXMSS public key")?;
-        let message = array::<{ xmss::MESSAGE_LEN }>(&message, "message")?;
-        let signature = array::<{ xmss::SIGNATURE_LEN }>(&signature, "leanXMSS signature")?;
-        Ok(proved::xmss::verify_bytes(&public_key, &message, &signature))
+        let public_key = array_ref::<{ xmss::PUBLIC_KEY_LEN }>(&public_key, "leanXMSS public key")?;
+        let message = array_ref::<{ xmss::MESSAGE_LEN }>(&message, "message")?;
+        let signature = array_ref::<{ xmss::SIGNATURE_LEN }>(&signature, "leanXMSS signature")?;
+        Ok(proved::xmss::verify_bytes(public_key, message, signature))
     })
 }
 
@@ -343,19 +364,13 @@ impl VrfSecretKey {
         first: f64,
         last: f64,
     ) -> Result<Object<'a>> {
-        let parsed = (|| -> Result<(ZeroizingSeed, u32, u32)> {
-            let first = uint32(first, "first")?;
-            let last = uint32(last, "last")?;
-            let seed = ZeroizingSeed(array(&seed, "seed")?);
-            Ok((seed, first, last))
-        })();
-        let (seed, first, last) = match parsed {
+        let (seed, first, last) = match parse_vrf_seed_args(&seed, first, last) {
             Ok(v) => v,
             Err(err) => return reject_promise(env, err),
         };
         spawn_key(
             env,
-            move || vrf::SecretKey::from_seed(&seed.0, first..=last).map_err(api_error),
+            move || vrf::SecretKey::from_seed(&seed, first..=last).map_err(api_error),
             wrap_vrf,
         )
     }
@@ -368,19 +383,14 @@ impl VrfSecretKey {
         public_key: Uint8Array,
         cache: Uint8Array,
     ) -> Result<Object<'a>> {
-        let parsed = (|| -> Result<(ZeroizingSeed, vrf::PublicKey)> {
-            let public_key = vrf::PublicKey::from_bytes(&public_key).map_err(api_error)?;
-            let seed = ZeroizingSeed(array(&seed, "seed")?);
-            Ok((seed, public_key))
-        })();
-        let (seed, public_key) = match parsed {
+        let (seed, public_key) = match parse_vrf_cache_args(&seed, &public_key) {
             Ok(v) => v,
             Err(err) => return reject_promise(env, err),
         };
         let cache = cache.to_vec();
         spawn_key(
             env,
-            move || vrf::SecretKey::from_cache_bytes(&seed.0, &public_key, &cache).map_err(api_error),
+            move || vrf::SecretKey::from_cache_bytes(&seed, &public_key, &cache).map_err(api_error),
             wrap_vrf,
         )
     }
@@ -388,8 +398,8 @@ impl VrfSecretKey {
     /// SECRET KEY MATERIAL: the 32-byte seed.
     #[napi]
     pub fn to_bytes(&self) -> Buffer {
-        let seed = ZeroizingSeed(self.inner.to_bytes());
-        seed.0.to_vec().into()
+        let seed = Zeroizing::new(self.inner.to_bytes());
+        seed.to_vec().into()
     }
 
     /// The key's cache, without any secret material.
@@ -421,14 +431,14 @@ impl VrfSecretKey {
     pub fn prove(&self, slot: f64) -> AsyncTask<VrfProveTask> {
         AsyncTask::new(VrfProveTask {
             key: self.inner.clone(),
-            slot,
+            slot: uint32(slot, "slot"),
         })
     }
 }
 
 pub struct VrfProveTask {
     key: Arc<vrf::SecretKey>,
-    slot: f64,
+    slot: Result<u32>,
 }
 
 #[napi]
@@ -438,7 +448,10 @@ impl Task for VrfProveTask {
 
     fn compute(&mut self) -> Result<Self::Output> {
         native_work(|| {
-            let slot = uint32(self.slot, "slot")?;
+            let slot = match &self.slot {
+                Ok(v) => *v,
+                Err(err) => return Err(Error::new(err.status, err.reason.clone())),
+            };
             let proof = self.key.prove(slot).map_err(api_error)?;
             Ok(proof.to_bytes().to_vec())
         })
@@ -459,9 +472,9 @@ pub fn vrf_verify(
     proof: Uint8Array,
 ) -> Result<bool> {
     native_work(|| {
-        let public_key = array::<{ vrf::PUBLIC_KEY_LEN }>(&public_key, "VRF public key")?;
+        let public_key = array_ref::<{ vrf::PUBLIC_KEY_LEN }>(&public_key, "VRF public key")?;
         let slot = uint64(slot, "slot")?;
-        let proof = array::<{ vrf::PROOF_LEN }>(&proof, "VRF proof")?;
-        Ok(proved::vrf::verify_bytes(&public_key, slot, &proof))
+        let proof = array_ref::<{ vrf::PROOF_LEN }>(&proof, "VRF proof")?;
+        Ok(proved::vrf::verify_bytes(public_key, slot, proof))
     })
 }

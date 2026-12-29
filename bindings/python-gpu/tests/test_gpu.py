@@ -152,22 +152,23 @@ def test_gpu_keygen_and_validation():
         def __await__(self):
             yield
 
-    async_obj = _AsyncCallable()
-    for bad_async in (_async_progress, _async_gen, async_obj, functools.partial(async_obj)):
-        with pytest.raises(TypeError, match="not an async coroutine function"):
+    for bad_async in (_async_progress, _async_gen, functools.partial(_async_progress)):
+        with pytest.raises(TypeError, match="not an async function"):
             gpu.xmss_keygen(seed, 4, on_progress=bad_async)  # type: ignore[arg-type]
-        with pytest.raises(TypeError, match="not an async coroutine function"):
+        with pytest.raises(TypeError, match="not an async function"):
             gpu.vrf_keygen(seed, 0, 10, on_progress=bad_async)  # type: ignore[arg-type]
-    assert not async_obj.called
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with pytest.raises(TypeError, match="must not return an awaitable"):
-            gpu.xmss_keygen(seed, 10, on_progress=lambda d, t: _async_progress(d, t))
+        for bad_ret in (
+            _AsyncCallable(),
+            lambda d, t: _async_progress(d, t),
+            lambda d, t: _async_gen(d, t),
+        ):
+            with pytest.raises(TypeError, match="must not return an awaitable"):
+                gpu.xmss_keygen(seed, 10, on_progress=bad_ret)  # type: ignore[arg-type]
         with pytest.raises(TypeError, match="must not return an awaitable"):
             gpu.vrf_keygen(seed, 0, (1 << 19) - 1, on_progress=lambda d, t: _async_progress(d, t))
-        with pytest.raises(TypeError, match="must not return an awaitable"):
-            gpu.xmss_keygen(seed, 10, on_progress=lambda d, t: _async_gen(d, t))
         gc.collect()
     assert not [w for w in caught if issubclass(w.category, RuntimeWarning)], (
         f"unexpected RuntimeWarning: {[str(w.message) for w in caught]}"

@@ -414,24 +414,19 @@ def test_from_seed_progress_and_cancel_validation(
         def __await__(self):
             yield
 
-    async_obj = _AsyncCallable()
-    for bad_async in (
-        _async_progress,
-        _async_gen,
-        async_obj,
-        functools.partial(_async_progress),
-        functools.partial(async_obj),
-    ):
-        with pytest.raises(TypeError, match="not an async coroutine function"):
+    for bad_async in (_async_progress, _async_gen, functools.partial(_async_progress)):
+        with pytest.raises(TypeError, match="not an async function"):
             _from_seed(scheme, small, on_progress=bad_async)
-    assert not async_obj.called, "async callable must be rejected eagerly before keygen runs"
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with pytest.raises(TypeError, match="must not return an awaitable"):
-            _from_seed(scheme, small, on_progress=lambda done, total: _async_progress(done, total))
-        with pytest.raises(TypeError, match="must not return an awaitable"):
-            _from_seed(scheme, small, on_progress=lambda done, total: _async_gen(done, total))
+        for bad_ret in (
+            _AsyncCallable(),
+            lambda done, total: _async_progress(done, total),
+            lambda done, total: _async_gen(done, total),
+        ):
+            with pytest.raises(TypeError, match="must not return an awaitable"):
+                _from_seed(scheme, small, on_progress=bad_ret)
         gc.collect()
     assert not [w for w in caught if issubclass(w.category, RuntimeWarning)], (
         f"unexpected RuntimeWarning: {[str(w.message) for w in caught]}"
