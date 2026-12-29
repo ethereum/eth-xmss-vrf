@@ -21,7 +21,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-gpu = ["eth-xmss-vrf-gpu>=0.2.0"]
+gpu = ["eth-xmss-vrf-gpu>=0.3.0"]
 dev = ["maturin>=1.7,<2.0", "pytest>=8", "mypy>=1.10"]
 
 [project.urls]
