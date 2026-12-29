@@ -1,5 +1,8 @@
 name: Release Python GPU (PyPI)
 
+# Standalone workflow (no `workflow_call`): PyPI Trusted Publishing forbids OIDC tokens minted
+# from reusable workflows. Triggered automatically by `release-please.yml` via `workflow_dispatch`
+# (and directly on manually published GitHub Releases).
 on:
   release:
     types: [published]
@@ -13,11 +16,15 @@ on:
       dry_run:
         description: Build and smoke-test wheels without uploading to PyPI
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
   contents: read
+
+concurrency:
+  group: release-python-gpu-${{ inputs.ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+  cancel-in-progress: false
 
 jobs:
   build:
