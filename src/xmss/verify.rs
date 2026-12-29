@@ -2,11 +2,20 @@
 
 use core::fmt;
 
-use super::primitives::{chain, codeword, message_digest, node, wots_pk};
+#[cfg(any(not(feature = "std"), test))]
+use super::primitives::chain;
+use super::primitives::{codeword, message_digest, node, wots_pk};
+#[cfg(feature = "std")]
+use super::{
+    PREFIX_LEN,
+    primitives::{chain_adrs, truncate},
+};
 use super::{
     CHAIN_LEN, Digest, LEAF_INDEX_SIZE, LOG_LIFETIME, LeafIndex, Message, N, PUBLIC_KEY_LEN,
     PUBLIC_PARAM_LEN, PublicParam, RANDOMIZER_LEN, Randomizer, SIGNATURE_LEN, V,
 };
+#[cfg(feature = "std")]
+use crate::keccak::{OUT_LEN, hash_many};
 use crate::{Encoding, Error};
 
 fn verify_parts(
@@ -253,7 +262,41 @@ pub(super) fn wots_leaf(
     ))
 }
 
+/// Completes each WOTS chain from position `digits[i]` to the end (`CHAIN_LEN - 1`), hashing one step
+/// of all started chains as a batch.
+#[cfg(feature = "std")]
+pub(super) fn chain_ends(
+    pp: &PublicParam,
+    leaf_index: LeafIndex,
+    digits: &[u8; V],
+    chain_values: &[Digest; V],
+) -> [Digest; V] {
+    let mut ends = *chain_values;
+    let mut input = [0u8; PREFIX_LEN + N];
+    input[..PUBLIC_PARAM_LEN].copy_from_slice(pp);
+    let mut inputs = [input; V];
+    let mut digests = [[0u8; OUT_LEN]; V];
+    for step in 0..CHAIN_LEN - 1 {
+        let started = || (0..V).filter(|&i| usize::from(digits[i]) <= step);
+        let count = started().count();
+        for (i, input) in started().zip(&mut inputs) {
+            input[PUBLIC_PARAM_LEN..PREFIX_LEN].copy_from_slice(&chain_adrs(leaf_index, i, step));
+            input[PREFIX_LEN..].copy_from_slice(&ends[i]);
+        }
+        hash_many(
+            inputs[..count].as_flattened(),
+            PREFIX_LEN + N,
+            digests[..count].as_flattened_mut(),
+        );
+        for (i, &digest) in started().zip(&digests) {
+            ends[i] = truncate(digest);
+        }
+    }
+    ends
+}
+
 /// Completes each WOTS chain from position `digits[i]` to the end (`CHAIN_LEN - 1`).
+#[cfg(not(feature = "std"))]
 pub(super) fn chain_ends(
     pp: &PublicParam,
     leaf_index: LeafIndex,
@@ -347,6 +390,21 @@ pub(super) mod tests {
         let x = digits(&message_digest(&signature.randomizer, pp, root, e, message));
         let leaf = wots_pk(pp, e, &chain_ends(pp, e, &x, &signature.chain_values));
         (x, verify_merkle_proof(pp, e, leaf, &signature.path, root))
+    }
+
+    #[test]
+    fn chain_ends_match_single_chains() {
+        let pp = [5; PUBLIC_PARAM_LEN];
+        let chain_values = core::array::from_fn(|i| [i as u8; N]);
+        let last = (CHAIN_LEN - 1) as u8;
+        let mixed = core::array::from_fn(|i| (i % CHAIN_LEN) as u8);
+        for digits in [mixed, [0; V], [last - 1; V], [last; V]] {
+            let ends = core::array::from_fn(|i| {
+                let steps = usize::from(digits[i])..CHAIN_LEN - 1;
+                chain(&pp, KNOWN_LEAF_INDEX, i, steps, chain_values[i])
+            });
+            assert_eq!(chain_ends(&pp, KNOWN_LEAF_INDEX, &digits, &chain_values), ends);
+        }
     }
 
     #[test]
