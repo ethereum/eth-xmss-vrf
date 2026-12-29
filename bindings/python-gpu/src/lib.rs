@@ -8,7 +8,7 @@ use pyo3::create_exception;
 use pyo3::exceptions::{PyAttributeError, PyException, PyTypeError, PyValueError};
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBool, PyBytes, PyFloat, PyInt, PyType};
 use zeroize::Zeroize;
 
 create_exception!(
@@ -69,6 +69,31 @@ fn fixed<const N: usize>(bytes: &[u8], name: &str) -> PyResult<[u8; N]> {
     })
 }
 
+fn is_async_callable(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let inspect = py.import(intern!(py, "inspect"))?;
+    let is_coro = inspect.getattr(intern!(py, "iscoroutinefunction"))?;
+    let is_agen = inspect.getattr(intern!(py, "isasyncgenfunction"))?;
+    let partial_ty = py
+        .import(intern!(py, "functools"))?
+        .getattr(intern!(py, "partial"))?;
+
+    let mut target = obj.clone();
+    while target.is_instance(&partial_ty)? {
+        target = target.getattr(intern!(py, "func"))?;
+    }
+    if is_coro.call1((&target,))?.is_truthy()? || is_agen.call1((&target,))?.is_truthy()? {
+        return Ok(true);
+    }
+    if !target.is_instance_of::<PyType>()
+        && let Ok(call_attr) = target.getattr(intern!(py, "__call__"))
+        && (is_coro.call1((&call_attr,))?.is_truthy()?
+            || is_agen.call1((&call_attr,))?.is_truthy()?)
+    {
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 /// Validated synchronous callable passed to `on_progress(done, total)`.
 struct ProgressCallback(Py<PyAny>);
 
@@ -79,36 +104,41 @@ impl<'a, 'py> FromPyObject<'a, 'py> for ProgressCallback {
         if !obj.is_callable() {
             return Err(PyTypeError::new_err("on_progress must be callable or None"));
         }
-        let py = obj.py();
-        let is_coro_fn = py
-            .import(intern!(py, "inspect"))?
-            .getattr(intern!(py, "iscoroutinefunction"))?
-            .call1((obj,))?
-            .is_truthy()?;
-        if is_coro_fn {
+        let owned = obj.to_owned();
+        if is_async_callable(obj.py(), &owned)? {
             return Err(PyTypeError::new_err(
                 "on_progress must be a synchronous callable, not an async coroutine function",
             ));
         }
-        Ok(Self(obj.to_owned().unbind()))
+        Ok(Self(owned.unbind()))
     }
 }
 
 fn invoke_progress(py: Python<'_>, cb: &Py<PyAny>, done: u64, total: u64) -> PyResult<()> {
     let ret = cb.bind(py).call1((done, total))?;
-    if ret.is_none() {
+    if ret.is_none()
+        || ret.is_instance_of::<PyBool>()
+        || ret.is_instance_of::<PyInt>()
+        || ret.is_instance_of::<PyFloat>()
+    {
         return Ok(());
     }
-    let is_awaitable = py
-        .import(intern!(py, "inspect"))?
+    let inspect = py.import(intern!(py, "inspect"))?;
+    let is_awaitable = inspect
         .getattr(intern!(py, "isawaitable"))?
         .call1((&ret,))?
         .is_truthy()?;
-    if is_awaitable {
+    let is_asyncgen = inspect
+        .getattr(intern!(py, "isasyncgen"))?
+        .call1((&ret,))?
+        .is_truthy()?;
+    if is_awaitable || is_asyncgen {
         if let Ok(close) = ret.getattr(intern!(py, "close"))
             && close.is_callable()
+            && let Err(err) = close.call0()
+            && !err.is_instance_of::<PyException>(py)
         {
-            let _ = close.call0();
+            return Err(err);
         }
         return Err(PyTypeError::new_err(
             "on_progress must be a synchronous callable and must not return an awaitable",

@@ -34,6 +34,7 @@ type
 
   XmssSecretKeyObj = object
     lock: Lock
+    zeroBorrows: Cond
     lockInit: bool
     handle: ptr ExvXmssSecretKey
     borrows: int
@@ -43,6 +44,7 @@ type
 
   VrfSecretKeyObj = object
     lock: Lock
+    zeroBorrows: Cond
     lockInit: bool
     handle: ptr ExvVrfSecretKey
     borrows: int
@@ -55,35 +57,56 @@ const
   statusError = 1'i32
   statusInvalid = 3'i32
 
-proc `=copy`(dest: var XmssSecretKeyObj, source: XmssSecretKeyObj) {.error.}
-proc `=destroy`(x: var XmssSecretKeyObj) =
+proc teardownXmss(x: var XmssSecretKeyObj) =
   if x.lockInit:
     var toDestroy: ptr ExvXmssSecretKey = nil
     acquire(x.lock)
     x.closed = true
-    if x.borrows == 0 and not x.handle.isNil:
+    while x.borrows > 0:
+      wait(x.zeroBorrows, x.lock)
+    if not x.handle.isNil:
       toDestroy = x.handle
       x.handle = nil
     release(x.lock)
     if not toDestroy.isNil:
       exvXmssSecretKeyDestroy(toDestroy)
+    deinitCond(x.zeroBorrows)
     deinitLock(x.lock)
     x.lockInit = false
 
-proc `=copy`(dest: var VrfSecretKeyObj, source: VrfSecretKeyObj) {.error.}
-proc `=destroy`(x: var VrfSecretKeyObj) =
+proc teardownVrf(x: var VrfSecretKeyObj) =
   if x.lockInit:
     var toDestroy: ptr ExvVrfSecretKey = nil
     acquire(x.lock)
     x.closed = true
-    if x.borrows == 0 and not x.handle.isNil:
+    while x.borrows > 0:
+      wait(x.zeroBorrows, x.lock)
+    if not x.handle.isNil:
       toDestroy = x.handle
       x.handle = nil
     release(x.lock)
     if not toDestroy.isNil:
       exvVrfSecretKeyDestroy(toDestroy)
+    deinitCond(x.zeroBorrows)
     deinitLock(x.lock)
     x.lockInit = false
+
+proc `=copy`(dest: var XmssSecretKeyObj, source: XmssSecretKeyObj) {.error.}
+proc `=destroy`(x: var XmssSecretKeyObj) =
+  teardownXmss(x)
+
+proc `=copy`(dest: var VrfSecretKeyObj, source: VrfSecretKeyObj) {.error.}
+proc `=destroy`(x: var VrfSecretKeyObj) =
+  teardownVrf(x)
+
+when not defined(gcDestructors):
+  proc finalizeXmssKey(key: XmssSecretKey) =
+    if not key.isNil:
+      teardownXmss(key[])
+
+  proc finalizeVrfKey(key: VrfSecretKey) =
+    if not key.isNil:
+      teardownVrf(key[])
 
 proc close*(key: XmssSecretKey) =
   if key.isNil or not key.lockInit:
@@ -180,9 +203,11 @@ proc releaseXmssHandle(key: XmssSecretKey) =
   var toDestroy: ptr ExvXmssSecretKey = nil
   acquire(key.lock)
   dec(key.borrows)
-  if key.closed and key.borrows == 0 and not key.handle.isNil:
-    toDestroy = key.handle
-    key.handle = nil
+  if key.borrows == 0:
+    if key.closed and not key.handle.isNil:
+      toDestroy = key.handle
+      key.handle = nil
+    broadcast(key.zeroBorrows)
   release(key.lock)
   if not toDestroy.isNil:
     exvXmssSecretKeyDestroy(toDestroy)
@@ -190,8 +215,13 @@ proc releaseXmssHandle(key: XmssSecretKey) =
 proc wrapXmssKey(h: ptr ExvXmssSecretKey): Result[XmssSecretKey, string] =
   if h.isNil:
     return err("native operation returned a null XMSS secret-key handle")
-  var key = XmssSecretKey()
+  var key: XmssSecretKey
+  when defined(gcDestructors):
+    new(key)
+  else:
+    new(key, finalizeXmssKey)
   initLock(key.lock)
+  initCond(key.zeroBorrows)
   key.lockInit = true
   key.handle = h
   ok(key)
@@ -279,9 +309,11 @@ proc releaseVrfHandle(key: VrfSecretKey) =
   var toDestroy: ptr ExvVrfSecretKey = nil
   acquire(key.lock)
   dec(key.borrows)
-  if key.closed and key.borrows == 0 and not key.handle.isNil:
-    toDestroy = key.handle
-    key.handle = nil
+  if key.borrows == 0:
+    if key.closed and not key.handle.isNil:
+      toDestroy = key.handle
+      key.handle = nil
+    broadcast(key.zeroBorrows)
   release(key.lock)
   if not toDestroy.isNil:
     exvVrfSecretKeyDestroy(toDestroy)
@@ -289,8 +321,13 @@ proc releaseVrfHandle(key: VrfSecretKey) =
 proc wrapVrfKey(h: ptr ExvVrfSecretKey): Result[VrfSecretKey, string] =
   if h.isNil:
     return err("native operation returned a null VRF secret-key handle")
-  var key = VrfSecretKey()
+  var key: VrfSecretKey
+  when defined(gcDestructors):
+    new(key)
+  else:
+    new(key, finalizeVrfKey)
   initLock(key.lock)
+  initCond(key.zeroBorrows)
   key.lockInit = true
   key.handle = h
   ok(key)

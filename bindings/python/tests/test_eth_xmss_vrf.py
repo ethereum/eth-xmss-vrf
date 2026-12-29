@@ -393,28 +393,45 @@ def test_from_seed_progress_and_cancel_validation(
     with pytest.raises(TypeError, match="on_progress must be callable"):
         _from_seed(scheme, small, on_progress=123)
 
-    # Async coroutine functions and awaitable-returning callbacks are rejected with TypeError
-    # without leaking unawaited coroutine RuntimeWarnings.
+    # Async coroutine functions, async callables, partials, async generators, and
+    # awaitable-returning callbacks are rejected with TypeError without leaking RuntimeWarnings.
+    import functools
+
     async def _async_progress(done: int, total: int) -> None:
         return None
 
+    async def _async_gen(done: int, total: int):
+        yield done
+
     class _AsyncCallable:
+        def __init__(self) -> None:
+            self.called = False
+
         async def __call__(self, done: int, total: int) -> None:
-            return None
+            self.called = True
 
     class _CustomAwaitable:
         def __await__(self):
             yield
 
-    with pytest.raises(TypeError, match="synchronous callable"):
-        _from_seed(scheme, small, on_progress=_async_progress)
-    with pytest.raises(TypeError, match="synchronous callable"):
-        _from_seed(scheme, small, on_progress=_AsyncCallable())
+    async_obj = _AsyncCallable()
+    for bad_async in (
+        _async_progress,
+        _async_gen,
+        async_obj,
+        functools.partial(_async_progress),
+        functools.partial(async_obj),
+    ):
+        with pytest.raises(TypeError, match="not an async coroutine function"):
+            _from_seed(scheme, small, on_progress=bad_async)
+    assert not async_obj.called, "async callable must be rejected eagerly before keygen runs"
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         with pytest.raises(TypeError, match="must not return an awaitable"):
             _from_seed(scheme, small, on_progress=lambda done, total: _async_progress(done, total))
+        with pytest.raises(TypeError, match="must not return an awaitable"):
+            _from_seed(scheme, small, on_progress=lambda done, total: _async_gen(done, total))
         gc.collect()
     assert not [w for w in caught if issubclass(w.category, RuntimeWarning)], (
         f"unexpected RuntimeWarning: {[str(w.message) for w in caught]}"

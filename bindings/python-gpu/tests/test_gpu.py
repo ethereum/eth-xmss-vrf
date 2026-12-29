@@ -133,17 +133,32 @@ def test_gpu_keygen_and_validation():
     with pytest.raises(TypeError, match="on_progress must be callable"):
         gpu.xmss_keygen(seed, 4, on_progress=123)  # type: ignore[arg-type]
 
+    import functools
+
     async def _async_progress(done: int, total: int) -> None:
         return None
+
+    async def _async_gen(done: int, total: int):
+        yield done
+
+    class _AsyncCallable:
+        def __init__(self) -> None:
+            self.called = False
+
+        async def __call__(self, done: int, total: int) -> None:
+            self.called = True
 
     class _CustomAwaitable:
         def __await__(self):
             yield
 
-    with pytest.raises(TypeError, match="synchronous callable"):
-        gpu.xmss_keygen(seed, 4, on_progress=_async_progress)  # type: ignore[arg-type]
-    with pytest.raises(TypeError, match="synchronous callable"):
-        gpu.vrf_keygen(seed, 0, 10, on_progress=_async_progress)  # type: ignore[arg-type]
+    async_obj = _AsyncCallable()
+    for bad_async in (_async_progress, _async_gen, async_obj, functools.partial(async_obj)):
+        with pytest.raises(TypeError, match="not an async coroutine function"):
+            gpu.xmss_keygen(seed, 4, on_progress=bad_async)  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match="not an async coroutine function"):
+            gpu.vrf_keygen(seed, 0, 10, on_progress=bad_async)  # type: ignore[arg-type]
+    assert not async_obj.called
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -151,6 +166,8 @@ def test_gpu_keygen_and_validation():
             gpu.xmss_keygen(seed, 10, on_progress=lambda d, t: _async_progress(d, t))
         with pytest.raises(TypeError, match="must not return an awaitable"):
             gpu.vrf_keygen(seed, 0, (1 << 19) - 1, on_progress=lambda d, t: _async_progress(d, t))
+        with pytest.raises(TypeError, match="must not return an awaitable"):
+            gpu.xmss_keygen(seed, 10, on_progress=lambda d, t: _async_gen(d, t))
         gc.collect()
     assert not [w for w in caught if issubclass(w.category, RuntimeWarning)], (
         f"unexpected RuntimeWarning: {[str(w.message) for w in caught]}"

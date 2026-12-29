@@ -342,6 +342,7 @@ impl<'a> ProgressDriver<'a> {
                 if self.poll_cancel_at(now) {
                     return StepOutcome::Cancelled;
                 }
+                poll_wait = Some(self.poll_interval);
             } else {
                 poll_wait = Some(self.poll_interval - elapsed);
             }
@@ -351,7 +352,7 @@ impl<'a> ProgressDriver<'a> {
             self.last_done = done;
             self.last_reported = Some(now);
             cb(done, self.total);
-            if aborted() || self.poll_cancel_at(Instant::now()) {
+            if aborted() || (has_cancel_check && self.poll_cancel_at(Instant::now())) {
                 return StepOutcome::Cancelled;
             }
             return StepOutcome::Progressed;

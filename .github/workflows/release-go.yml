@@ -152,7 +152,8 @@ jobs:
           # Go module versions are immutable once recorded by sum.golang.org. Check both existing
           # GitHub Release assets and (on the canonical repository) the live GitHub Pages GOPROXY:
           # fail loudly if any already-published file differs, and skip re-uploading byte-identical
-          # files so re-runs are idempotent without ever overwriting published artifacts.
+          # files so re-running the attach job with the same artifact is idempotent without ever
+          # overwriting published artifacts.
           existing_assets=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           mkdir -p existing-release existing-goproxy
           to_upload=()
@@ -162,7 +163,7 @@ jobs:
 
             if [ "$GITHUB_REPOSITORY" = "ethereum/eth-xmss-vrf" ]; then
               url="https://ethereum.github.io/eth-xmss-vrf/goproxy/${MODULE}/@v/${VERSION}.${ext}"
-              http_code=$(curl -sS --retry 3 -o "existing-goproxy/${asset}" -w '%{http_code}' "$url")
+              http_code=$(curl -sS --connect-timeout 10 --max-time 30 --retry 3 -o "existing-goproxy/${asset}" -w '%{http_code}' "$url")
               if [ "$http_code" = "200" ]; then
                 if ! cmp -s "$asset" "existing-goproxy/${asset}"; then
                   pub_sha=$(sha256sum "existing-goproxy/${asset}" | awk '{print $1}')
@@ -178,7 +179,7 @@ jobs:
               fi
             fi
 
-            if printf '%s\n' "$existing_assets" | grep -Fxq "$asset"; then
+            if grep -Fxq "$asset" <<< "$existing_assets"; then
               gh release download "$TAG" -R "$GITHUB_REPOSITORY" --dir existing-release --pattern "$asset"
               if ! cmp -s "$asset" "existing-release/${asset}"; then
                 rel_sha=$(sha256sum "existing-release/${asset}" | awk '{print $1}')

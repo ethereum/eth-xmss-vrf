@@ -298,8 +298,16 @@ fn sync_dir(dir: &Path) -> Result<(), String> {
         .map_err(|e| format!("failed to open directory {} for sync: {e}", dir.display()))?;
     match dir_file.sync_all() {
         Ok(()) => Ok(()),
-        // Some filesystems (e.g. certain FUSE/virtual mounts) return EINVAL for fsync on dirs.
-        Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => Ok(()),
+        // Some filesystems (e.g. FUSE, 9p, virtiofs, SMB/CIFS) return EINVAL or EOPNOTSUPP/ENOSYS
+        // for fsync on directory descriptors.
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::InvalidInput | std::io::ErrorKind::Unsupported
+            ) =>
+        {
+            Ok(())
+        }
         Err(e) => Err(format!("failed to sync directory {}: {e}", dir.display())),
     }
 }
