@@ -75,6 +75,10 @@
         },
         {
           "type": "generic",
+          "path": "bindings/python/pyproject.toml"
+        },
+        {
+          "type": "generic",
           "path": "bindings/nim/eth_xmss_vrf.nimble"
         },
         {

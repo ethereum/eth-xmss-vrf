@@ -23,7 +23,7 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  # Safety net: keeps both Cargo.lock files in sync with the bumped workspace versions on the
+  # Safety net: keeps all three Cargo.lock files in sync with the bumped workspace versions on the
   # release PR branch if release-please's TOML updater ever misses an entry.
   sync-cargo-lock:
     needs: release-please

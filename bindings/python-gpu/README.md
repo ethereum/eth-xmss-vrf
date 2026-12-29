@@ -1,7 +1,7 @@
 # `eth-xmss-vrf-gpu` (Python)
 
 Standalone companion package providing GPU-accelerated leanXMSS and leanVRF key generation for
-[`eth-xmss-vrf`](../python/README.md) via WebGPU (`wgpu`).
+[`eth-xmss-vrf`](https://pypi.org/project/eth-xmss-vrf/) via WebGPU (`wgpu`).
 
 Supported backends: **Vulkan** (Linux / Windows), **Metal** (macOS), and **DirectX 12** (Windows).
 

@@ -152,29 +152,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install Vulkan software ICD (llvmpipe) and clang
+        run: |
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mesa-vulkan-drivers clang
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
       - uses: astral-sh/setup-uv@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: clippy, llvm-tools
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             .
+            bindings
             bindings/python-gpu
-      - name: Clippy and docs (core --features gpu + python-gpu)
+      - name: Clippy, docs, and GPU unit tests (core --features gpu + python-gpu)
         env:
           RUSTDOCFLAGS: -D warnings
         run: |
           cargo clippy --release --features gpu --all-targets -- -D warnings
           cargo doc --release --features gpu --no-deps
+          cargo test --release --features gpu --lib gpu::tests
           cargo clippy --manifest-path bindings/python-gpu/Cargo.toml --release --all-targets -- -D warnings
-      - name: Test and stubtest
+      - name: Test (with cross-package interop) and stubtest
         working-directory: bindings/python-gpu
         run: |
-          uv run --extra dev pytest -v tests/
+          uv run --extra dev --with ../python pytest -v tests/
           uv run --extra dev python -m mypy.stubtest --allowlist stubtest_allowlist.txt eth_xmss_vrf_gpu
 
   node:

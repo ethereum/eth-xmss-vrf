@@ -5,12 +5,16 @@
 //! GPU submissions so individual dispatches stay well below OS GPU watchdog timeouts.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 
 use zeroize::Zeroizing;
 
 use crate::vrf::VALUE_LEN as VRF_VALUE_LEN;
 use crate::{Error, Seed};
+
+fn lock_unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Maximum XMSS level-10 subtrees dispatched in one GPU submission (`256 * 1,024 = 2^18`
 /// leaves, ~67M Keccak permutations). Kept bounded so each submission finishes well below OS
@@ -34,12 +38,14 @@ const VRF_PARAMS_BYTES: usize = 12 * 4;
 const MAX_PARAMS_BYTES: usize = XMSS_PARAMS_BYTES;
 const _: () = assert!(VRF_PARAMS_BYTES <= MAX_PARAMS_BYTES);
 
-/// Best-effort wipe of a GPU `Params` uniform buffer holding secret seed material on every exit
-/// path (including errors and unwinds), without panicking if the device was lost.
+/// Best-effort wipe of both the host-visible staging buffer and GPU `Params` uniform buffer
+/// holding secret seed material on every exit path (including errors and unwinds), without
+/// creating unzeroized `wgpu` staging buffers or panicking if the device was lost.
 struct GpuBufWipe<'a> {
     device: &'a wgpu::Device,
     queue: &'a wgpu::Queue,
-    buf: &'a wgpu::Buffer,
+    staging: &'a wgpu::Buffer,
+    params_buf: &'a wgpu::Buffer,
     len: usize,
     device_error: &'a Mutex<Option<String>>,
 }
@@ -47,18 +53,56 @@ struct GpuBufWipe<'a> {
 impl Drop for GpuBufWipe<'_> {
     fn drop(&mut self) {
         const ZEROS: [u8; MAX_PARAMS_BYTES] = [0u8; MAX_PARAMS_BYTES];
-        if self.device_error.lock().is_ok_and(|g| g.is_some()) {
+        if lock_unpoisoned(self.device_error).is_some() {
             return;
         }
         let _ = catch_unwind(AssertUnwindSafe(|| {
-            self.queue.write_buffer(self.buf, 0, &ZEROS[..self.len]);
-            let idx = self.queue.submit(std::iter::empty());
-            let _ = self.device.poll(wgpu::PollType::Wait {
-                submission_index: idx,
-                timeout: None,
-            });
+            if write_staging_buffer(self.device, self.staging, &ZEROS[..self.len]).is_err() {
+                return;
+            }
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("eth-xmss-vrf-wipe-enc"),
+                });
+            encoder.copy_buffer_to_buffer(self.staging, 0, self.params_buf, 0, self.len as u64);
+            if let Some(idx) = self.queue.submit(Some(encoder.finish())) {
+                let _ = self.device.poll(wgpu::PollType::Wait {
+                    submission_index: Some(idx),
+                    timeout: None,
+                });
+            }
         }));
     }
+}
+
+fn write_staging_buffer(
+    device: &wgpu::Device,
+    staging: &wgpu::Buffer,
+    data: &[u8],
+) -> Result<(), Error> {
+    let slice = staging.slice(0..data.len() as u64);
+    let (tx, rx) = mpsc::channel();
+    slice.map_async(wgpu::MapMode::Write, move |res| {
+        let _ = tx.send(res);
+    });
+    device
+        .poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        })
+        .map_err(|e| Error::Gpu(format!("GPU staging poll failed: {e}")))?;
+    rx.recv()
+        .map_err(|_| Error::Gpu("GPU staging map channel closed".to_owned()))?
+        .map_err(|e| Error::Gpu(format!("GPU staging buffer map failed: {e}")))?;
+    {
+        let mut mapped = slice
+            .get_mapped_range_mut()
+            .map_err(|e| Error::Gpu(format!("GPU staging mapped range failed: {e}")))?;
+        mapped.copy_from_slice(data);
+    }
+    staging.unmap();
+    Ok(())
 }
 
 /// Reusable `wgpu` compute context for leanXMSS and leanVRF key generation.
@@ -110,10 +154,17 @@ impl GpuKeygen {
         {
             let slot = Arc::clone(&device_error);
             device.on_uncaptured_error(Arc::new(move |err| {
-                if let Ok(mut guard) = slot.lock() {
-                    guard.get_or_insert_with(|| err.to_string());
-                }
+                lock_unpoisoned(&slot).get_or_insert_with(|| err.to_string());
             }));
+        }
+        {
+            let slot = Arc::clone(&device_error);
+            device.set_device_lost_callback(move |reason, msg| {
+                if reason != wgpu::DeviceLostReason::Destroyed {
+                    lock_unpoisoned(&slot)
+                        .get_or_insert_with(|| format!("device lost ({reason:?}): {msg}"));
+                }
+            });
         }
 
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -189,9 +240,7 @@ impl GpuKeygen {
     }
 
     fn check_device_error(&self) -> Result<(), Error> {
-        if let Ok(guard) = self.device_error.lock()
-            && let Some(msg) = guard.as_deref()
-        {
+        if let Some(msg) = lock_unpoisoned(&self.device_error).as_deref() {
             return Err(Error::Gpu(format!("GPU device error: {msg}")));
         }
         Ok(())
@@ -214,13 +263,31 @@ impl GpuKeygen {
         seed: &Seed,
         count: usize,
     ) -> Result<Vec<[u8; N]>, Error> {
+        self.compute_xmss_cached_level_with_batch_cap(pp, seed, count, MAX_XMSS_BATCH_NODES)
+    }
+
+    fn compute_xmss_cached_level_with_batch_cap<const N: usize>(
+        &self,
+        pp: &[u8; N],
+        seed: &Seed,
+        count: usize,
+        max_batch_nodes: u32,
+    ) -> Result<Vec<[u8; N]>, Error> {
         debug_assert_eq!(N, 20);
+        assert!(max_batch_nodes > 0);
         if count == 0 {
             return Ok(Vec::new());
         }
         self.check_device_error()?;
-        let batch_cap = count.min(MAX_XMSS_BATCH_NODES as usize);
+        let batch_cap = count.min(max_batch_nodes as usize);
         let out_buf_bytes = (batch_cap * N) as u64;
+
+        let params_staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("eth-xmss-params-staging"),
+            size: XMSS_PARAMS_BYTES as u64,
+            usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
 
         let params_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("eth-xmss-params"),
@@ -261,7 +328,8 @@ impl GpuKeygen {
         let _wipe = GpuBufWipe {
             device: &self.device,
             queue: &self.queue,
-            buf: &params_buf,
+            staging: &params_staging,
+            params_buf: &params_buf,
             len: XMSS_PARAMS_BYTES,
             device_error: &self.device_error,
         };
@@ -276,7 +344,7 @@ impl GpuKeygen {
             let batch_u32 = batch as u32;
             params_bytes[20..24].copy_from_slice(&(base as u32).to_le_bytes());
             params_bytes[24..28].copy_from_slice(&batch_u32.to_le_bytes());
-            self.queue.write_buffer(&params_buf, 0, &*params_bytes);
+            write_staging_buffer(&self.device, &params_staging, &*params_bytes)?;
 
             let copy_bytes = (batch * N) as u64;
             let mut encoder = self
@@ -284,6 +352,13 @@ impl GpuKeygen {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("eth-xmss-keygen-enc"),
                 });
+            encoder.copy_buffer_to_buffer(
+                &params_staging,
+                0,
+                &params_buf,
+                0,
+                XMSS_PARAMS_BYTES as u64,
+            );
             {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("eth-xmss-keygen-pass"),
@@ -312,15 +387,46 @@ impl GpuKeygen {
         count: usize,
         fold_steps: usize,
     ) -> Result<Vec<[u8; VRF_VALUE_LEN]>, Error> {
+        self.compute_vrf_cached_level_with_batch_cap(
+            seed,
+            first_node,
+            count,
+            fold_steps,
+            MAX_VRF_BATCH_SUBTREES,
+        )
+    }
+
+    fn compute_vrf_cached_level_with_batch_cap(
+        &self,
+        seed: &Seed,
+        first_node: u64,
+        count: usize,
+        fold_steps: usize,
+        max_batch_subtrees: u32,
+    ) -> Result<Vec<[u8; VRF_VALUE_LEN]>, Error> {
         assert!(fold_steps <= 6, "VRF GPU fold_steps {fold_steps} exceeds max 6");
+        let end_batch = first_node
+            .checked_add(count as u64)
+            .and_then(|n| n.checked_shl(fold_steps as u32));
+        assert!(
+            end_batch.is_some_and(|e| e <= (1u64 << 22)),
+            "VRF GPU batch range overflows 2^22 secret batches"
+        );
         if count == 0 {
             return Ok(Vec::new());
         }
         self.check_device_error()?;
-        let max_nodes_per_batch = (MAX_VRF_BATCH_SUBTREES as usize) >> fold_steps;
+        let max_nodes_per_batch = ((max_batch_subtrees as usize) >> fold_steps).max(1);
         let batch_cap = count.min(max_nodes_per_batch);
         let out_buf_bytes = (batch_cap * VRF_VALUE_LEN) as u64;
         let nodes_per_wg = VRF_WORKGROUP_SIZE >> fold_steps;
+
+        let params_staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("eth-vrf-params-staging"),
+            size: VRF_PARAMS_BYTES as u64,
+            usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
 
         let params_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("eth-vrf-params"),
@@ -361,7 +467,8 @@ impl GpuKeygen {
         let _wipe = GpuBufWipe {
             device: &self.device,
             queue: &self.queue,
-            buf: &params_buf,
+            staging: &params_staging,
+            params_buf: &params_buf,
             len: VRF_PARAMS_BYTES,
             device_error: &self.device_error,
         };
@@ -379,7 +486,7 @@ impl GpuKeygen {
 
             params_bytes[32..36].copy_from_slice(&base_batch.to_le_bytes());
             params_bytes[36..40].copy_from_slice(&out_count.to_le_bytes());
-            self.queue.write_buffer(&params_buf, 0, &*params_bytes);
+            write_staging_buffer(&self.device, &params_staging, &*params_bytes)?;
 
             let copy_bytes = (batch_nodes * VRF_VALUE_LEN) as u64;
             let mut encoder = self
@@ -387,6 +494,13 @@ impl GpuKeygen {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("eth-vrf-keygen-enc"),
                 });
+            encoder.copy_buffer_to_buffer(
+                &params_staging,
+                0,
+                &params_buf,
+                0,
+                VRF_PARAMS_BYTES as u64,
+            );
             {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("eth-vrf-keygen-pass"),
@@ -563,5 +677,27 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn multi_batch_loops_match_single_batch() {
+        let gpu = GpuKeygen::new().expect("GPU adapter");
+        let seed = [0x91u8; SEED_LEN];
+        let pp = [0x22u8; 20];
+
+        // XMSS: 8 level-10 nodes split across 3 batches (3 + 3 + 2).
+        let xmss_single = gpu.compute_xmss_cached_level(&pp, &seed, 8).unwrap();
+        let xmss_multi = gpu
+            .compute_xmss_cached_level_with_batch_cap(&pp, &seed, 8, 3)
+            .unwrap();
+        assert_eq!(xmss_multi, xmss_single);
+
+        // VRF: 10 level-11 nodes (fold_steps=1, 20 secret batches) split across batches of 6
+        // secret batches (= 3 nodes/batch -> 3 + 3 + 3 + 1).
+        let vrf_single = gpu.compute_vrf_cached_level(&seed, 5, 10, 1).unwrap();
+        let vrf_multi = gpu
+            .compute_vrf_cached_level_with_batch_cap(&seed, 5, 10, 1, 6)
+            .unwrap();
+        assert_eq!(vrf_multi, vrf_single);
     }
 }

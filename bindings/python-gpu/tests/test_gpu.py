@@ -31,12 +31,27 @@ def test_exports_version_and_constants():
     assert issubclass(exv_gpu.EthXmssVrfGpuError, Exception)
 
 
-def test_gpu_keygen_and_interop():
+VRF_RANGES = [
+    (0, 0),
+    (100, 1_999),
+    (0, (1 << 19) - 1),
+    (37, (1 << 19) + 123),
+    (0, 1 << 20),  # 2^20 + 1 slots -> level=11, fold_steps=1
+    ((1 << 32) - (1 << 19) - 13, (1 << 32) - 1),
+    ((1 << 32) - 1, (1 << 32) - 1),
+]
+
+
+def _gpu_or_skip() -> exv_gpu.GpuKeygen:
     try:
-        gpu = exv_gpu.GpuKeygen()
+        return exv_gpu.GpuKeygen()
     except exv_gpu.EthXmssVrfGpuError as exc:
         assert len(str(exc)) > 0
         pytest.skip(f"no GPU adapter available: {exc}")
+
+
+def test_gpu_keygen_and_validation():
+    gpu = _gpu_or_skip()
 
     assert isinstance(gpu.adapter_name, str) and len(gpu.adapter_name) > 0
     assert isinstance(gpu.backend_name, str) and len(gpu.backend_name) > 0
@@ -48,7 +63,7 @@ def test_gpu_keygen_and_interop():
     seed = b"\x3a" * exv_gpu.SEED_LEN
 
     # XMSS keygen + argument validation
-    for log_lifetime in (4, 10):
+    for log_lifetime in (0, 4, 10):
         pk, cache = gpu.xmss_keygen(seed, log_lifetime)
         assert isinstance(pk, bytes) and len(pk) == exv_gpu.XMSS_PUBLIC_KEY_LEN
         assert isinstance(cache, bytes) and len(cache) > 0
@@ -65,14 +80,7 @@ def test_gpu_keygen_and_interop():
         gpu.xmss_keygen(seed, 2**32)
 
     # VRF keygen (CPU fallback, aligned level=10, unaligned level=10, level=11 fold_steps=1, high u32::MAX)
-    vrf_ranges = [
-        (100, 1_999),
-        (0, (1 << 19) - 1),
-        (37, (1 << 19) + 123),
-        (0, (1 << 20) - 1),
-        ((1 << 32) - (1 << 19) - 13, (1 << 32) - 1),
-    ]
-    for first, last in vrf_ranges:
+    for first, last in VRF_RANGES:
         pk, cache = gpu.vrf_keygen(seed, first, last)
         assert isinstance(pk, bytes) and len(pk) == exv_gpu.VRF_PUBLIC_KEY_LEN
         assert isinstance(cache, bytes) and len(cache) > 0
@@ -98,14 +106,15 @@ def test_gpu_keygen_and_interop():
     with pytest.raises(OverflowError):
         gpu.vrf_keygen(seed, 0, 2**32)
 
-    try:
-        import eth_xmss_vrf as exv
-    except ImportError:
-        return
+
+def test_cross_package_interop():
+    exv = pytest.importorskip("eth_xmss_vrf")
+    gpu = _gpu_or_skip()
+    seed = b"\x3a" * exv_gpu.SEED_LEN
 
     # Cross-package XMSS interop
     message = b"\x42" * exv.XMSS_MESSAGE_LEN
-    for log_lifetime in (4, 10):
+    for log_lifetime in (0, 4, 10):
         pk, cache = gpu.xmss_keygen(seed, log_lifetime)
         cpu_sk = exv.XmssSecretKey.from_seed(seed, log_lifetime)
         assert pk == cpu_sk.public_key
@@ -114,12 +123,12 @@ def test_gpu_keygen_and_interop():
         loaded = exv.XmssSecretKey.from_cache_bytes(seed, pk, cache)
         assert loaded.public_key == pk
         assert loaded.cache_to_bytes() == cache
-        for leaf_index in (0, (1 << log_lifetime) - 1):
+        for leaf_index in {0, (1 << log_lifetime) - 1}:
             sig = loaded.sign(message, leaf_index)
             assert exv.xmss_verify(pk, message, sig) is True
 
     # Cross-package VRF interop
-    for first, last in vrf_ranges:
+    for first, last in VRF_RANGES:
         pk, cache = gpu.vrf_keygen(seed, first, last)
         cpu_sk = exv.VrfSecretKey.from_seed(seed, first, last)
         assert pk == cpu_sk.public_key
@@ -129,6 +138,6 @@ def test_gpu_keygen_and_interop():
         assert loaded.public_key == pk
         assert loaded.cache_to_bytes() == cache
         mid = first + (last - first) // 2
-        for slot in (first, mid, last):
+        for slot in {first, mid, last}:
             proof = loaded.prove(slot)
             assert exv.vrf_verify(pk, slot, proof) is True

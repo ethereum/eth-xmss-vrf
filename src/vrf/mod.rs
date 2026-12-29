@@ -461,8 +461,7 @@ mod proving {
 
             let compute_cpu_node = |j: u64| -> Value {
                 let below = j << level..(j + 1) << level;
-                let (mut secs, mut levels) = subtrees(seed, &range, below, level);
-                wipe(&mut secs);
+                let (_secs, mut levels) = subtrees(seed, &range, below, level);
                 levels.pop().expect("a subtree has a top level")[0]
             };
             if left_partial {
