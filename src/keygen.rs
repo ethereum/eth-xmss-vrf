@@ -138,7 +138,9 @@ impl<'a> KeygenOptions<'a> {
         }
         if !self.preflight_done {
             self.preflight_done = true;
-            if self.cancel_check.as_mut().is_some_and(|check| check()) {
+            if self.cancel_check.as_mut().is_some_and(|check| check())
+                || self.cancel.as_ref().is_some_and(CancelToken::is_cancelled)
+            {
                 return Err(Error::Cancelled);
             }
         }
@@ -214,34 +216,184 @@ impl Drop for WorkerGuard<'_> {
     }
 }
 
-/// Carries the remaining calling-thread progress/cancellation state after [`par_fill_chunks`] so
-/// the caller can fold the upper tree and then emit the final `(total, total)` progress tick.
-pub(crate) struct FinalProgress<'a> {
+/// Decision returned by [`ProgressDriver::step`] for one observation of `done` work units.
+enum StepOutcome {
+    /// Cancelled via token, abort flag, or `cancel_check`; stop workers and exit.
+    Cancelled,
+    /// An intermediate progress callback ran; the coordinator should re-snapshot state immediately.
+    Progressed,
+    /// Nothing fired yet; the coordinator may sleep until the next completion or optional timeout.
+    Idle {
+        wait_for_progress: bool,
+        timeout: Option<Duration>,
+    },
+}
+
+/// Calling-thread progress throttling and cooperative cancellation policy shared across
+/// [`par_fill_chunks`] (fast path, coordinator loop, inline fallback), [`BatchProgress`], and
+/// [`FinalProgress`].
+struct ProgressDriver<'a> {
     total: u64,
     last_done: u64,
+    last_reported: Option<Instant>,
+    last_poll: Option<Instant>,
+    min_interval: Duration,
+    poll_interval: Duration,
     cancel: Option<CancelToken>,
     cancel_check: Option<CancelCheck<'a>>,
     on_progress: Option<ProgressCallback<'a>>,
 }
 
+impl<'a> ProgressDriver<'a> {
+    fn new(
+        total: u64,
+        cancel: Option<CancelToken>,
+        cancel_check: Option<CancelCheck<'a>>,
+        on_progress: Option<ProgressCallback<'a>>,
+        min_interval: Duration,
+        poll_interval: Duration,
+    ) -> Self {
+        let last_poll = cancel_check.as_ref().map(|_| Instant::now());
+        Self {
+            total,
+            last_done: 0,
+            last_reported: None,
+            last_poll,
+            min_interval,
+            poll_interval,
+            cancel,
+            cancel_check,
+            on_progress,
+        }
+    }
+
+    fn reset_poll_timer(&mut self) {
+        if self.cancel_check.is_some() {
+            self.last_poll = Some(Instant::now());
+        }
+    }
+
+    fn is_token_cancelled(&self) -> bool {
+        self.cancel.as_ref().is_some_and(CancelToken::is_cancelled)
+    }
+
+    /// Checks [`CancelToken`], invokes `cancel_check` if present, and rechecks [`CancelToken`]
+    /// afterward so a `cancel_check` closure that cancels the token while returning `false` still
+    /// triggers [`Error::Cancelled`].
+    fn check_cancelled(&mut self) -> Result<(), Error> {
+        if self.is_token_cancelled()
+            || self.cancel_check.as_mut().is_some_and(|check| check())
+            || self.is_token_cancelled()
+        {
+            return Err(Error::Cancelled);
+        }
+        Ok(())
+    }
+
+    fn poll_cancel_at(&mut self, now: Instant) -> bool {
+        if self.is_token_cancelled() {
+            return true;
+        }
+        if let Some(check) = self.cancel_check.as_mut() {
+            self.last_poll = Some(now);
+            if check() || self.is_token_cancelled() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Applies throttled `cancel_check` polling and intermediate `on_progress` reporting for one
+    /// observed `done` count. Callers in the coordinator loop must read `(done, active)` under the
+    /// coordinator mutex before calling `step` so `aborted` / `CancelToken` observe a happens-before
+    /// edge with completing or panicking workers.
+    fn step(&mut self, done: u64, aborted: &impl Fn() -> bool) -> StepOutcome {
+        if aborted() || self.is_token_cancelled() {
+            return StepOutcome::Cancelled;
+        }
+
+        let has_progress = self.on_progress.is_some();
+        let has_cancel_check = self.cancel_check.is_some();
+        if !has_progress && !has_cancel_check {
+            return StepOutcome::Idle {
+                wait_for_progress: false,
+                timeout: None,
+            };
+        }
+
+        let now = Instant::now();
+        let mut progress_wait: Option<Duration> = None;
+        let mut fire_progress = false;
+        if has_progress && done < self.total && done > self.last_done {
+            match self.last_reported {
+                Some(prev) if now.duration_since(prev) < self.min_interval => {
+                    progress_wait = Some(self.min_interval - now.duration_since(prev));
+                }
+                _ => fire_progress = true,
+            }
+        }
+
+        let mut poll_wait: Option<Duration> = None;
+        if has_cancel_check {
+            let elapsed = self
+                .last_poll
+                .map_or(self.poll_interval, |prev| now.duration_since(prev));
+            if fire_progress || elapsed >= self.poll_interval {
+                if self.poll_cancel_at(now) {
+                    return StepOutcome::Cancelled;
+                }
+            } else {
+                poll_wait = Some(self.poll_interval - elapsed);
+            }
+        }
+
+        if fire_progress && let Some(cb) = self.on_progress.as_mut() {
+            self.last_done = done;
+            self.last_reported = Some(now);
+            cb(done, self.total);
+            if aborted() || self.poll_cancel_at(Instant::now()) {
+                return StepOutcome::Cancelled;
+            }
+            return StepOutcome::Progressed;
+        }
+
+        let wait_for_progress = has_progress && progress_wait.is_none();
+        let timeout = match (progress_wait, poll_wait) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => has_cancel_check.then_some(self.poll_interval),
+        };
+        StepOutcome::Idle {
+            wait_for_progress,
+            timeout,
+        }
+    }
+}
+
+/// Carries the remaining calling-thread progress/cancellation state after [`par_fill_chunks`] so
+/// the caller can fold the upper tree and then emit the final `(total, total)` progress tick.
+pub(crate) struct FinalProgress<'a> {
+    driver: ProgressDriver<'a>,
+}
+
 impl FinalProgress<'_> {
+    /// Checks cancellation (both [`CancelToken`] and `cancel_check`), returning
+    /// [`Error::Cancelled`] if cancelled. Call immediately before upper-tree folding so a late
+    /// cancellation avoids folding work.
+    pub(crate) fn check_cancelled(&mut self) -> Result<(), Error> {
+        self.driver.check_cancelled()
+    }
+
     /// Checks cancellation, emits `(total, total)` if not yet reported, and re-checks cancellation
     /// after the final callback runs so cancellations triggered inside it are respected.
     pub(crate) fn finish(mut self) -> Result<(), Error> {
-        let mut is_cancelled = || {
-            self.cancel.as_ref().is_some_and(CancelToken::is_cancelled)
-                || self.cancel_check.as_mut().is_some_and(|check| check())
-        };
-        if is_cancelled() {
-            return Err(Error::Cancelled);
-        }
-        if let Some(cb) = self.on_progress.as_mut()
-            && self.last_done < self.total
+        self.driver.check_cancelled()?;
+        if let Some(cb) = self.driver.on_progress.as_mut()
+            && self.driver.last_done < self.driver.total
         {
-            cb(self.total, self.total);
-            if is_cancelled() {
-                return Err(Error::Cancelled);
-            }
+            cb(self.driver.total, self.driver.total);
+            self.driver.check_cancelled()?;
         }
         Ok(())
     }
@@ -252,12 +404,7 @@ impl FinalProgress<'_> {
 /// [`par_fill_chunks`].
 #[cfg(feature = "gpu")]
 pub(crate) struct BatchProgress<'a> {
-    total: u64,
-    last_done: u64,
-    last_reported: Option<Instant>,
-    cancel: Option<CancelToken>,
-    cancel_check: Option<CancelCheck<'a>>,
-    on_progress: Option<ProgressCallback<'a>>,
+    driver: ProgressDriver<'a>,
 }
 
 #[cfg(feature = "gpu")]
@@ -265,39 +412,37 @@ impl<'a> BatchProgress<'a> {
     pub(crate) fn new(total: u64, mut options: KeygenOptions<'a>) -> Result<Self, Error> {
         options.check_cancelled()?;
         Ok(Self {
-            total,
-            last_done: 0,
-            last_reported: None,
-            cancel: options.cancel,
-            cancel_check: options.cancel_check,
-            on_progress: options.on_progress,
+            driver: ProgressDriver::new(
+                total,
+                options.cancel,
+                options.cancel_check,
+                options.on_progress,
+                DEFAULT_PROGRESS_INTERVAL,
+                DEFAULT_PROGRESS_INTERVAL,
+            ),
         })
     }
 
     pub(crate) fn check_cancelled(&mut self) -> Result<(), Error> {
-        if self.cancel.as_ref().is_some_and(CancelToken::is_cancelled)
-            || self.cancel_check.as_mut().is_some_and(|check| check())
-        {
-            return Err(Error::Cancelled);
-        }
-        Ok(())
+        self.driver.check_cancelled()
     }
 
     pub(crate) fn advance(&mut self, done: u64) -> Result<(), Error> {
-        self.check_cancelled()?;
-        if let Some(cb) = self.on_progress.as_mut()
-            && done < self.total
-            && done > self.last_done
+        self.driver.check_cancelled()?;
+        if let Some(cb) = self.driver.on_progress.as_mut()
+            && done < self.driver.total
+            && done > self.driver.last_done
         {
             let now = Instant::now();
             if self
+                .driver
                 .last_reported
-                .is_none_or(|prev| now.duration_since(prev) >= DEFAULT_PROGRESS_INTERVAL)
+                .is_none_or(|prev| now.duration_since(prev) >= self.driver.min_interval)
             {
-                self.last_done = done;
-                self.last_reported = Some(now);
-                cb(done, self.total);
-                self.check_cancelled()?;
+                self.driver.last_done = done;
+                self.driver.last_reported = Some(now);
+                cb(done, self.driver.total);
+                self.driver.check_cancelled()?;
             }
         }
         Ok(())
@@ -305,11 +450,7 @@ impl<'a> BatchProgress<'a> {
 
     pub(crate) fn into_final(self) -> FinalProgress<'a> {
         FinalProgress {
-            total: self.total,
-            last_done: self.last_done,
-            cancel: self.cancel,
-            cancel_check: self.cancel_check,
-            on_progress: self.on_progress,
+            driver: self.driver,
         }
     }
 }
@@ -359,23 +500,35 @@ where
     let KeygenOptions {
         threads,
         cancel,
-        mut cancel_check,
-        mut on_progress,
+        cancel_check,
+        on_progress,
         preflight_done: _,
     } = options;
 
     let count = items.len();
     let total = count as u64;
-    let mut last_reported: Option<Instant> = None;
-    let mut last_done = 0u64;
+    let cancel_workers = cancel.clone();
+    let mut driver = ProgressDriver::new(
+        total,
+        cancel,
+        cancel_check,
+        on_progress,
+        min_interval,
+        poll_interval,
+    );
 
     if count > 0 {
         let threads = effective_threads(threads, count.div_ceil(chunk_size));
         let queue = Mutex::new(items.chunks_mut(chunk_size).enumerate());
         let abort = AtomicBool::new(false);
-        let is_token_cancelled = || cancel.as_ref().is_some_and(CancelToken::is_cancelled);
-        let should_stop = || abort.load(Ordering::Acquire) || is_token_cancelled();
-        let use_coordinator = cancel_check.is_some() || (on_progress.is_some() && threads > 1);
+        let should_stop = || {
+            abort.load(Ordering::Acquire)
+                || cancel_workers
+                    .as_ref()
+                    .is_some_and(CancelToken::is_cancelled)
+        };
+        let use_coordinator =
+            driver.cancel_check.is_some() || (driver.on_progress.is_some() && threads > 1);
 
         let done_count = if !use_coordinator {
             // Fast path: no cancel_check, and either no progress callback or single-threaded.
@@ -408,23 +561,7 @@ where
                     }
                 }
                 while let Some(done) = step() {
-                    if should_stop() {
-                        break;
-                    }
-                    if let Some(cb) = on_progress.as_mut()
-                        && done < total
-                        && done > last_done
-                    {
-                        let now = Instant::now();
-                        if last_reported
-                            .is_none_or(|prev| now.duration_since(prev) >= min_interval)
-                        {
-                            last_done = done;
-                            last_reported = Some(now);
-                            cb(done, total);
-                        }
-                    }
-                    if should_stop() {
+                    if matches!(driver.step(done, &should_stop), StepOutcome::Cancelled) {
                         break;
                     }
                 }
@@ -445,7 +582,6 @@ where
             );
             let (abort_ref, coord_ref, queue_ref, work_ref, should_stop_ref) =
                 (&abort, &coord, &queue, &work, &should_stop);
-            let has_progress = on_progress.is_some();
 
             std::thread::scope(|scope| {
                 let mut caller_guard = AbortOnDrop(abort_ref, true);
@@ -494,7 +630,7 @@ where
                 // and has not entered the wait loop yet, so no notification is needed here).
                 lock_unpoisoned(&coord_ref.0).active_workers -= 1;
 
-                let mut last_poll = Instant::now();
+                driver.reset_poll_timer();
                 if spawned == 0 {
                     // OS refused all worker threads: fall back to inline execution on caller.
                     loop {
@@ -513,38 +649,9 @@ where
                             st.completed += len;
                             st.completed as u64
                         };
-                        if should_stop() {
+                        if matches!(driver.step(done, &should_stop), StepOutcome::Cancelled) {
+                            abort.store(true, Ordering::Release);
                             break;
-                        }
-                        let now = Instant::now();
-                        let fire_progress = on_progress.is_some()
-                            && done < total
-                            && done > last_done
-                            && last_reported
-                                .is_none_or(|prev| now.duration_since(prev) >= min_interval);
-                        if let Some(check) = cancel_check.as_mut()
-                            && (fire_progress || now.duration_since(last_poll) >= poll_interval)
-                        {
-                            last_poll = now;
-                            if check() {
-                                abort.store(true, Ordering::Release);
-                                break;
-                            }
-                        }
-                        if fire_progress && let Some(cb) = on_progress.as_mut() {
-                            last_done = done;
-                            last_reported = Some(now);
-                            cb(done, total);
-                            if should_stop() {
-                                break;
-                            }
-                            if let Some(check) = cancel_check.as_mut() {
-                                last_poll = Instant::now();
-                                if check() {
-                                    abort.store(true, Ordering::Release);
-                                    break;
-                                }
-                            }
                         }
                     }
                 } else {
@@ -556,64 +663,21 @@ where
                             let st = lock_unpoisoned(&coord_ref.0);
                             (st.completed as u64, st.active_workers)
                         };
-                        if should_stop() {
-                            break;
-                        }
-
-                        let now = Instant::now();
-                        let mut progress_wait: Option<Duration> = None;
-                        let mut fire_progress = false;
-                        if has_progress && done < total && done > last_done {
-                            match last_reported {
-                                Some(prev) if now.duration_since(prev) < min_interval => {
-                                    progress_wait = Some(min_interval - now.duration_since(prev));
-                                }
-                                _ => fire_progress = true,
-                            }
-                        }
-
-                        let mut poll_wait: Option<Duration> = None;
-                        if let Some(check) = cancel_check.as_mut() {
-                            let elapsed = now.duration_since(last_poll);
-                            if fire_progress || elapsed >= poll_interval {
-                                last_poll = now;
-                                if check() {
-                                    abort.store(true, Ordering::Release);
-                                    break;
-                                }
-                            } else {
-                                poll_wait = Some(poll_interval - elapsed);
-                            }
-                        }
-
-                        if fire_progress && let Some(cb) = on_progress.as_mut() {
-                            last_done = done;
-                            last_reported = Some(now);
-                            cb(done, total);
-                            if should_stop() {
+                        let (wait_for_progress, timeout) = match driver.step(done, &should_stop) {
+                            StepOutcome::Cancelled => {
+                                abort.store(true, Ordering::Release);
                                 break;
                             }
-                            if let Some(check) = cancel_check.as_mut() {
-                                last_poll = Instant::now();
-                                if check() {
-                                    abort.store(true, Ordering::Release);
-                                    break;
-                                }
-                            }
-                            continue;
-                        }
+                            StepOutcome::Progressed => continue,
+                            StepOutcome::Idle {
+                                wait_for_progress,
+                                timeout,
+                            } => (wait_for_progress, timeout),
+                        };
 
                         if active == 0 {
                             break;
                         }
-
-                        let wait_for_progress = has_progress && progress_wait.is_none();
-                        let timeout = match (progress_wait, poll_wait) {
-                            (Some(a), Some(b)) => Some(a.min(b)),
-                            (Some(a), None) => Some(a),
-                            (None, Some(b)) => Some(b),
-                            (None, None) => cancel_check.as_ref().map(|_| poll_interval),
-                        };
 
                         let mut st = lock_unpoisoned(&coord_ref.0);
                         let wake_now = |st: &CoordinatorState| {
@@ -651,13 +715,7 @@ where
         }
     }
 
-    Ok(FinalProgress {
-        total,
-        last_done,
-        cancel,
-        cancel_check,
-        on_progress,
-    })
+    Ok(FinalProgress { driver })
 }
 
 #[cfg(test)]
@@ -1228,5 +1286,120 @@ mod tests {
         assert_eq!(items, (0..16).map(|i| i * 2).collect::<Vec<_>>());
         assert!(polls >= 2);
         assert_eq!(events.last().copied(), Some((16, 16)));
+    }
+
+    #[test]
+    fn finish_rechecks_cancel_token_when_cancel_check_flips_it_and_returns_false() {
+        // Case 1: cancel_check flips CancelToken before final callback (no on_progress).
+        let token = CancelToken::new();
+        let token_chk = token.clone();
+        let mut calls = 0usize;
+        let opts = KeygenOptions::new()
+            .with_threads(nz(1))
+            .with_cancel(token)
+            .with_cancel_check(move || {
+                calls += 1;
+                if calls >= 2 {
+                    token_chk.cancel();
+                }
+                false
+            });
+        let mut items = vec![0usize; 4];
+        let progress = par_fill_chunks_with_intervals(
+            &mut items,
+            1,
+            opts,
+            Duration::from_secs(60),
+            Duration::from_secs(60),
+            |idx, dst| dst[0] = idx + 1,
+        )
+        .unwrap();
+        assert_eq!(progress.finish(), Err(Error::Cancelled));
+
+        // Case 2: cancel_check flips CancelToken while returning false during post-callback check
+        // in finish().
+        let token = CancelToken::new();
+        let token_chk = token.clone();
+        let mut calls = 0usize;
+        let mut saw_final = false;
+        let opts = KeygenOptions::new()
+            .with_threads(nz(1))
+            .with_cancel(token)
+            .with_cancel_check(move || {
+                calls += 1;
+                // Call 1: preflight; Call 2: finish pre-callback; Call 3: finish post-callback.
+                if calls >= 3 {
+                    token_chk.cancel();
+                }
+                false
+            })
+            .with_progress(|done, total| {
+                if done == total {
+                    saw_final = true;
+                }
+            });
+        let mut items = vec![0usize; 4];
+        let progress = par_fill_chunks_with_intervals(
+            &mut items,
+            4,
+            opts,
+            Duration::from_secs(60),
+            Duration::from_secs(60),
+            |idx, dst| dst.fill(idx + 1),
+        )
+        .unwrap();
+        assert_eq!(progress.finish(), Err(Error::Cancelled));
+        assert!(saw_final, "expected final callback to run before post-callback cancel");
+    }
+
+    #[test]
+    fn final_progress_check_cancelled_before_folding() {
+        // External CancelToken cancelled right after chunks finish is caught before folding.
+        let token = CancelToken::new();
+        let mut progress_called = false;
+        let opts = KeygenOptions::new()
+            .with_threads(nz(1))
+            .with_cancel(token.clone())
+            .with_progress(|_, _| progress_called = true);
+        let mut items = vec![0usize; 4];
+        let mut progress = par_fill_chunks_with_intervals(
+            &mut items,
+            4,
+            opts,
+            Duration::from_secs(60),
+            Duration::from_secs(60),
+            |_, dst| dst.fill(1),
+        )
+        .unwrap();
+        token.cancel();
+        assert_eq!(progress.check_cancelled(), Err(Error::Cancelled));
+        drop(progress);
+        assert!(!progress_called);
+
+        // cancel_check flipping token (while returning false) is also caught before folding.
+        let token = CancelToken::new();
+        let token_chk = token.clone();
+        let mut calls = 0usize;
+        let opts = KeygenOptions::new()
+            .with_threads(nz(1))
+            .with_cancel(token)
+            .with_cancel_check(move || {
+                calls += 1;
+                if calls >= 2 {
+                    token_chk.cancel();
+                }
+                false
+            });
+        let mut items = vec![0usize; 4];
+        let mut progress = par_fill_chunks_with_intervals(
+            &mut items,
+            4,
+            opts,
+            Duration::from_secs(60),
+            Duration::from_secs(60),
+            |_, dst| dst.fill(1),
+        )
+        .unwrap();
+        assert_eq!(progress.check_cancelled(), Err(Error::Cancelled));
     }
 }

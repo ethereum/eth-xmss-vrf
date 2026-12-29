@@ -404,12 +404,13 @@ mod proving {
             let chunk = (1usize << CHUNK_LOG >> level).max(1);
             let mut cache = vec![[0u8; VALUE_LEN]; count];
             let range_ref = &range;
-            let progress = par_fill_chunks(&mut cache, chunk, options, |chunk_idx, dst| {
+            let mut progress = par_fill_chunks(&mut cache, chunk, options, |chunk_idx, dst| {
                 let j = first + (chunk_idx * chunk) as u64;
                 let below = j << level..(j + dst.len() as u64) << level;
                 let (_, mut levels) = subtrees(seed, range_ref, below, level);
                 dst.copy_from_slice(&levels.pop().expect("a subtree has a top level"));
             })?;
+            progress.check_cancelled()?;
             let key = Self::cached(*seed, range, level, cache);
             progress.finish()?;
             Ok(key)
@@ -520,6 +521,7 @@ mod proving {
                 cache[count - 1] = compute_cpu_node(last);
             }
 
+            progress.check_cancelled()?;
             let key = Self::cached(*seed, range, level, cache);
             progress.into_final().finish()?;
             Ok(key)
@@ -917,5 +919,27 @@ mod tests {
             key.public_key().to_bytes(),
             Spec::new(seed(), slots).node(TREE_DEPTH, 0)
         );
+    }
+
+    #[test]
+    fn cancel_before_upper_tree_folding_aborts_vrf_keygen() {
+        let mut checks = 0usize;
+        let mut saw_final = false;
+        let opts = crate::KeygenOptions::new()
+            .with_threads(core::num::NonZeroUsize::new(1).unwrap())
+            .with_cancel_check(|| {
+                checks += 1;
+                // Call 1 is preflight; call 2 is the pre-folding check after the single chunk.
+                checks >= 2
+            })
+            .with_progress(|done, total| {
+                if done == total {
+                    saw_final = true;
+                }
+            });
+        let err = SecretKey::from_seed_with_options(&seed(), 0..=15, opts).unwrap_err();
+        assert_eq!(err, Error::Cancelled);
+        assert_eq!(checks, 2);
+        assert!(!saw_final);
     }
 }

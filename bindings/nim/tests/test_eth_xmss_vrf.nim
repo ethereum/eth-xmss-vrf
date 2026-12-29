@@ -1,4 +1,6 @@
 import std/[os, strutils]
+when compileOption("threads"):
+  import std/atomics
 import unittest2
 import ../eth_xmss_vrf
 
@@ -10,6 +12,90 @@ func unhex(s: string): seq[byte] =
   result = newSeq[byte](s.len div 2)
   for i in 0 ..< result.len:
     result[i] = byte(parseHexInt(s[2 * i .. 2 * i + 1]))
+
+when compileOption("threads"):
+  type
+    XmssRaceCtx = object
+      key: ptr XmssSecretKey
+      expectedSeed: Seed
+      expectedPk: XmssPublicKey
+      message: XmssMessage
+      ready: Atomic[int]
+      unexpectedErr: Atomic[bool]
+
+    VrfRaceCtx = object
+      key: ptr VrfSecretKey
+      expectedSeed: Seed
+      expectedPk: VrfPublicKey
+      ready: Atomic[int]
+      unexpectedErr: Atomic[bool]
+
+  proc xmssReaderWorker(ctx: ptr XmssRaceCtx) {.thread.} =
+    discard ctx.ready.fetchAdd(1)
+    for i in 0 ..< 64:
+      let pkRes = ctx.key[].publicKey()
+      if pkRes.isOk():
+        if pkRes.get() != ctx.expectedPk:
+          ctx.unexpectedErr.store(true)
+      elif pkRes.error() != "XMSS secret key is closed":
+        ctx.unexpectedErr.store(true)
+
+      let seedRes = ctx.key[].toBytes()
+      if seedRes.isOk():
+        if seedRes.get() != ctx.expectedSeed:
+          ctx.unexpectedErr.store(true)
+      elif seedRes.error() != "XMSS secret key is closed":
+        ctx.unexpectedErr.store(true)
+
+      let sigRes = ctx.key[].sign(ctx.message, uint32(i mod 8))
+      if sigRes.isOk():
+        if not xmssVerify(ctx.expectedPk, ctx.message, sigRes.get()):
+          ctx.unexpectedErr.store(true)
+      elif sigRes.error() != "XMSS secret key is closed":
+        ctx.unexpectedErr.store(true)
+
+      if pkRes.isErr() and seedRes.isErr() and sigRes.isErr():
+        break
+
+  proc xmssCloserWorker(ctx: ptr XmssRaceCtx) {.thread.} =
+    while ctx.ready.load() < 2:
+      sleep(1)
+    ctx.key[].close()
+    ctx.key[].close()
+
+  proc vrfReaderWorker(ctx: ptr VrfRaceCtx) {.thread.} =
+    discard ctx.ready.fetchAdd(1)
+    for i in 0 ..< 64:
+      let pkRes = ctx.key[].publicKey()
+      if pkRes.isOk():
+        if pkRes.get() != ctx.expectedPk:
+          ctx.unexpectedErr.store(true)
+      elif pkRes.error() != "VRF secret key is closed":
+        ctx.unexpectedErr.store(true)
+
+      let seedRes = ctx.key[].toBytes()
+      if seedRes.isOk():
+        if seedRes.get() != ctx.expectedSeed:
+          ctx.unexpectedErr.store(true)
+      elif seedRes.error() != "VRF secret key is closed":
+        ctx.unexpectedErr.store(true)
+
+      let slot = uint32(i mod 16)
+      let proofRes = ctx.key[].prove(slot)
+      if proofRes.isOk():
+        if not vrfVerify(ctx.expectedPk, uint64(slot), proofRes.get()):
+          ctx.unexpectedErr.store(true)
+      elif proofRes.error() != "VRF secret key is closed":
+        ctx.unexpectedErr.store(true)
+
+      if pkRes.isErr() and seedRes.isErr() and proofRes.isErr():
+        break
+
+  proc vrfCloserWorker(ctx: ptr VrfRaceCtx) {.thread.} =
+    while ctx.ready.load() < 2:
+      sleep(1)
+    ctx.key[].close()
+    ctx.key[].close()
 
 suite "eth_xmss_vrf":
   test "XMSS signs, verifies, and reloads from cache":
@@ -156,3 +242,66 @@ suite "eth_xmss_vrf":
       copyMem(addr pk[0], unsafeAddr pkBytes[0], pk.len)
       copyMem(addr proof[0], unsafeAddr proofBytes[0], proof.len)
       check not vrfVerify(pk, slot, proof)
+
+  test "close is idempotent and safe on nil keys":
+    var nilXmss: XmssSecretKey
+    nilXmss.close()
+    check nilXmss.publicKey().isErr()
+
+    var nilVrf: VrfSecretKey
+    nilVrf.close()
+    check nilVrf.publicKey().isErr()
+
+    let seed = filled[SeedLen](0x11'u8)
+    let xKey = XmssSecretKey.fromSeed(seed, 2'u32).expect("xmss key")
+    xKey.close()
+    xKey.close()
+    check xKey.publicKey().isErr()
+
+    let vKey = VrfSecretKey.fromSeed(seed, 0'u32, 7'u32).expect("vrf key")
+    vKey.close()
+    vKey.close()
+    check vKey.publicKey().isErr()
+
+  when compileOption("threads"):
+    test "concurrent use and close across threads is safe":
+      let
+        seed = filled[SeedLen](0x23'u8)
+        message = filled[XmssMessageLen](0x55'u8)
+
+      for _ in 0 ..< 8:
+        var xKey = XmssSecretKey.fromSeed(seed, 3'u32).expect("xmss race key")
+        var xCtx: XmssRaceCtx
+        xCtx.key = addr xKey
+        xCtx.expectedSeed = seed
+        xCtx.expectedPk = xKey.publicKey().expect("xmss pk")
+        xCtx.message = message
+        xCtx.ready.store(0)
+        xCtx.unexpectedErr.store(false)
+        var xThreads: array[4, Thread[ptr XmssRaceCtx]]
+        createThread(xThreads[0], xmssReaderWorker, addr xCtx)
+        createThread(xThreads[1], xmssReaderWorker, addr xCtx)
+        createThread(xThreads[2], xmssCloserWorker, addr xCtx)
+        createThread(xThreads[3], xmssCloserWorker, addr xCtx)
+        joinThreads(xThreads)
+        check not xCtx.unexpectedErr.load()
+        check xKey.publicKey().isErr()
+        xKey.close()
+
+      for _ in 0 ..< 8:
+        var vKey = VrfSecretKey.fromSeed(seed, 0'u32, 15'u32).expect("vrf race key")
+        var vCtx: VrfRaceCtx
+        vCtx.key = addr vKey
+        vCtx.expectedSeed = seed
+        vCtx.expectedPk = vKey.publicKey().expect("vrf pk")
+        vCtx.ready.store(0)
+        vCtx.unexpectedErr.store(false)
+        var vThreads: array[4, Thread[ptr VrfRaceCtx]]
+        createThread(vThreads[0], vrfReaderWorker, addr vCtx)
+        createThread(vThreads[1], vrfReaderWorker, addr vCtx)
+        createThread(vThreads[2], vrfCloserWorker, addr vCtx)
+        createThread(vThreads[3], vrfCloserWorker, addr vCtx)
+        joinThreads(vThreads)
+        check not vCtx.unexpectedErr.load()
+        check vKey.publicKey().isErr()
+        vKey.close()

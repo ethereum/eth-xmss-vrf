@@ -116,19 +116,52 @@ impl<'a, 'py> FromPyObject<'a, 'py> for ThreadCount {
     }
 }
 
-/// Validated callable passed to `on_progress(done, total)`.
+/// Validated synchronous callable passed to `on_progress(done, total)`.
 struct ProgressCallback(Py<PyAny>);
 
 impl<'a, 'py> FromPyObject<'a, 'py> for ProgressCallback {
     type Error = PyErr;
 
     fn extract(obj: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
-        if obj.is_callable() {
-            Ok(Self(obj.to_owned().unbind()))
-        } else {
-            Err(PyTypeError::new_err("on_progress must be callable or None"))
+        if !obj.is_callable() {
+            return Err(PyTypeError::new_err("on_progress must be callable or None"));
         }
+        let py = obj.py();
+        let is_coro_fn = py
+            .import(intern!(py, "inspect"))?
+            .getattr(intern!(py, "iscoroutinefunction"))?
+            .call1((obj,))?
+            .is_truthy()?;
+        if is_coro_fn {
+            return Err(PyTypeError::new_err(
+                "on_progress must be a synchronous callable, not an async coroutine function",
+            ));
+        }
+        Ok(Self(obj.to_owned().unbind()))
     }
+}
+
+fn invoke_progress(py: Python<'_>, cb: &Py<PyAny>, done: u64, total: u64) -> PyResult<()> {
+    let ret = cb.bind(py).call1((done, total))?;
+    if ret.is_none() {
+        return Ok(());
+    }
+    let is_awaitable = py
+        .import(intern!(py, "inspect"))?
+        .getattr(intern!(py, "isawaitable"))?
+        .call1((&ret,))?
+        .is_truthy()?;
+    if is_awaitable {
+        if let Ok(close) = ret.getattr(intern!(py, "close"))
+            && close.is_callable()
+        {
+            let _ = close.call0();
+        }
+        return Err(PyTypeError::new_err(
+            "on_progress must be a synchronous callable and must not return an awaitable",
+        ));
+    }
+    Ok(())
 }
 
 /// Validated cancellation object exposing a callable `.is_set()` method (e.g. `threading.Event`).
@@ -209,8 +242,7 @@ where
                 if py_err_ref.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
                     return;
                 }
-                if let Err(err) = Python::attach(|py| cb.bind(py).call1((done, total)).map(|_| ()))
-                {
+                if let Err(err) = Python::attach(|py| invoke_progress(py, cb, done, total)) {
                     *py_err_ref.lock().unwrap_or_else(|e| e.into_inner()) = Some(err);
                     token_cb.cancel();
                 }
@@ -346,14 +378,12 @@ fn xmss_verify(
     message: &[u8],
     signature: &[u8],
 ) -> PyResult<bool> {
-    let public_key = xmss::PublicKey::from_bytes(public_key).map_err(api_error)?;
-    let message: xmss::Message = fixed(message, "message")?;
-    let signature = xmss::Signature::from_bytes(signature).map_err(api_error)?;
-    match native(py, move || proved::xmss::verify(&public_key, &message, &signature))? {
-        Ok(()) => Ok(true),
-        Err(Error::VerificationFailed { .. }) => Ok(false),
-        Err(error) => Err(api_error(error)),
-    }
+    let public_key = fixed::<{ xmss::PUBLIC_KEY_LEN }>(public_key, "public_key")?;
+    let message = fixed::<{ xmss::MESSAGE_LEN }>(message, "message")?;
+    let signature = fixed::<{ xmss::SIGNATURE_LEN }>(signature, "signature")?;
+    native(py, move || {
+        proved::xmss::verify_bytes(&public_key, &message, &signature)
+    })
 }
 
 /// A leanVRF secret key over a range of slots (the whole tree unless pruned).
@@ -467,13 +497,11 @@ impl PyVrfSecretKey {
 /// The 40-byte VRF output is `proof[:40]`. Raises `ValueError` if any input has the wrong length.
 #[pyfunction]
 fn vrf_verify(py: Python<'_>, public_key: &[u8], slot: u64, proof: &[u8]) -> PyResult<bool> {
-    let public_key = vrf::PublicKey::from_bytes(public_key).map_err(api_error)?;
-    let proof = vrf::Proof::from_bytes(proof).map_err(api_error)?;
-    match native(py, move || proved::vrf::verify(&public_key, slot, &proof))? {
-        Ok(_) => Ok(true),
-        Err(Error::VrfVerificationFailed { .. }) => Ok(false),
-        Err(error) => Err(api_error(error)),
-    }
+    let public_key = fixed::<{ vrf::PUBLIC_KEY_LEN }>(public_key, "public_key")?;
+    let proof = fixed::<{ vrf::PROOF_LEN }>(proof, "proof")?;
+    native(py, move || {
+        proved::vrf::verify_bytes(&public_key, slot, &proof)
+    })
 }
 
 fn pep440_version(version: &str) -> String {

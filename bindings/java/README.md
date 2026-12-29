@@ -8,7 +8,7 @@ and `aarch64`), both leanXMSS and leanVRF verification run the formally verified
 
 Requires Java 25. Releases are published to a static Maven repository on GitHub Pages
 (`https://ethereum.github.io/eth-xmss-vrf/maven`) as a single fat JAR bundling native libraries for
-Linux (`x86_64`, `aarch64`, glibc 2.17+), macOS (universal `arm64`/`x86_64`), and Windows
+Linux (`x86_64`, `aarch64`, glibc 2.28+), macOS (universal `arm64`/`x86_64`), and Windows
 (`x86_64`).
 
 ### Gradle (Kotlin DSL)

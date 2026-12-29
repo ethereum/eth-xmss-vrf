@@ -1,5 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
+import gc
 import threading
+import warnings
 
 import pytest
 
@@ -130,6 +132,35 @@ def test_gpu_keygen_and_validation():
         gpu.vrf_keygen(seed, 10, 5, cancel=pre_cancel)
     with pytest.raises(TypeError, match="on_progress must be callable"):
         gpu.xmss_keygen(seed, 4, on_progress=123)  # type: ignore[arg-type]
+
+    async def _async_progress(done: int, total: int) -> None:
+        return None
+
+    class _CustomAwaitable:
+        def __await__(self):
+            yield
+
+    with pytest.raises(TypeError, match="synchronous callable"):
+        gpu.xmss_keygen(seed, 4, on_progress=_async_progress)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="synchronous callable"):
+        gpu.vrf_keygen(seed, 0, 10, on_progress=_async_progress)  # type: ignore[arg-type]
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with pytest.raises(TypeError, match="must not return an awaitable"):
+            gpu.xmss_keygen(seed, 10, on_progress=lambda d, t: _async_progress(d, t))
+        with pytest.raises(TypeError, match="must not return an awaitable"):
+            gpu.vrf_keygen(seed, 0, (1 << 19) - 1, on_progress=lambda d, t: _async_progress(d, t))
+        gc.collect()
+    assert not [w for w in caught if issubclass(w.category, RuntimeWarning)], (
+        f"unexpected RuntimeWarning: {[str(w.message) for w in caught]}"
+    )
+
+    with pytest.raises(TypeError, match="must not return an awaitable"):
+        gpu.xmss_keygen(seed, 10, on_progress=lambda d, t: _CustomAwaitable())
+    # Ordinary non-None return values (e.g. tqdm.update()) remain allowed.
+    gpu.xmss_keygen(seed, 4, on_progress=lambda d, t: True)
+    gpu.vrf_keygen(seed, 0, 10, on_progress=lambda d, t: 1)
     with pytest.raises(TypeError, match="cancel must expose a callable is_set"):
         gpu.vrf_keygen(seed, 0, 10, cancel=123)  # type: ignore[arg-type]
     with pytest.raises(RuntimeError, match="callback boom"):

@@ -137,7 +137,7 @@ jobs:
           name: go-module
           path: go-module
 
-      - name: Upload proxy files to GitHub Release
+      - name: Upload proxy files to GitHub Release (enforcing version immutability)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.ref || github.ref_name }}
@@ -148,7 +148,57 @@ jobs:
           for ext in info mod zip; do
             cp "go-module/${MODULE}/@v/${VERSION}.${ext}" "go-module-${VERSION}.${ext}"
           done
-          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "go-module-${VERSION}.info" "go-module-${VERSION}.mod" "go-module-${VERSION}.zip" --clobber
+
+          # Go module versions are immutable once recorded by sum.golang.org. Check both existing
+          # GitHub Release assets and (on the canonical repository) the live GitHub Pages GOPROXY:
+          # fail loudly if any already-published file differs, and skip re-uploading byte-identical
+          # files so re-runs are idempotent without ever overwriting published artifacts.
+          existing_assets=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          mkdir -p existing-release existing-goproxy
+          to_upload=()
+          for ext in info mod zip; do
+            asset="go-module-${VERSION}.${ext}"
+            new_sha=$(sha256sum "$asset" | awk '{print $1}')
+
+            if [ "$GITHUB_REPOSITORY" = "ethereum/eth-xmss-vrf" ]; then
+              url="https://ethereum.github.io/eth-xmss-vrf/goproxy/${MODULE}/@v/${VERSION}.${ext}"
+              http_code=$(curl -sS --retry 3 -o "existing-goproxy/${asset}" -w '%{http_code}' "$url")
+              if [ "$http_code" = "200" ]; then
+                if ! cmp -s "$asset" "existing-goproxy/${asset}"; then
+                  pub_sha=$(sha256sum "existing-goproxy/${asset}" | awk '{print $1}')
+                  echo "ERROR: refusing to replace already-published Go module file ${url}" >&2
+                  echo "  published sha256: ${pub_sha}" >&2
+                  echo "  rebuilt   sha256: ${new_sha}" >&2
+                  echo "Go module versions are immutable on sum.golang.org; cut a new patch version instead." >&2
+                  exit 1
+                fi
+              elif [ "$http_code" != "404" ]; then
+                echo "ERROR: unexpected HTTP ${http_code} checking live GOPROXY immutability at ${url}" >&2
+                exit 1
+              fi
+            fi
+
+            if printf '%s\n' "$existing_assets" | grep -Fxq "$asset"; then
+              gh release download "$TAG" -R "$GITHUB_REPOSITORY" --dir existing-release --pattern "$asset"
+              if ! cmp -s "$asset" "existing-release/${asset}"; then
+                rel_sha=$(sha256sum "existing-release/${asset}" | awk '{print $1}')
+                echo "ERROR: refusing to overwrite existing GitHub Release asset ${asset} on ${TAG}" >&2
+                echo "  existing sha256: ${rel_sha}" >&2
+                echo "  rebuilt  sha256: ${new_sha}" >&2
+                echo "Go module versions are immutable on sum.golang.org; cut a new patch version instead." >&2
+                exit 1
+              fi
+              echo "verified identical existing release asset: ${asset} (${new_sha})"
+            else
+              to_upload+=("$asset")
+            fi
+          done
+
+          if [ "${#to_upload[@]}" -eq 0 ]; then
+            echo "All Go module proxy files for ${VERSION} already exist with identical digests; skipping upload."
+          else
+            gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "${to_upload[@]}"
+          fi
 
   deploy-pages:
     name: Deploy Go module proxy to GitHub Pages

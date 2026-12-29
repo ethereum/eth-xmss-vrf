@@ -429,7 +429,7 @@ final class Native {
             return SymbolLookup.libraryLookup(file, LIBRARY_ARENA);
         } catch (IllegalArgumentException error) {
             throw new IllegalStateException("could not load the bundled eth-xmss-vrf native library for " + platform
-                + " (Linux builds need glibc 2.17 or newer); set -D" + NATIVE_PATH_PROPERTY
+                + " (Linux builds need glibc 2.28 or newer); set -D" + NATIVE_PATH_PROPERTY
                 + " to an eth-xmss-vrf native library built for this system", error);
         }
     }

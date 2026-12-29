@@ -1,9 +1,11 @@
 from concurrent.futures import ThreadPoolExecutor
+import gc
 import signal
 import subprocess
 import sys
 import threading
 import time
+import warnings
 
 import pytest
 
@@ -390,6 +392,40 @@ def test_from_seed_progress_and_cancel_validation(
     # Invalid on_progress and cancel argument types / failing hooks.
     with pytest.raises(TypeError, match="on_progress must be callable"):
         _from_seed(scheme, small, on_progress=123)
+
+    # Async coroutine functions and awaitable-returning callbacks are rejected with TypeError
+    # without leaking unawaited coroutine RuntimeWarnings.
+    async def _async_progress(done: int, total: int) -> None:
+        return None
+
+    class _AsyncCallable:
+        async def __call__(self, done: int, total: int) -> None:
+            return None
+
+    class _CustomAwaitable:
+        def __await__(self):
+            yield
+
+    with pytest.raises(TypeError, match="synchronous callable"):
+        _from_seed(scheme, small, on_progress=_async_progress)
+    with pytest.raises(TypeError, match="synchronous callable"):
+        _from_seed(scheme, small, on_progress=_AsyncCallable())
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with pytest.raises(TypeError, match="must not return an awaitable"):
+            _from_seed(scheme, small, on_progress=lambda done, total: _async_progress(done, total))
+        gc.collect()
+    assert not [w for w in caught if issubclass(w.category, RuntimeWarning)], (
+        f"unexpected RuntimeWarning: {[str(w.message) for w in caught]}"
+    )
+
+    with pytest.raises(TypeError, match="must not return an awaitable"):
+        _from_seed(scheme, small, on_progress=lambda done, total: _CustomAwaitable())
+
+    # Ordinary non-None return values (int/bool, e.g. tqdm.update()) remain allowed.
+    _from_seed(scheme, small, on_progress=lambda done, total: True)
+    _from_seed(scheme, small, on_progress=lambda done, total: 1)
     for bad_cancel in (123, object(), _NotCallableIsSet()):
         with pytest.raises(TypeError, match="cancel must expose a callable is_set"):
             _from_seed(scheme, small, cancel=bad_cancel)

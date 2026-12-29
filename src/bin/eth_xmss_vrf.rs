@@ -26,7 +26,7 @@ XMSS options:
   --seed-file <PATH>  Read a 32-byte raw seed from PATH instead of generating one
   --threads <N>       CPU worker thread count (>= 1; default: available parallelism; not with --gpu)
   --gpu               Use wgpu GPU acceleration (requires building with --features gpu)
-  --force             Overwrite existing files in --out
+  --force             Overwrite existing files in --out sequentially (use a fresh --out directory for atomic cutover)
 
 VRF options:
   --out <DIR>         Output directory for seed.bin, public_key.bin, and cache.bin
@@ -35,7 +35,7 @@ VRF options:
   --seed-file <PATH>  Read a 32-byte raw seed from PATH instead of generating one
   --threads <N>       CPU worker thread count (>= 1; default: available parallelism; not with --gpu)
   --gpu               Use wgpu GPU acceleration (requires building with --features gpu)
-  --force             Overwrite existing files in --out
+  --force             Overwrite existing files in --out sequentially (use a fresh --out directory for atomic cutover)
 
   -h, --help          Show this help message";
 
@@ -210,7 +210,50 @@ fn parse_vrf_keygen_args(mut args: impl Iterator<Item = String>) -> Result<VrfKe
     })
 }
 
-fn write_new_file(path: &Path, data: &[u8], secret: bool) -> Result<(), String> {
+const LOCK_FILE_NAME: &str = ".keygen.lock";
+
+/// Exclusive lockfile guard in `--out` held during keygen and file writing so concurrent CLI runs
+/// cannot interleave and produce mixed-generation files.
+#[derive(Debug)]
+struct OutputDirLock {
+    path: PathBuf,
+}
+
+impl OutputDirLock {
+    fn acquire(out_dir: &Path) -> Result<Self, String> {
+        let path = out_dir.join(LOCK_FILE_NAME);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    format!(
+                        "output directory {} is locked by another keygen process ({} exists; \
+                         remove it if a previous process crashed)",
+                        out_dir.display(),
+                        path.display()
+                    )
+                } else {
+                    format!("failed to create lockfile {}: {e}", path.display())
+                }
+            })?;
+        let _ = writeln!(file, "pid={}", std::process::id());
+        Ok(Self { path })
+    }
+}
+
+impl Drop for OutputDirLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn write_new_file_with(
+    path: &Path,
+    secret: bool,
+    write_and_sync: impl FnOnce(&mut fs::File) -> Result<(), String>,
+) -> Result<(), String> {
     let mut opts = OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
@@ -223,22 +266,50 @@ fn write_new_file(path: &Path, data: &[u8], secret: bool) -> Result<(), String> 
     let mut file = opts
         .open(path)
         .map_err(|e| format!("failed to open {}: {e}", path.display()))?;
-    #[cfg(unix)]
-    if secret {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600))
-            .map_err(|e| format!("failed to set 0600 permissions on {}: {e}", path.display()))?;
+    let res = (|| -> Result<(), String> {
+        #[cfg(unix)]
+        if secret {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(0o600)).map_err(|e| {
+                format!("failed to set 0600 permissions on {}: {e}", path.display())
+            })?;
+        }
+        write_and_sync(&mut file)
+    })();
+    if res.is_err() {
+        drop(file);
+        let _ = fs::remove_file(path);
     }
-    file.write_all(data)
-        .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
-    file.sync_all()
-        .map_err(|e| format!("failed to sync {}: {e}", path.display()))
+    res
+}
+
+fn write_new_file(path: &Path, data: &[u8], secret: bool) -> Result<(), String> {
+    write_new_file_with(path, secret, |file| {
+        file.write_all(data)
+            .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+        file.sync_all()
+            .map_err(|e| format!("failed to sync {}: {e}", path.display()))
+    })
+}
+
+#[cfg(unix)]
+fn sync_dir(dir: &Path) -> Result<(), String> {
+    let dir_file = fs::File::open(dir)
+        .map_err(|e| format!("failed to open directory {} for sync: {e}", dir.display()))?;
+    match dir_file.sync_all() {
+        Ok(()) => Ok(()),
+        // Some filesystems (e.g. certain FUSE/virtual mounts) return EINVAL for fsync on dirs.
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => Ok(()),
+        Err(e) => Err(format!("failed to sync directory {}: {e}", dir.display())),
+    }
 }
 
 /// Writes `seed.bin`, `public_key.bin`, and `cache.bin`.
 ///
 /// With `force`, all three files are written and synced to sibling temporary files before any
-/// existing file is replaced, so a write/sync error leaves the previous key untouched.
+/// existing file is replaced, so a write/sync error leaves the previous key untouched. Replacement
+/// renames occur sequentially (`cache.bin`, `public_key.bin`, `seed.bin` last); use a fresh
+/// `--out` directory if you need atomic cutover across all three files.
 fn write_key_files(
     seed_path: &Path,
     pk_path: &Path,
@@ -292,10 +363,13 @@ fn write_key_files(
     }
 
     #[cfg(unix)]
-    if let Some(dir) = seed_path.parent()
-        && let Ok(d) = fs::File::open(dir)
-    {
-        let _ = d.sync_all();
+    if let Some(parent) = seed_path.parent() {
+        let dir = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
+        sync_dir(dir)?;
     }
 
     Ok(())
@@ -327,9 +401,13 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 
-fn prepare_out_dir(out_dir: &Path, force: bool) -> Result<(PathBuf, PathBuf, PathBuf), String> {
+fn prepare_out_dir(
+    out_dir: &Path,
+    force: bool,
+) -> Result<(OutputDirLock, PathBuf, PathBuf, PathBuf), String> {
     fs::create_dir_all(out_dir)
         .map_err(|e| format!("failed to create {}: {e}", out_dir.display()))?;
+    let lock = OutputDirLock::acquire(out_dir)?;
 
     let seed_path = out_dir.join("seed.bin");
     let pk_path = out_dir.join("public_key.bin");
@@ -345,7 +423,7 @@ fn prepare_out_dir(out_dir: &Path, force: bool) -> Result<(PathBuf, PathBuf, Pat
             }
         }
     }
-    Ok((seed_path, pk_path, cache_path))
+    Ok((lock, seed_path, pk_path, cache_path))
 }
 
 fn generate_xmss_key(
@@ -397,7 +475,7 @@ fn run_xmss_keygen(args: XmssKeygenArgs) -> Result<(), String> {
         );
     }
 
-    let (seed_path, pk_path, cache_path) = prepare_out_dir(&args.out_dir, args.force)?;
+    let (_lock, seed_path, pk_path, cache_path) = prepare_out_dir(&args.out_dir, args.force)?;
     let seed = match &args.seed_file {
         Some(path) => read_seed(path)?,
         None => random_seed()?,
@@ -481,7 +559,7 @@ fn run_vrf_keygen(args: VrfKeygenArgs) -> Result<(), String> {
         );
     }
 
-    let (seed_path, pk_path, cache_path) = prepare_out_dir(&args.out_dir, args.force)?;
+    let (_lock, seed_path, pk_path, cache_path) = prepare_out_dir(&args.out_dir, args.force)?;
     let seed = match &args.seed_file {
         Some(path) => read_seed(path)?,
         None => random_seed()?,
@@ -620,6 +698,69 @@ mod tests {
         assert_eq!(fs::read(&seed_p).unwrap(), b"orig-seed");
         assert_eq!(fs::read(&pk_p).unwrap(), b"orig-pk");
         assert_eq!(fs::read(&cache_p).unwrap(), b"orig-cache");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_new_file_cleans_up_partial_file_on_error() {
+        let dir = test_dir("partial-cleanup");
+        let target = dir.join("partial.bin");
+
+        let err = write_new_file_with(&target, true, |file| {
+            file.write_all(b"partial-bytes").unwrap();
+            Err("simulated write/sync failure".to_owned())
+        })
+        .unwrap_err();
+        assert!(err.contains("simulated write/sync failure"));
+        assert!(!target.exists(), "partially written file must be removed on error");
+
+        // Failing to create an already-existing file must not delete it.
+        write_new_file(&target, b"existing", false).unwrap();
+        assert!(write_new_file(&target, b"replacement", false).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"existing");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn output_dir_lock_rejects_concurrent_runs_and_cleans_up() {
+        let dir = test_dir("lockfile");
+        let lock_path = dir.join(LOCK_FILE_NAME);
+
+        let (lock, _, _, _) = prepare_out_dir(&dir, true).unwrap();
+        assert!(lock_path.exists());
+
+        // A second concurrent attempt (even with --force) is rejected without removing the lock.
+        let dir_clone = dir.clone();
+        let err = std::thread::spawn(move || prepare_out_dir(&dir_clone, true).unwrap_err())
+            .join()
+            .unwrap();
+        assert!(err.contains("is locked by another keygen process"), "unexpected error: {err}");
+        assert!(lock_path.exists());
+
+        drop(lock);
+        assert!(!lock_path.exists(), "lockfile must be removed when guard drops");
+
+        // Once released, acquiring again succeeds and running keygen leaves only the 3 key files.
+        let seed_file = dir.join("input_seed.bin");
+        fs::write(&seed_file, [0x42u8; SEED_LEN]).unwrap();
+        let out_dir = dir.join("out");
+        run_xmss_keygen(XmssKeygenArgs {
+            out_dir: out_dir.clone(),
+            b: 2,
+            seed_file: Some(seed_file),
+            threads: NonZeroUsize::new(1),
+            gpu: false,
+            force: false,
+        })
+        .unwrap();
+        let mut names: Vec<_> = fs::read_dir(&out_dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["cache.bin", "public_key.bin", "seed.bin"]);
 
         let _ = fs::remove_dir_all(&dir);
     }

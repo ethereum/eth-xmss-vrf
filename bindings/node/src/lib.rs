@@ -309,14 +309,10 @@ pub fn xmss_verify(
     signature: Uint8Array,
 ) -> Result<bool> {
     native_work(|| {
-        let public_key = xmss::PublicKey::from_bytes(&public_key).map_err(api_error)?;
-        let message: xmss::Message = array(&message, "message")?;
-        let signature = xmss::Signature::from_bytes(&signature).map_err(api_error)?;
-        match proved::xmss::verify(&public_key, &message, &signature) {
-            Ok(()) => Ok(true),
-            Err(CoreError::VerificationFailed { .. }) => Ok(false),
-            Err(error) => Err(api_error(error)),
-        }
+        let public_key = array::<{ xmss::PUBLIC_KEY_LEN }>(&public_key, "leanXMSS public key")?;
+        let message = array::<{ xmss::MESSAGE_LEN }>(&message, "message")?;
+        let signature = array::<{ xmss::SIGNATURE_LEN }>(&signature, "leanXMSS signature")?;
+        Ok(proved::xmss::verify_bytes(&public_key, &message, &signature))
     })
 }
 
@@ -463,13 +459,9 @@ pub fn vrf_verify(
     proof: Uint8Array,
 ) -> Result<bool> {
     native_work(|| {
-        let public_key = vrf::PublicKey::from_bytes(&public_key).map_err(api_error)?;
+        let public_key = array::<{ vrf::PUBLIC_KEY_LEN }>(&public_key, "VRF public key")?;
         let slot = uint64(slot, "slot")?;
-        let proof = vrf::Proof::from_bytes(&proof).map_err(api_error)?;
-        match proved::vrf::verify(&public_key, slot, &proof) {
-            Ok(_) => Ok(true),
-            Err(CoreError::VrfVerificationFailed { .. }) => Ok(false),
-            Err(error) => Err(api_error(error)),
-        }
+        let proof = array::<{ vrf::PROOF_LEN }>(&proof, "VRF proof")?;
+        Ok(proved::vrf::verify_bytes(&public_key, slot, &proof))
     })
 }
