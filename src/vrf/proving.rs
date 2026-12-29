@@ -10,7 +10,7 @@ use super::{
 };
 use crate::keccak::{shake256_many, wipe};
 #[cfg(feature = "gpu")]
-use crate::keygen::BatchProgress;
+use crate::keygen::{BatchProgress, verify_gpu_nodes};
 use crate::keygen::par_fill_vec;
 use crate::{Error, KeygenOptions};
 
@@ -211,6 +211,9 @@ impl SecretKey {
                 &mut progress,
                 dst_start as u64,
             )?;
+            verify_gpu_nodes("leanVRF", &gpu_nodes, &mut progress, |idx| {
+                compute_cpu_node(full_first + idx as u64)
+            })?;
             cache[dst_start..dst_start + full_count].copy_from_slice(&gpu_nodes);
         }
 

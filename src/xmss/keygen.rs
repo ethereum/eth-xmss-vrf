@@ -21,7 +21,7 @@ use super::{
 };
 use crate::keccak::{OUT_LEN, hash_many, shake256, shake256_many, wipe};
 #[cfg(feature = "gpu")]
-use crate::keygen::BatchProgress;
+use crate::keygen::{BatchProgress, verify_gpu_nodes};
 use crate::keygen::par_fill_vec;
 use crate::{Error, KeygenOptions};
 
@@ -296,6 +296,9 @@ impl Tree {
         let count = cached_nodes(log_lifetime);
         let mut progress = BatchProgress::new(count as u64, options)?;
         let cached = gpu.compute_xmss_cached_level(pp, seed, count, &mut progress)?;
+        verify_gpu_nodes("leanXMSS", &cached, &mut progress, |idx| {
+            subtree(pp, seed, log_lifetime, (idx as u32) << CACHED_LEVEL)[CACHED_LEVEL][0]
+        })?;
         progress.check_cancelled()?;
         let tree = Self::from_cached_level(pp, seed, log_lifetime, cached);
         progress.into_final().finish()?;

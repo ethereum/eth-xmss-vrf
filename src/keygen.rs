@@ -444,6 +444,40 @@ impl<'a> BatchProgress<'a> {
     }
 }
 
+/// Spot-checks up to three deterministic GPU-computed cached nodes (`0`, `count / 2`,
+/// `count - 1`) against CPU recomputation so broken GPU drivers, shader miscompilations, or
+/// batch-offset bugs fail with [`Error::Gpu`] before returning a corrupt key.
+#[cfg(feature = "gpu")]
+pub(crate) fn verify_gpu_nodes<T: PartialEq>(
+    scheme: &str,
+    gpu_nodes: &[T],
+    progress: &mut BatchProgress<'_>,
+    mut compute_cpu: impl FnMut(usize) -> T,
+) -> Result<(), Error> {
+    let count = gpu_nodes.len();
+    if count == 0 {
+        return Ok(());
+    }
+    let mut indices = [0usize; 3];
+    let mut len = 0usize;
+    for idx in [0, count / 2, count - 1] {
+        if !indices[..len].contains(&idx) {
+            indices[len] = idx;
+            len += 1;
+        }
+    }
+    for &idx in &indices[..len] {
+        progress.check_cancelled()?;
+        if gpu_nodes[idx] != compute_cpu(idx) {
+            return Err(Error::Gpu(format!(
+                "{scheme} GPU/CPU cross-check failed at cached node {idx} of {count}: \
+                 GPU output disagrees with CPU reference (possible GPU driver or hardware fault)"
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn run_inline<T, F>(
     items: &mut [T],
     chunk_size: usize,
@@ -1385,5 +1419,62 @@ mod tests {
         )
         .unwrap();
         assert_eq!(progress.check_cancelled(), Err(Error::Cancelled));
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn verify_gpu_nodes_checks_first_mid_last_detects_corruption_and_respects_cancel() {
+        for (count, expected) in [
+            (0usize, &[][..]),
+            (1, &[0][..]),
+            (2, &[0, 1][..]),
+            (3, &[0, 1, 2][..]),
+            (16, &[0, 8, 15][..]),
+        ] {
+            let gpu_nodes: Vec<usize> = (0..count).map(|i| i * 10 + 1).collect();
+            let mut visited = Vec::new();
+            let mut progress = BatchProgress::new(count as u64, KeygenOptions::new()).unwrap();
+            verify_gpu_nodes("test", &gpu_nodes, &mut progress, |idx| {
+                visited.push(idx);
+                idx * 10 + 1
+            })
+            .unwrap();
+            assert_eq!(visited, expected);
+        }
+
+        // Corruption at any checked position (first, mid, last) must fail with Error::Gpu.
+        for bad_idx in [0usize, 8, 15] {
+            let mut gpu_nodes: Vec<usize> = (0..16).collect();
+            gpu_nodes[bad_idx] ^= 0xff;
+            let mut progress = BatchProgress::new(16, KeygenOptions::new()).unwrap();
+            let err = verify_gpu_nodes("leanXMSS", &gpu_nodes, &mut progress, |idx| idx)
+                .unwrap_err();
+            match err {
+                Error::Gpu(msg) => {
+                    assert!(msg.contains("leanXMSS"), "missing scheme: {msg}");
+                    assert!(
+                        msg.contains(&format!("node {bad_idx} of 16")),
+                        "missing node index: {msg}"
+                    );
+                }
+                other => panic!("expected Error::Gpu, got {other:?}"),
+            }
+        }
+
+        // Cancellation between spot-check nodes aborts with Error::Cancelled.
+        let token = CancelToken::new();
+        let token_chk = token.clone();
+        let gpu_nodes: Vec<usize> = (0..16).collect();
+        let mut progress =
+            BatchProgress::new(16, KeygenOptions::new().with_cancel(token)).unwrap();
+        let mut checks = 0usize;
+        let err = verify_gpu_nodes("leanVRF", &gpu_nodes, &mut progress, |idx| {
+            checks += 1;
+            token_chk.cancel();
+            idx
+        })
+        .unwrap_err();
+        assert_eq!(err, Error::Cancelled);
+        assert_eq!(checks, 1);
     }
 }
