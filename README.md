@@ -12,11 +12,28 @@ Rust implementation and multi-language bindings for Ethereum's post-quantum vali
 
 The VRF is currently specified in this repository, since its just a merkle tree. However this will be moved in the future.
 
+## Stateful XMSS Signing
+
+> **Warning — caller-managed state:** **leanXMSS is a stateful signature scheme and this library does not track or persist used leaf indices.** Before signing, callers must durably and atomically reserve each `leaf_index` (including across crashes, restarts, backup restores, and concurrent signer instances). Signing two different messages with the same `(seed, leaf_index)` breaks security.
+
 ## Formal Verification
 
-We currently prove that the Linux `x86_64` and `aarch64` XMSS assembly verifiers in [`formal/verified_asm/`](formal/verified_asm/) are equivalent to the official leanXMSS specifications. We do not guarantee that the assembly will be unchanged when linked into a larger program.
+Lean 4 proofs in [`formal/`](formal/README.md) establish the following verification boundary:
 
-These XMSS assembly verifiers are used in the multi-language bindings.
+- **Proved in Lean 4**: the pinned Linux `x86_64` and `aarch64` **leanXMSS** (`xmss_verify`) and **leanVRF** (`vrf_verify`) verification assembly in [`formal/verified_asm/`](formal/verified_asm/) — covering functional equivalence to the specifications, memory confinement / write framing, error codes, and System V / AAPCS64 ABI preservation.
+- **Not proved in Lean 4**: Rust key generation, signing/proving, cache reconstruction, pure-Rust verifiers, and GPU (`wgpu`/WGSL) key generation (all covered by unit, KAT, and differential tests), as well as the trusted computing base (normative specs, Kraken operational semantics, Lean machine/ABI models, Lean ELF64 decoder/validator, and release/artifact tooling — see [`formal/README.md`](formal/README.md#trusted-computing-base-tcb)).
+
+How the verified assembly reaches published packages today:
+
+| Ecosystem / Package | Linux `x86_64` & `aarch64` Verifier | Distribution Artifact Verification |
+| --- | --- | --- |
+| Python (`eth-xmss-vrf`) | Verified `xmss_verify` & `vrf_verify` asm | Final Linux `x86_64`/`aarch64` wheel `.so` ELFs are formally verified in Lean 4 in CI and on release |
+| Node.js (`@kevaundray/eth-xmss-vrf`) & Java (`org.ethereum:eth-xmss-vrf`) | Verified `xmss_verify` & `vrf_verify` asm | Shared libraries embed the verified assembly; CI checks the pinned assembly and CI-built Linux shared libraries, while release workflows run symbol/packaging checks and functional smoke tests |
+| Go, Nim, Zig | Verified `xmss_verify` & `vrf_verify` asm | Link prebuilt static archives (`libeth_xmss_vrf_native.a`) containing the verified assembly objects; final executables are linked downstream by the user's toolchain |
+| Rust (`crates.io`, `eth-xmss-vrf`) | Pure Rust (`no_std`-compatible) | Pure Rust implementation (does not link the verified Linux assembly) |
+| Python GPU (`eth-xmss-vrf-gpu`) | None (GPU keygen only) | Key generation only; loads `(public_key, cache)` into `eth-xmss-vrf` |
+
+Non-Linux targets (macOS, Windows) in the multi-language bindings fall back to the pure Rust verifiers.
 
 ## Installation
 

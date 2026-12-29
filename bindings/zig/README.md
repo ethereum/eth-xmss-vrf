@@ -1,8 +1,12 @@
 # Zig bindings (`eth_xmss_vrf`)
 
 Zig 0.16.0+ bindings for Ethereum post-quantum leanXMSS signatures and leanVRF. On Linux (`x86_64`
-and `aarch64`), both leanXMSS and leanVRF verification run the formally verified `xmss_verify` and
-`vrf_verify` assembly.
+and `aarch64`), `xmssVerify` and `vrfVerify` link prebuilt static archives
+(`libeth_xmss_vrf_native.a`) containing the Lean 4–verified `xmss_verify` and `vrf_verify` assembly
+([formal verification scope](https://github.com/ethereum/eth-xmss-vrf/blob/master/formal/README.md));
+final consumer binaries are linked downstream by your Zig toolchain. Key generation,
+signing/proving, cache reconstruction, and non-Linux verifiers are implemented in Rust and covered
+by unit, KAT, and differential tests rather than Lean 4 proofs.
 
 ## Installation
 
@@ -40,7 +44,7 @@ this package directly) to link a custom or locally built `libeth_xmss_vrf_native
 
 ## Verified Linux linking requirements
 
-On Linux `x86_64` and `aarch64`, leanXMSS verification runs formally verified machine code, and the
+On Linux `x86_64` and `aarch64`, leanXMSS and leanVRF verification run formally verified machine code, and the
 final link must preserve those instructions verbatim:
 
 - **Linux `x86_64`**: build in a release mode (`-Doptimize=ReleaseSafe`, `ReleaseFast`, or
@@ -51,6 +55,13 @@ final link must preserve those instructions verbatim:
   `eth_xmss_vrf` (as `build.zig` does for its tests).
 - **Linux `-musl`**: Zig links `-linux-musl` targets statically by default, leaving a writable GOT;
   set `.linkage = .dynamic` on executables importing `eth_xmss_vrf`.
+
+## Stateful XMSS signing
+
+> **Warning:** **leanXMSS is stateful and this library does not persist used leaf indices.**
+> Callers must durably and atomically reserve each `leaf_index` before calling `sign` (including
+> across crashes, restarts, backups, and concurrent signer instances). Signing two different
+> messages with the same `(seed, leaf_index)` breaks security.
 
 ## Example
 

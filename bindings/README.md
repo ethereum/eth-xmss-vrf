@@ -3,16 +3,40 @@
 Internal C ABI, verified Linux XMSS/VRF assembly bridges, and language bindings for `eth-xmss-vrf`
 (Python, Node.js, Go, Java, Nim, and Zig).
 
-## Verified Linux assembly
+## Verified Linux assembly & verification scope
 
-On little-endian 64-bit Linux (`x86_64` and `aarch64`), all bindings verify leanXMSS signatures
-and leanVRF proofs using the formally verified assembly (`formal/verified_asm/xmss-verify-{x86_64,aarch64}.s`
-and `formal/verified_asm/vrf-verify-{x86_64,aarch64}.s`, pinned by `formal/verified_asm/SHA256SUMS`
-and proved in [`formal/`](../formal/README.md)). Other targets fall back to the pure Rust verifiers
-in the root `eth-xmss-vrf` crate.
+On little-endian 64-bit Linux (`x86_64` and `aarch64`), all verifier bindings run the Lean 4–verified
+**leanXMSS** (`xmss_verify`) and **leanVRF** (`vrf_verify`) assembly
+(`formal/verified_asm/{xmss-verify,vrf-verify}-{x86_64,aarch64}.s`, pinned by
+`formal/verified_asm/SHA256SUMS` and proved in [`formal/`](../formal/README.md) for functional
+equivalence, memory confinement, error codes, and System V / AAPCS64 ABI preservation). Other
+targets fall back to the pure Rust verifiers in the root `eth-xmss-vrf` crate.
+
+- **Not proved in Lean 4** (covered by unit, KAT, and differential tests): Rust key generation,
+  signing/proving, cache reconstruction, pure-Rust verifiers, and GPU (`wgpu`/WGSL) key generation,
+  plus the trusted computing base (Lean ELF decoder, machine/ABI model, and release/artifact tooling;
+  see [`formal/README.md`](../formal/README.md#trusted-computing-base-tcb)).
+- **Distribution artifact verification**:
+  - **Python (`eth-xmss-vrf`)**: final Linux `x86_64`/`aarch64` wheel `.so` ELFs are formally
+    verified in Lean 4 in CI and on release.
+  - **Node.js & Java**: Linux `x86_64`/`aarch64` shared libraries embed the verified assembly; CI
+    verifies the pinned assembly and CI-built Linux shared libraries, while release workflows run
+    symbol/packaging checks and functional smoke tests.
+  - **Go, Nim, Zig**: link prebuilt static archives (`libeth_xmss_vrf_native.a`) containing the
+    verified assembly objects; final consumer executables are linked downstream by the user's
+    toolchain (see each binding README for Linux linker requirements).
+  - **Python GPU (`eth-xmss-vrf-gpu`)**: GPU key generation only (no verifier; loads into
+    `eth-xmss-vrf`).
 
 Building from source on Linux requires `clang` and Rust's `llvm-tools` component
 (`rustup component add llvm-tools`).
+
+## Stateful XMSS signing
+
+> **Warning — caller-managed state:** **leanXMSS is stateful and none of the bindings persist used
+> leaf indices.** Callers must durably and atomically reserve each `leaf_index` before signing
+> (including across crashes, restarts, backups, and concurrent signer instances); signing two
+> different messages with the same `(seed, leaf_index)` breaks security.
 
 ## Installing prebuilt packages
 

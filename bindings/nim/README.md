@@ -1,8 +1,12 @@
 # Nim bindings (`eth_xmss_vrf`)
 
 Nim bindings for Ethereum post-quantum leanXMSS signatures and leanVRF. On Linux (`x86_64` /
-`amd64` and `aarch64` / `arm64`), both leanXMSS and leanVRF verification run the formally verified
-`xmss_verify` and `vrf_verify` assembly.
+`amd64` and `aarch64` / `arm64`), `xmssVerify` and `vrfVerify` link prebuilt static archives
+(`libeth_xmss_vrf_native.a`) containing the Lean 4–verified `xmss_verify` and `vrf_verify` assembly
+([formal verification scope](https://github.com/ethereum/eth-xmss-vrf/blob/master/formal/README.md));
+final consumer binaries are linked downstream by your Nim/C toolchain. Key generation,
+signing/proving, cache reconstruction, and non-Linux verifiers are implemented in Rust and covered
+by unit, KAT, and differential tests rather than Lean 4 proofs.
 
 ## Installation
 
@@ -34,6 +38,13 @@ static archive (`eth-xmss-vrf-native-<target>.a`) from the release's GitHub Rele
 - Pass `-d:ethXmssVrfNativeDir=/path/to/dir` (a directory containing `libeth_xmss_vrf_native.a`)
   for offline/read-only environments, custom targets, or locally built archives.
 - Pass `-d:ethXmssVrfNativeUrl=https://...` to override the download base URL.
+
+## Stateful XMSS signing
+
+> **Warning:** **leanXMSS is stateful and this library does not persist used leaf indices.**
+> Callers must durably and atomically reserve each `leafIndex` before calling `sign` (including
+> across crashes, restarts, backups, and concurrent signer instances). Signing two different
+> messages with the same `(seed, leafIndex)` breaks security.
 
 ## Example
 

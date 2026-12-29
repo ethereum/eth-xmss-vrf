@@ -1,8 +1,13 @@
 # Java bindings (`org.ethereum.ethxmssvrf`)
 
 Java 25 FFM bindings for Ethereum post-quantum leanXMSS signatures and leanVRF. On Linux (`x86_64`
-and `aarch64`), both leanXMSS and leanVRF verification run the formally verified `xmss_verify` and
-`vrf_verify` assembly.
+and `aarch64`), `xmssVerify` and `vrfVerify` call the bundled `libeth_xmss_vrf_native.so`, which
+embeds the Lean 4–verified `xmss_verify` and `vrf_verify` assembly
+([formal verification scope](https://github.com/ethereum/eth-xmss-vrf/blob/master/formal/README.md)).
+CI verifies the pinned assembly and CI-built Linux shared libraries, while release workflows run
+symbol checks and functional smoke tests; key generation, signing/proving, cache reconstruction,
+and non-Linux verifiers are implemented in Rust and covered by unit, KAT, and differential tests
+rather than Lean 4 proofs.
 
 ## Installation
 
@@ -62,6 +67,13 @@ Java 25 FFM requires granting native access at runtime:
 
 To load a locally built or custom native shared library instead of the bundled one, pass
 `-Deth.xmss.vrf.native.path=/path/to/libeth_xmss_vrf_native.so` (or `.dylib` / `.dll`).
+
+## Stateful XMSS signing
+
+> **Warning:** **leanXMSS is stateful and this library does not persist used leaf indices.**
+> Callers must durably and atomically reserve each `leafIndex` before calling `sign` (including
+> across crashes, restarts, backups, and concurrent signer instances). Signing two different
+> messages with the same `(seed, leafIndex)` breaks security.
 
 ## Example
 
