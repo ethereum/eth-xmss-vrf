@@ -478,7 +478,7 @@ def on_progress(done, total):
         signalled = True
         print("READY", flush=True)
         if {on_windows!r}:
-            threading.Timer(0.0, signal.raise_signal, args=(signal.SIGINT,)).start()
+            threading.Timer(0.05, signal.raise_signal, args=(signal.SIGINT,)).start()
 
 cb = on_progress if {with_progress!r} else None
 try:
