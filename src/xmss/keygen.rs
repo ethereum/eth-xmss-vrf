@@ -365,7 +365,7 @@ pub(super) fn subtree(
 
 /// Computes the level-`CACHED_LEVEL` root for the subtree starting at `first` without retaining
 /// intermediate levels for full subtrees (`log_lifetime >= CACHED_LEVEL`).
-fn cached_subtree_root(
+pub(crate) fn cached_subtree_root(
     pp: &PublicParam,
     seed: &Seed,
     log_lifetime: u32,

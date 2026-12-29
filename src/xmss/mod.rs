@@ -20,7 +20,7 @@
 #[cfg(feature = "std")]
 mod fused;
 #[cfg(feature = "std")]
-mod keygen;
+pub(crate) mod keygen;
 mod primitives;
 #[cfg(feature = "std")]
 mod sign;
