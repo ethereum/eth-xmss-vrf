@@ -128,6 +128,11 @@ impl<'a> KeygenOptions<'a> {
         self.on_progress = Some(Box::new(on_progress));
         self
     }
+
+    /// Returns the caller-requested thread count, if explicitly configured.
+    pub(crate) fn requested_threads(&self) -> Option<NonZeroUsize> {
+        self.threads
+    }
 }
 
 impl fmt::Debug for KeygenOptions<'_> {
@@ -215,6 +220,7 @@ enum StepOutcome {
 /// [`par_fill_chunks`], [`BatchProgress`], and [`FinalProgress`].
 struct ProgressDriver<'a> {
     total: u64,
+    unit_scale: u64,
     last_done: u64,
     last_reported: Option<Instant>,
     last_poll: Option<Instant>,
@@ -230,10 +236,12 @@ impl<'a> ProgressDriver<'a> {
     /// large tree buffers), and returns `(requested_threads, driver)`.
     fn start(
         total: u64,
+        unit_scale: u64,
         options: KeygenOptions<'a>,
         min_interval: Duration,
         poll_interval: Duration,
     ) -> Result<(Option<NonZeroUsize>, Self), Error> {
+        assert!(unit_scale > 0);
         let KeygenOptions {
             threads,
             cancel,
@@ -242,6 +250,7 @@ impl<'a> ProgressDriver<'a> {
         } = options;
         let mut driver = Self {
             total,
+            unit_scale,
             last_done: 0,
             last_reported: None,
             last_poll: None,
@@ -296,11 +305,12 @@ impl<'a> ProgressDriver<'a> {
     /// observed `done` count. Callers in the coordinator loop must read `(done, active)` under the
     /// coordinator mutex before calling `step` so `aborted` / `CancelToken` observe a happens-before
     /// edge with completing or panicking workers.
-    fn step(&mut self, done: u64, aborted: &impl Fn() -> bool) -> StepOutcome {
+    fn step(&mut self, raw_done: u64, aborted: &impl Fn() -> bool) -> StepOutcome {
         if aborted() || self.is_token_cancelled() {
             return StepOutcome::Cancelled;
         }
 
+        let done = raw_done / self.unit_scale;
         let has_progress = self.on_progress.is_some();
         let has_cancel_check = self.cancel_check.is_some();
         if !has_progress && !has_cancel_check {
@@ -405,6 +415,7 @@ impl<'a> BatchProgress<'a> {
     pub(crate) fn new(total: u64, options: KeygenOptions<'a>) -> Result<Self, Error> {
         let (_, driver) = ProgressDriver::start(
             total,
+            1,
             options,
             DEFAULT_PROGRESS_INTERVAL,
             DEFAULT_PROGRESS_INTERVAL,
@@ -609,8 +620,9 @@ where
                     }
 
                     let mut st = lock_unpoisoned(&coord_ref.0);
+                    let unit_scale = driver.unit_scale;
                     let wake_now = |st: &CoordinatorState| {
-                        (wait_for_progress && st.completed as u64 > done)
+                        (wait_for_progress && (st.completed as u64) / unit_scale > done / unit_scale)
                             || st.active_workers == 0
                             || should_stop()
                     };
@@ -663,9 +675,29 @@ where
     T: Clone + Send,
     F: Fn(usize, &mut [T]) + Sync,
 {
+    par_fill_vec_scaled(count, chunk_size, 1, fill, options, work)
+}
+
+/// Like [`par_fill_vec`], but reports progress in units of `unit_scale` elements (`total =
+/// count / unit_scale`), preserving monotonic `(done, total)` reporting when a caller subdivides
+/// work units for finer-grained parallelism.
+pub(crate) fn par_fill_vec_scaled<'a, T, F>(
+    count: usize,
+    chunk_size: usize,
+    unit_scale: u64,
+    fill: T,
+    options: KeygenOptions<'a>,
+    work: F,
+) -> Result<(Vec<T>, FinalProgress<'a>), Error>
+where
+    T: Clone + Send,
+    F: Fn(usize, &mut [T]) + Sync,
+{
     assert!(chunk_size > 0);
+    assert!(unit_scale > 0 && (count as u64).is_multiple_of(unit_scale));
     let (threads, mut driver) = ProgressDriver::start(
-        count as u64,
+        (count as u64) / unit_scale,
+        unit_scale,
         options,
         DEFAULT_PROGRESS_INTERVAL,
         DEFAULT_PROGRESS_INTERVAL,
@@ -722,7 +754,7 @@ where
     assert!(chunk_size > 0);
     let count = items.len();
     let (threads, mut driver) =
-        ProgressDriver::start(count as u64, options, min_interval, poll_interval)?;
+        ProgressDriver::start(count as u64, 1, options, min_interval, poll_interval)?;
 
     if count > 0 {
         let threads = effective_threads(threads, count.div_ceil(chunk_size));
@@ -1476,5 +1508,40 @@ mod tests {
         .unwrap_err();
         assert_eq!(err, Error::Cancelled);
         assert_eq!(checks, 1);
+    }
+
+    #[test]
+    fn scaled_progress_reports_monotonically_and_finishes() {
+        let mut events = Vec::new();
+        let opts = KeygenOptions::new()
+            .with_threads(nz(4))
+            .with_progress(|done, total| events.push((done, total)));
+        let (items, progress) = par_fill_vec_scaled(32, 1, 8, 0usize, opts, |idx, dst| {
+            dst[0] = idx + 1;
+        })
+        .unwrap();
+        progress.finish().unwrap();
+        assert_eq!(items, (1..=32).collect::<Vec<_>>());
+        assert!(!events.is_empty());
+        let mut prev = 0;
+        for &(done, total) in &events {
+            assert_eq!(total, 4);
+            assert!(done > prev && done <= total, "non-monotonic: {events:?}");
+            prev = done;
+        }
+        assert_eq!(events.last().copied(), Some((4, 4)));
+
+        // Also exercise ProgressDriver::step directly with zero throttle interval.
+        let stepped = std::cell::RefCell::new(Vec::new());
+        let opts =
+            KeygenOptions::new().with_progress(|done, total| stepped.borrow_mut().push((done, total)));
+        let (_, mut driver) =
+            ProgressDriver::start(4, 4, opts, Duration::ZERO, Duration::ZERO).unwrap();
+        for raw_done in 1..=16u64 {
+            let _ = driver.step(raw_done, &|| false);
+        }
+        assert_eq!(*stepped.borrow(), vec![(1, 4), (2, 4), (3, 4)]);
+        FinalProgress { driver }.finish().unwrap();
+        assert_eq!(*stepped.borrow(), vec![(1, 4), (2, 4), (3, 4), (4, 4)]);
     }
 }

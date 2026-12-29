@@ -8,7 +8,7 @@
 #[cfg(any(not(feature = "std"), test))]
 mod scalar;
 #[cfg(feature = "std")]
-mod simd;
+pub(crate) mod simd;
 
 /// Full Keccak-256 digest length in bytes.
 pub(crate) const OUT_LEN: usize = 32;

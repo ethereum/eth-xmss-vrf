@@ -13,9 +13,12 @@
 // Module layout:
 // - `primitives` (`no_std`): shared tweakable hash, FIPS 205 addressing, WOTS+C, and Merkle primitives.
 // - `verify` (`no_std`): `Verify`, `PublicKey`, and `Signature`.
+// - `fused` (`std`): safe L1-fused Keccak/SHAKE256 SIMD kernels for WOTS+C leaves and Merkle nodes.
 // - `keygen` (`std`): `KeyGen`, cached Merkle tree construction, and `SecretKey` storage/cache.
 // - `sign` (`std`): `Sign`, WOTS+C randomizer grinding, and Merkle authentication paths.
 
+#[cfg(feature = "std")]
+mod fused;
 #[cfg(feature = "std")]
 mod keygen;
 mod primitives;
