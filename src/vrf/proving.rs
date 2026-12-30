@@ -1,8 +1,5 @@
 //! leanVRF key generation, tree caching, and proving (requires `std`).
 
-#[path = "fused.rs"]
-mod fused;
-
 use core::ops::{Range, RangeInclusive};
 
 use zeroize::Zeroizing;
@@ -16,7 +13,6 @@ use crate::keccak::{shake256_many, wipe};
 use crate::keygen::{BatchProgress, verify_gpu_nodes};
 use crate::keygen::par_fill_vec;
 use crate::{Error, KeygenOptions};
-use fused::{vrf_batch_subtrees, vrf_hash_nodes};
 
 /// Height of the subtree one secret batch covers: `2^SECRET_BATCH_LOG` = 1,024 secrets.
 const SECRET_BATCH_LOG: usize = 10;
@@ -24,16 +20,8 @@ const SECRET_BATCH_LOG: usize = 10;
 /// Number of 40-byte secrets squeezed from one `VRF_SECRET` SHAKE256 stream.
 const SECRET_BATCH_SIZE: usize = 1 << SECRET_BATCH_LOG;
 
-/// `2^CHUNK_LOG` is the single-thread slot chunk size.
+/// `2^CHUNK_LOG` is the least number of slots hashed together per work unit.
 const CHUNK_LOG: usize = 16;
-
-/// Number of consecutive 1,024-slot secret batches processed per multi-threaded work unit
-/// (2 full 4-wide SIMD groups on x86-64 AVX2/AVX-512, keeping cores dynamically balanced).
-const BATCHES_PER_UNIT: usize = 8;
-
-/// Maximum number of secret batches materialized together in one multi-node fold pass when
-/// `level > SECRET_BATCH_LOG` (`64 * 40 B = 2.5 KiB` scratch).
-const MAX_FOLD_BATCHES: usize = 64;
 
 /// A leanVRF secret key holding its 32-byte seed, inclusive slot range, and cached upper tree.
 ///
@@ -111,29 +99,15 @@ impl SecretKey {
         };
         let (level, first, last) = layer(&range);
         let count = (last + 1 - first) as usize;
-        let avail = options.requested_threads().map_or_else(
-            || std::thread::available_parallelism().map_or(1, usize::from),
-            usize::from,
-        );
-        // On multiple threads, target `BATCHES_PER_UNIT` (8) secret batches per work unit across
-        // both `level <= 10` and `level > 10` so all cores stay dynamically balanced and 4-wide
-        // SIMD lanes stay saturated. On a single thread, keep the 2^16-slot chunk size.
-        let chunk = if avail > 1 {
-            if level <= SECRET_BATCH_LOG {
-                let nodes_per_batch = 1usize << (SECRET_BATCH_LOG - level);
-                (BATCHES_PER_UNIT * nodes_per_batch).min(count).max(1)
-            } else {
-                let batches_per_node = 1usize << (level - SECRET_BATCH_LOG);
-                (BATCHES_PER_UNIT / batches_per_node).min(count).max(1)
-            }
-        } else {
-            (1usize << CHUNK_LOG >> level).max(1)
-        };
+        // A chunk of cached nodes at a time, so batched SHAKE256 fills SIMD lanes.
+        let chunk = (1usize << CHUNK_LOG >> level).max(1);
         let range_ref = &range;
         let (cache, mut progress) =
             par_fill_vec(count, chunk, [0u8; VALUE_LEN], options, |chunk_idx, dst| {
                 let j = first + (chunk_idx * chunk) as u64;
-                compute_cached_range(seed, range_ref, level, j, dst);
+                let below = j << level..(j + dst.len() as u64) << level;
+                let (_, mut levels) = subtrees(seed, range_ref, below, level);
+                dst.copy_from_slice(&levels.pop().expect("a subtree has a top level"));
             })?;
         progress.check_cancelled()?;
         let key = Self::cached(*seed, range, level, cache);
@@ -214,9 +188,9 @@ impl SecretKey {
         let mut cache = vec![[0u8; VALUE_LEN]; count];
 
         let compute_cpu_node = |j: u64| -> Value {
-            let mut node = [[0u8; VALUE_LEN]];
-            compute_cached_range(seed, &range, level, j, &mut node);
-            node[0]
+            let below = j << level..(j + 1) << level;
+            let (_secs, mut levels) = subtrees(seed, &range, below, level);
+            levels.pop().expect("a subtree has a top level")[0]
         };
         if left_partial {
             progress.check_cancelled()?;
@@ -362,17 +336,16 @@ impl SecretKey {
             upper: vec![cache],
         };
         for z in level + 1..=TREE_DEPTH {
-            let start = key.slots.start >> z;
-            let end = (key.slots.end - 1) >> z;
-            let count = (end - start + 1) as usize;
-            let mut children = Vec::with_capacity(count * 2);
-            for j in start..=end {
-                children.push(key.node(z - 1, 2 * j));
-                children.push(key.node(z - 1, 2 * j + 1));
-            }
-            let mut parents = vec![[0u8; VALUE_LEN]; count];
-            vrf_hash_nodes(&children, &mut parents);
-            key.upper.push(parents);
+            let pairs: Vec<[u8; NODE_INPUT_LEN]> = (key.slots.start >> z
+                ..=(key.slots.end - 1) >> z)
+                .map(|j| {
+                    concat::<NODE_INPUT_LEN>(&[
+                        &key.node(z - 1, 2 * j),
+                        &key.node(z - 1, 2 * j + 1),
+                    ])
+                })
+                .collect();
+            key.upper.push(shake40_each(&pairs));
         }
         key
     }
@@ -382,142 +355,6 @@ impl SecretKey {
             return surrogate(&self.seed, level, index);
         }
         self.upper[level - self.level][(index - (self.slots.start >> level)) as usize]
-    }
-}
-
-/// Computes cached nodes `first_node..first_node + out.len()` at height `level`, using the
-/// L1-fused streaming batch kernel for all full in-range 1,024-slot secret batches.
-fn compute_cached_range(
-    seed: &Seed,
-    range: &Range<u64>,
-    level: usize,
-    first_node: u64,
-    out: &mut [Value],
-) {
-    if out.is_empty() {
-        return;
-    }
-    if level <= SECRET_BATCH_LOG {
-        let nodes_per_batch = 1usize << (SECRET_BATCH_LOG - level);
-        let below_start = first_node << level;
-        let below_end = (first_node + out.len() as u64) << level;
-        // Fast path: aligned to whole 1,024-slot batches and completely inside `range`.
-        if (below_start & ((1 << SECRET_BATCH_LOG) - 1)) == 0
-            && (below_end & ((1 << SECRET_BATCH_LOG) - 1)) == 0
-            && below_start >= range.start
-            && below_end <= range.end
-        {
-            let first_batch = below_start >> SECRET_BATCH_LOG;
-            let num_batches = ((below_end - below_start) >> SECRET_BATCH_LOG) as usize;
-            debug_assert_eq!(out.len(), num_batches * nodes_per_batch);
-            vrf_batch_subtrees(seed, first_batch, num_batches, level, out);
-            return;
-        }
-        // Split into prefix / full in-range interior batches / suffix so interior batches still
-        // take the fused SIMD path.
-        let first_full_batch =
-            (below_start.max(range.start) + ((1 << SECRET_BATCH_LOG) - 1)) >> SECRET_BATCH_LOG;
-        let end_full_batch = below_end.min(range.end) >> SECRET_BATCH_LOG;
-        if first_full_batch < end_full_batch {
-            let mid_start_node = first_full_batch << (SECRET_BATCH_LOG - level);
-            let mid_end_node = end_full_batch << (SECRET_BATCH_LOG - level);
-            let pre_len = (mid_start_node - first_node) as usize;
-            let mid_len = (mid_end_node - mid_start_node) as usize;
-            if pre_len > 0 {
-                compute_general_nodes(seed, range, level, first_node, &mut out[..pre_len]);
-            }
-            vrf_batch_subtrees(
-                seed,
-                first_full_batch,
-                (end_full_batch - first_full_batch) as usize,
-                level,
-                &mut out[pre_len..pre_len + mid_len],
-            );
-            if pre_len + mid_len < out.len() {
-                compute_general_nodes(
-                    seed,
-                    range,
-                    level,
-                    mid_end_node,
-                    &mut out[pre_len + mid_len..],
-                );
-            }
-            return;
-        }
-        compute_general_nodes(seed, range, level, first_node, out);
-    } else {
-        // `level > SECRET_BATCH_LOG`: batch adjacent cached nodes' secret batches together into a
-        // contiguous multi-batch fused pass (avoiding half-utilized 2-batch calls at height 11),
-        // then fold levels `SECRET_BATCH_LOG + 1..=level` in lockstep.
-        let shift = level - SECRET_BATCH_LOG;
-        let batches_per_node = 1usize << shift;
-        let nodes_per_pass = (MAX_FOLD_BATCHES / batches_per_node).max(1);
-
-        let mut offset = 0usize;
-        while offset < out.len() {
-            let chunk_nodes = (out.len() - offset).min(nodes_per_pass);
-            let chunk_first_node = first_node + offset as u64;
-            let first_b = chunk_first_node << shift;
-            let total_batches = chunk_nodes * batches_per_node;
-
-            let mut cur = vec![[0u8; VALUE_LEN]; total_batches];
-            compute_cached_range(seed, range, SECRET_BATCH_LOG, first_b, &mut cur);
-            let mut next = vec![[0u8; VALUE_LEN]; total_batches / 2];
-
-            let mut count = total_batches;
-            let mut cur_first = first_b;
-            for z in SECRET_BATCH_LOG + 1..=level {
-                let parent_count = count / 2;
-                vrf_hash_nodes(&cur[..count], &mut next[..parent_count]);
-                cur_first >>= 1;
-                let span_start = cur_first << z;
-                let span_end = (cur_first + parent_count as u64) << z;
-                if span_start < range.start || span_end > range.end {
-                    for (off, val) in next[..parent_count].iter_mut().enumerate() {
-                        let j = cur_first + off as u64;
-                        if outside(range, z, j) {
-                            *val = surrogate(seed, z, j);
-                        }
-                    }
-                }
-                core::mem::swap(&mut cur, &mut next);
-                count = parent_count;
-            }
-            debug_assert_eq!(count, chunk_nodes);
-            out[offset..offset + chunk_nodes].copy_from_slice(&cur[..chunk_nodes]);
-            offset += chunk_nodes;
-        }
-    }
-}
-
-fn compute_general_nodes(
-    seed: &Seed,
-    range: &Range<u64>,
-    level: usize,
-    first_node: u64,
-    out: &mut [Value],
-) {
-    // Emit O(1) surrogates for any node wholly outside `range`, and only run `subtrees` on
-    // contiguous sub-slices that overlap `range`.
-    let mut i = 0;
-    while i < out.len() {
-        let j = first_node + i as u64;
-        if outside(range, level, j) {
-            out[i] = surrogate(seed, level, j);
-            i += 1;
-            continue;
-        }
-        let start = i;
-        i += 1;
-        while i < out.len() && !outside(range, level, first_node + i as u64) {
-            i += 1;
-        }
-        let first = first_node + start as u64;
-        let count = (i - start) as u64;
-        let below = first << level..(first + count) << level;
-        let (secs, mut levels) = subtrees(seed, range, below, level);
-        drop(secs);
-        out[start..i].copy_from_slice(&levels.pop().expect("a subtree has a top level"));
     }
 }
 
@@ -647,7 +484,7 @@ mod tests {
     use std::cell::RefCell;
     use std::ops::{Range, RangeInclusive};
 
-    use super::{SecretKey, TREE_DEPTH, VALUE_LEN, Value, compute_cached_range};
+    use super::{SecretKey, TREE_DEPTH, Value};
     use crate::Error;
     use crate::keccak::{hash, shake256};
 
@@ -808,127 +645,5 @@ mod tests {
         assert_eq!(err, Error::Cancelled);
         assert_eq!(checks, 2);
         assert!(!saw_final);
-    }
-
-    /// Independent differential tests for heights 11, 12, and 16 against the scalar `Spec` oracle,
-    /// covering multi-node batched `compute_cached_range`, unaligned boundaries, and multi-level
-    /// out-of-range surrogates.
-    #[test]
-    fn vrf_large_subtrees_heights_11_12_16_match_spec() {
-        let s = seed();
-
-        // 1. Height 11: full in-range multi-node batch (4 nodes = 8 secret batches) + unaligned
-        //    partial range spanning both left and right boundaries.
-        {
-            let full_slots = 0..=(1u32 << 22) - 1;
-            let full_range = 0..(1u64 << 22);
-            let spec = Spec::new(s, full_slots);
-            let mut got = [[0u8; VALUE_LEN]; 4];
-            compute_cached_range(&s, &full_range, 11, 3, &mut got);
-            for (k, val) in got.iter().enumerate() {
-                assert_eq!(*val, spec.node(11, 3 + k as u64), "h=11 full node {k}");
-            }
-
-            let part_slots = 500..=2499;
-            let part_range = 500..2500u64;
-            let spec = Spec::new(s, part_slots);
-            let mut got = [[0u8; VALUE_LEN]; 2];
-            compute_cached_range(&s, &part_range, 11, 0, &mut got);
-            assert_eq!(got[0], spec.node(11, 0), "h=11 partial node 0");
-            assert_eq!(got[1], spec.node(11, 1), "h=11 partial node 1");
-        }
-
-        // 2. Height 12: exercises multi-level folding above `SECRET_BATCH_LOG` AND out-of-range
-        //    surrogate replacement at both `z = 10` and `z = 11`.
-        {
-            // Full in-range height-12 subtrees at node indices 2 and 3 (slots 8192..16384).
-            let full_slots = 8192..=16383;
-            let full_range = 8192..16384u64;
-            let spec = Spec::new(s, full_slots);
-            let mut got = [[0u8; VALUE_LEN]; 2];
-            compute_cached_range(&s, &full_range, 12, 2, &mut got);
-            assert_eq!(got[0], spec.node(12, 2), "h=12 full node 2");
-            assert_eq!(got[1], spec.node(12, 3), "h=12 full node 3");
-
-            // Unaligned partial ranges inside node 1 (slots 4096..8192) where one entire level-11
-            // half is outside `range` (forcing surrogate replacement at z = 10 AND z = 11).
-            for (first, last) in [
-                (4096 + 500u32, 4096 + 1500u32),
-                (4096 + 2500u32, 4096 + 3800u32),
-            ] {
-                let range = u64::from(first)..u64::from(last) + 1;
-                let spec = Spec::new(s, first..=last);
-                let mut got = [[0u8; VALUE_LEN]];
-                compute_cached_range(&s, &range, 12, 1, &mut got);
-                assert_eq!(got[0], spec.node(12, 1), "h=12 partial {first}..={last}");
-            }
-        }
-
-        // 3. Height 16 (cached level of a full `2^32`-slot VRF tree):
-        //    (a) Unaligned partial range inside node 5 where 59 of 64 batches and multiple upper
-        //        levels (`z = 10..16`) are out-of-range surrogates.
-        //    (b) Full in-range height-16 node at high index 100 (`65,536` slots) verified against
-        //        `Spec`.
-        {
-            let base = 5u64 << 16;
-            let first = (base + 777) as u32;
-            let last = (base + 5500) as u32;
-            let range = u64::from(first)..u64::from(last) + 1;
-            let spec = Spec::new(s, first..=last);
-            let mut got = [[0u8; VALUE_LEN]];
-            compute_cached_range(&s, &range, 16, 5, &mut got);
-            assert_eq!(got[0], spec.node(16, 5), "h=16 partial node 5");
-
-            let base_full = 100u64 << 16;
-            let full_first = base_full as u32;
-            let full_last = (base_full + (1 << 16) - 1) as u32;
-            let full_range = base_full..base_full + (1 << 16);
-            let spec = Spec::new(s, full_first..=full_last);
-            let mut got = [[0u8; VALUE_LEN]];
-            compute_cached_range(&s, &full_range, 16, 100, &mut got);
-            assert_eq!(got[0], spec.node(16, 100), "h=16 full node 100");
-        }
-    }
-
-    #[test]
-    fn vrf_level_above_secret_batch_proves_and_verifies() {
-        // 2^20 + 1 slots -> cached level 11 (> SECRET_BATCH_LOG = 10) with unaligned boundaries,
-        // exercising fused keygen (`compute_cached_range`) for `level > 10` end-to-end with
-        // cache reload and proving/verification.
-        let slots = 500..=(1u32 << 20) + 500;
-        let key = SecretKey::from_seed(&seed(), slots.clone()).unwrap();
-        let pk = key.public_key();
-        let cache = key.cache_to_bytes();
-        let reloaded = SecretKey::from_cache_bytes(&seed(), &pk, &cache).unwrap();
-        assert_eq!(reloaded.public_key(), pk);
-        for slot in [500, 1023, 1024, 2047, 2048, 524_288, (1u32 << 20) + 500] {
-            let proof = key.prove(slot).unwrap();
-            assert_eq!(pk.verify(slot.into(), &proof).unwrap(), proof.output());
-            assert_eq!(reloaded.prove(slot).unwrap(), proof);
-        }
-    }
-
-    #[test]
-    fn vrf_keygen_succeeds_on_constrained_stack() {
-        let s = seed();
-        std::thread::Builder::new()
-            .stack_size(128 * 1024)
-            .spawn(move || {
-                // Exercise `compute_cached_range` at heights 10, 11, and 12 on a 128 KiB stack.
-                let mut out10 = [[0u8; VALUE_LEN]; 2];
-                compute_cached_range(&s, &(0..2048), 10, 0, &mut out10);
-                assert_ne!(out10[0], [0u8; VALUE_LEN]);
-
-                let mut out11 = [[0u8; VALUE_LEN]; 2];
-                compute_cached_range(&s, &(0..4096), 11, 0, &mut out11);
-                assert_ne!(out11[0], [0u8; VALUE_LEN]);
-
-                let mut out12 = [[0u8; VALUE_LEN]];
-                compute_cached_range(&s, &(4096..8192), 12, 1, &mut out12);
-                assert_ne!(out12[0], [0u8; VALUE_LEN]);
-            })
-            .expect("spawn constrained-stack thread")
-            .join()
-            .expect("vrf keygen on 128 KiB stack");
     }
 }
