@@ -128,6 +128,33 @@ pub(super) fn wots_leaves_fused(
     });
 }
 
+#[inline(always)]
+fn advance_word<B: Backend>(
+    state: &mut ZeroizingParState<B>,
+    w: &mut usize,
+    par_f1600: impl Fn(&mut ParState1600<B>),
+) {
+    *w += 1;
+    if *w == RATE_LANES {
+        par_f1600(state);
+        *w = 0;
+    }
+}
+
+#[inline(always)]
+fn xor_pk_word<B: Backend>(
+    pk: &mut ZeroizingParState<B>,
+    p_w: &mut usize,
+    batch: usize,
+    par_f1600: impl Fn(&mut ParState1600<B>),
+    mut word: impl FnMut(usize) -> u64,
+) {
+    for lane in 0..batch {
+        pk[lane][*p_w] ^= word(lane);
+    }
+    advance_word(pk, p_w, par_f1600);
+}
+
 pub(super) fn wots_leaves_with<B: Backend>(
     pp: &PublicParam,
     seed: &Seed,
@@ -201,55 +228,37 @@ pub(super) fn wots_leaves_with<B: Backend>(
         let mut p_w = 5usize;
 
         for i in 0..V {
-            // Pull 20-byte chain start from `shake`.
+            // Pull 20-byte chain start from `shake` (even `i` starts at byte 0, odd at byte 4).
             if i & 1 == 0 {
-                for lane in 0..batch {
-                    d0[lane] = shake[lane][s_w];
+                for l in 0..batch {
+                    d0[l] = shake[l][s_w];
                 }
-                s_w += 1;
-                if s_w == RATE_LANES {
-                    par_f1600(&mut shake);
-                    s_w = 0;
+                advance_word(&mut shake, &mut s_w, par_f1600);
+                for l in 0..batch {
+                    d1[l] = shake[l][s_w];
                 }
-                for lane in 0..batch {
-                    d1[lane] = shake[lane][s_w];
-                }
-                s_w += 1;
-                if s_w == RATE_LANES {
-                    par_f1600(&mut shake);
-                    s_w = 0;
-                }
-                for lane in 0..batch {
-                    d2[lane] = shake[lane][s_w] & 0xffff_ffff;
+                advance_word(&mut shake, &mut s_w, par_f1600);
+                for l in 0..batch {
+                    d2[l] = shake[l][s_w] & 0xffff_ffff;
                 }
             } else {
-                for lane in 0..batch {
-                    d0[lane] = shake[lane][s_w] >> 32;
+                for l in 0..batch {
+                    d0[l] = shake[l][s_w] >> 32;
                 }
-                s_w += 1;
-                if s_w == RATE_LANES {
-                    par_f1600(&mut shake);
-                    s_w = 0;
+                advance_word(&mut shake, &mut s_w, par_f1600);
+                for l in 0..batch {
+                    let w = shake[l][s_w];
+                    d0[l] |= w << 32;
+                    d1[l] = w >> 32;
                 }
-                for lane in 0..batch {
-                    let w1 = shake[lane][s_w];
-                    d0[lane] |= w1 << 32;
-                    d1[lane] = w1 >> 32;
+                advance_word(&mut shake, &mut s_w, par_f1600);
+                for l in 0..batch {
+                    let w = shake[l][s_w];
+                    d1[l] |= w << 32;
+                    d2[l] = w >> 32;
                 }
-                s_w += 1;
-                if s_w == RATE_LANES {
-                    par_f1600(&mut shake);
-                    s_w = 0;
-                }
-                for lane in 0..batch {
-                    let w2 = shake[lane][s_w];
-                    d1[lane] |= w2 << 32;
-                    d2[lane] = w2 >> 32;
-                }
-                s_w += 1;
-                if s_w == RATE_LANES && i + 1 < V {
-                    par_f1600(&mut shake);
-                    s_w = 0;
+                if i + 1 < V {
+                    advance_word(&mut shake, &mut s_w, par_f1600);
                 }
             }
 
@@ -278,54 +287,25 @@ pub(super) fn wots_leaves_with<B: Backend>(
                 }
             }
 
-            // Stream 20-byte chain end directly into `pk` sponge.
+            // Stream 20-byte chain end into `pk` sponge (even `i` starts at byte +2, odd at +6).
             if i & 1 == 0 {
-                for lane in 0..batch {
-                    pk[lane][p_w] ^= d0[lane] << 16;
-                }
-                p_w += 1;
-                if p_w == RATE_LANES {
-                    par_f1600(&mut pk);
-                    p_w = 0;
-                }
-                for lane in 0..batch {
-                    pk[lane][p_w] ^= (d0[lane] >> 48) | (d1[lane] << 16);
-                }
-                p_w += 1;
-                if p_w == RATE_LANES {
-                    par_f1600(&mut pk);
-                    p_w = 0;
-                }
-                for lane in 0..batch {
-                    pk[lane][p_w] ^= (d1[lane] >> 48) | (d2[lane] << 16);
+                xor_pk_word(&mut pk, &mut p_w, batch, par_f1600, |l| d0[l] << 16);
+                xor_pk_word(&mut pk, &mut p_w, batch, par_f1600, |l| {
+                    (d0[l] >> 48) | (d1[l] << 16)
+                });
+                for l in 0..batch {
+                    pk[l][p_w] ^= (d1[l] >> 48) | (d2[l] << 16);
                 }
             } else {
-                for lane in 0..batch {
-                    pk[lane][p_w] ^= d0[lane] << 48;
-                }
-                p_w += 1;
-                if p_w == RATE_LANES {
-                    par_f1600(&mut pk);
-                    p_w = 0;
-                }
-                for lane in 0..batch {
-                    pk[lane][p_w] ^= (d0[lane] >> 16) | (d1[lane] << 48);
-                }
-                p_w += 1;
-                if p_w == RATE_LANES {
-                    par_f1600(&mut pk);
-                    p_w = 0;
-                }
-                for lane in 0..batch {
-                    pk[lane][p_w] ^= (d1[lane] >> 16) | (d2[lane] << 48);
-                }
-                p_w += 1;
-                if p_w == RATE_LANES {
-                    par_f1600(&mut pk);
-                    p_w = 0;
-                }
-                for lane in 0..batch {
-                    pk[lane][p_w] ^= d2[lane] >> 16;
+                xor_pk_word(&mut pk, &mut p_w, batch, par_f1600, |l| d0[l] << 48);
+                xor_pk_word(&mut pk, &mut p_w, batch, par_f1600, |l| {
+                    (d0[l] >> 16) | (d1[l] << 48)
+                });
+                xor_pk_word(&mut pk, &mut p_w, batch, par_f1600, |l| {
+                    (d1[l] >> 16) | (d2[l] << 48)
+                });
+                for l in 0..batch {
+                    pk[l][p_w] ^= d2[l] >> 16;
                 }
             }
         }
