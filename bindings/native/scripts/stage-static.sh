@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build and stage one target's static bridge archive for the Go, Zig and Nim builds.
+# Build and stage one target's static bridge archive for the Go and Nim builds.
 set -eu
 
 if [ "$#" -ne 2 ]; then

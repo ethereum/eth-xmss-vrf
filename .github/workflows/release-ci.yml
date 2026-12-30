@@ -89,18 +89,9 @@ jobs:
       dry_run: true
       shared_checkers: true
 
-  zig:
-    needs: [head, checkers, native-static]
-    uses: ./.github/workflows/release-zig-build.yml
-    with:
-      ref: ${{ needs.head.outputs.sha }}
-      dry_run: true
-      shared_checkers: true
-      shared_native: true
-
   release-ci:
     name: Release CI
-    needs: [head, checkers, native-static, crates, go, java, nim, node, python, zig]
+    needs: [head, checkers, native-static, crates, go, java, nim, node, python]
     if: ${{ always() && needs.head.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:

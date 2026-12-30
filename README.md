@@ -29,7 +29,7 @@ How the verified assembly reaches published packages today:
 | --- | --- | --- |
 | Python (`eth-xmss-vrf`) | Verified `xmss_verify` & `vrf_verify` asm | Final Linux `x86_64`/`aarch64` wheel `.so` ELFs are formally verified in Lean 4 in CI and on release |
 | Node.js (`@kevaundray/eth-xmss-vrf`) & Java (`org.ethereum:eth-xmss-vrf`) | Verified `xmss_verify` & `vrf_verify` asm | Shared libraries embed the verified assembly; CI checks the pinned assembly and CI-built Linux shared libraries, while release workflows run symbol/packaging checks and functional smoke tests |
-| Go, Nim, Zig | Verified `xmss_verify` & `vrf_verify` asm | Link prebuilt static archives (`libeth_xmss_vrf_native.a`) containing the verified assembly objects; final executables are linked downstream by the user's toolchain |
+| Go, Nim | Verified `xmss_verify` & `vrf_verify` asm | Link prebuilt static archives (`libeth_xmss_vrf_native.a`) containing the verified assembly objects; final executables are linked downstream by the user's toolchain |
 | Rust (`crates.io`, `eth-xmss-vrf`) | Pure Rust (`no_std`-compatible) | Pure Rust implementation (does not link the verified Linux assembly) |
 | Python GPU (`eth-xmss-vrf-gpu`) | None (GPU keygen only) | Key generation only; loads `(public_key, cache)` into `eth-xmss-vrf` |
 
@@ -98,15 +98,6 @@ requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#nim-v0.5.
 <!-- x-release-please-end -->
 
 (`#nim-v<version>` checksum-pinned tags begin with the next release; `#v0.4.1` uses the legacy unverified archive downloader unless you pass `-d:ethXmssVrfNativeDir=DIR`.)
-
-### Zig
-
-<!-- x-release-please-start-version -->
-```sh
-VERSION=0.5.0
-zig fetch --save=eth_xmss_vrf "https://github.com/ethereum/eth-xmss-vrf/releases/download/v${VERSION}/eth-xmss-vrf-zig-${VERSION}.tar.gz"
-```
-<!-- x-release-please-end -->
 
 ## Building from source
 

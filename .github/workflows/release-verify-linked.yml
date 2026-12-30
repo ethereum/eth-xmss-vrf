@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       package:
-        description: Release package to check (go, java, nim, node, or zig)
+        description: Release package to check (go, java, nim, or node)
         required: true
         type: string
       shared_checkers:
@@ -102,7 +102,7 @@ jobs:
           done
 
       - name: Download the exact Linux consumer executables from the smoke tests
-        if: inputs.package == 'go' || inputs.package == 'nim' || inputs.package == 'zig'
+        if: inputs.package == 'go' || inputs.package == 'nim'
         uses: actions/download-artifact@v4
         with:
           pattern: ${{ inputs.package }}-consumer-linux-*
