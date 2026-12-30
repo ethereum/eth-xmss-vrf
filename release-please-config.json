@@ -89,10 +89,6 @@
         },
         {
           "type": "generic",
-          "path": "bindings/zig/build.zig.zon"
-        },
-        {
-          "type": "generic",
           "path": "README.md"
         },
         {
@@ -110,10 +106,6 @@
         {
           "type": "generic",
           "path": "bindings/nim/README.md"
-        },
-        {
-          "type": "generic",
-          "path": "bindings/zig/README.md"
         }
       ],
       "exclude-paths": [

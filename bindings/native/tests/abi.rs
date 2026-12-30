@@ -372,7 +372,6 @@ fn copied_c_headers_stay_in_sync() {
     for rel in [
         "go/internal/native/include/eth_xmss_vrf_native.h",
         "nim/include/eth_xmss_vrf_native.h",
-        "zig/include/eth_xmss_vrf_native.h",
     ] {
         let copy = std::fs::read(bindings_dir.join(rel))
             .unwrap_or_else(|e| panic!("failed to read {rel}: {e}"));

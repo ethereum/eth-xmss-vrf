@@ -72,10 +72,10 @@ jobs:
     with:
       ref: ${{ needs.release-please.outputs.tag_name }}
 
-  # Release Please creates the tag up front so the four asset workflows can build
+  # Release Please creates the tag up front so the three asset workflows can build
   # from it. Publishing locks the tag and assets when release immutability is enabled.
   publish-release:
-    needs: [release-please, release-go, release-java, release-nim, release-zig]
+    needs: [release-please, release-go, release-java, release-nim]
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
     runs-on: ubuntu-latest
     permissions:
@@ -109,8 +109,7 @@ jobs:
               "eth-xmss-vrf-native-aarch64-linux-gnu.a",
               "eth-xmss-vrf-native-universal-macos.a",
               "eth-xmss-vrf-native-x86_64-windows-gnu.a",
-              "eth-xmss-vrf-native-SHA256SUMS",
-              "eth-xmss-vrf-zig-\($version).tar.gz"
+              "eth-xmss-vrf-native-SHA256SUMS"
             ] | sort)
           ' || { echo "::error::Expected a draft for $TAG with the complete set of release assets"; exit 1; }
           gh api --method PATCH "$release" -F draft=false --jq '.html_url'
@@ -213,18 +212,6 @@ jobs:
           set -euo pipefail
           test -n "$TAG"
           gh workflow run release-node.yml --ref "$TAG" -f ref="$TAG" -f dry_run=false
-
-  release-zig:
-    needs: [release-please, release-elf-checkers, release-native-static]
-    if: ${{ needs.release-please.outputs.release_created == 'true' }}
-    permissions:
-      contents: write
-    uses: ./.github/workflows/release-zig.yml
-    with:
-      ref: ${{ needs.release-please.outputs.tag_name }}
-      dry_run: false
-      shared_checkers: true
-      shared_native: true
 
   release-go:
     needs: [release-please, release-elf-checkers, release-native-static]

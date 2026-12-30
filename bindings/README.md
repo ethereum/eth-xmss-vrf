@@ -1,7 +1,7 @@
 # Bindings
 
 Internal C ABI, verified Linux XMSS/VRF assembly bridges, and language bindings for `eth-xmss-vrf`
-(Python, Node.js, Go, Java, Nim, and Zig).
+(Python, Node.js, Go, Java, and Nim).
 
 ## Verified Linux assembly & verification scope
 
@@ -22,7 +22,7 @@ targets fall back to the pure Rust verifiers in the root `eth-xmss-vrf` crate.
   - **Node.js & Java**: Linux `x86_64`/`aarch64` shared libraries embed the verified assembly; CI
     verifies the pinned assembly and CI-built Linux shared libraries, while release workflows run
     symbol/packaging checks and functional smoke tests.
-  - **Go, Nim, Zig**: link prebuilt static archives (`libeth_xmss_vrf_native.a`) containing the
+  - **Go, Nim**: link prebuilt static archives (`libeth_xmss_vrf_native.a`) containing the
     verified assembly objects; final consumer executables are linked downstream by the user's
     toolchain (see each binding README for Linux linker requirements).
   - **Python GPU (`eth-xmss-vrf-gpu`)**: GPU key generation only (no verifier; loads into
@@ -52,7 +52,6 @@ toolchain required at install time:
 | Go (1.24+, cgo) | GitHub Pages static GOPROXY (`ethereum.github.io/eth-xmss-vrf/go`) | [bindings/go/README.md](go/README.md) |
 | Java (25, FFM) | GitHub Pages static Maven repo (`org.ethereum:eth-xmss-vrf`) & fat JAR | [bindings/java/README.md](java/README.md) |
 | Nim (2.4.4+) | Nimble subdir + auto-downloaded GitHub Release `.a` archive | [bindings/nim/README.md](nim/README.md) |
-| Zig (0.16.0+) | GitHub Release tarball with bundled static archives | [bindings/zig/README.md](zig/README.md) |
 
 ## Building from source
 
@@ -65,7 +64,6 @@ toolchain required at install time:
 | [Go (`ethxmssvrf`)](go/README.md) | stage static lib, then `(cd bindings/go && CGO_LDFLAGS=-Wl,--no-relax go test -v ./...)` |
 | [Java (`org.ethereum.ethxmssvrf`)](java/README.md) | `gradle -p bindings/java test` |
 | [Nim (`eth_xmss_vrf`)](nim/README.md) | stage static lib, then `(cd bindings/nim && nimble test -d:ethXmssVrfNativeDir=...)` |
-| [Zig (`eth_xmss_vrf`)](zig/README.md) | stage static lib, then `(cd bindings/zig && zig build test -Doptimize=ReleaseSafe -Dnative-dir=...)` |
 
 ## Releases
 

@@ -13,9 +13,6 @@
 /bindings/java/build
 /bindings/nim/nimcache
 /bindings/nim/native
-/bindings/zig/.zig-cache
-/bindings/zig/zig-out
-/bindings/zig/native
 /bindings/go/internal/native/linux_*
 /bindings/go/internal/native/darwin_*
 /bindings/go/internal/native/windows_*

@@ -295,40 +295,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  zig:
-    name: Zig bindings
-    needs: bindings-rust
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.16.0
-      - uses: actions/download-artifact@v4
-        with:
-          name: native-linux-x86_64
-          path: staged-native/x86_64-linux-gnu
-      - name: Test
-        working-directory: bindings/zig
-        run: zig build test -Doptimize=ReleaseSafe -Dnative-dir="$GITHUB_WORKSPACE/staged-native/x86_64-linux-gnu"
-      - name: Build and test packaged Zig consumer
-        env:
-          ETH_XMSS_VRF_CONSUMER_OUT: ${{ github.workspace }}/zig-consumer
-        run: |
-          version=$(sed -n 's/^    \.version = "\([^"]*\)",.*$/\1/p' bindings/zig/build.zig.zon)
-          sh bindings/zig/scripts/package.sh "$version" staged-native zig-package.tar.gz
-          sh bindings/zig/scripts/consumer-smoke.sh zig-package.tar.gz
-      - name: Upload Linux Zig consumer executable for ELF verification
-        uses: actions/upload-artifact@v4
-        with:
-          name: zig-elf-linux-x86_64
-          path: zig-consumer
-          if-no-files-found: error
-          retention-days: 1
-
   formal:
     name: Formal verification (Lean 4)
-    needs: [bindings-rust, python, node, java, go, nim, zig]
+    needs: [bindings-rust, python, node, java, go, nim]
     # Use the ethereum org's large runner for trusted same-repo branches/PRs; fall back to
     # ubuntu-latest for fork PRs so untrusted code never executes on self-hosted runners.
     runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted-ghr", "size-gigachungus-x64"]') || 'ubuntu-latest' }}
@@ -389,7 +358,6 @@ jobs:
             --x64-so staged-so/java/libeth_xmss_vrf_native.so \
             --x64-so staged-elf/eth-xmss-vrf-go.test \
             --x64-so staged-elf/test_eth_xmss_vrf \
-            --x64-so staged-elf/zig-consumer \
             --arm-so staged-so/aarch64/libeth_xmss_vrf_native.so \
             --require-linked-elf \
             --clean-cache
