@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/ethereum/eth-xmss-vrf/compare/v0.5.0...v0.6.0) (2026-12-30)
+
+
+### Features
+
+* add --progress flag to get a sense of how long it takes ([#93](https://github.com/ethereum/eth-xmss-vrf/issues/93)) ([edfceb8](https://github.com/ethereum/eth-xmss-vrf/commit/edfceb873d6c4bef45b86560f749fab2c37860d0))
+
 ## [0.5.0](https://github.com/ethereum/eth-xmss-vrf/compare/v0.4.1...v0.5.0) (2026-12-30)
 
 
