@@ -59,11 +59,11 @@ fn main() {
     let message: xmss::Message = [0x5Au8; xmss::MESSAGE_LEN];
 
     println!("\n[XMSS]");
-    for b in [8u32, 10, 12, 14, 16] {
+    for b in [8u32, 10, 13, 14, 16] {
         let (warmup, iters) = match b {
             8 => (2, 20),
             10 => (2, 10),
-            12 => (2, 5),
+            13 => (2, 5),
             14 => (1, 5),
             _ => (1, 5),
         };
@@ -80,35 +80,35 @@ fn main() {
         });
     }
 
-    let sk10 = xmss::SecretKey::from_seed(&seed, 10).unwrap();
-    let pk10 = sk10.public_key();
-    let cache10 = sk10.cache_to_bytes();
+    let sk13 = xmss::SecretKey::from_seed(&seed, 13).unwrap();
+    let pk13 = sk13.public_key();
+    let cache13 = sk13.cache_to_bytes();
 
-    bench("xmss cache load b=10", 5, 100, || {
+    bench("xmss cache load b=13", 5, 100, || {
         black_box(
             xmss::SecretKey::from_cache_bytes(
                 black_box(&seed),
-                black_box(&pk10),
-                black_box(&cache10),
+                black_box(&pk13),
+                black_box(&cache13),
             )
             .unwrap(),
         );
     });
 
     let mut leaf = 0u32;
-    bench("xmss sign (b=10)", 10, 200, || {
-        let sig = black_box(&sk10)
-            .sign(black_box(&message), leaf & 1023)
+    bench("xmss sign (b=13)", 5, 50, || {
+        let sig = black_box(&sk13)
+            .sign(black_box(&message), leaf & 8191)
             .unwrap();
         black_box(sig);
         leaf = leaf.wrapping_add(1);
     });
 
-    let sig = sk10.sign(&message, 0).unwrap();
-    pk10.verify(&message, &sig).unwrap();
+    let sig = sk13.sign(&message, 0).unwrap();
+    pk13.verify(&message, &sig).unwrap();
 
     bench("xmss verify (pure Rust)", 100, 10_000, || {
-        black_box(&pk10)
+        black_box(&pk13)
             .verify(black_box(&message), black_box(&sig))
             .unwrap();
     });

@@ -34,15 +34,15 @@ fn lock_unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Conservative XMSS batch cap for integrated/virtual/software GPUs (`256 * 1,024 = 2^18` leaves,
+/// Conservative XMSS batch cap for integrated/virtual/software GPUs (`32 * 8,192 = 2^18` leaves,
 /// `1,024` level-8 workgroups, ~70M Keccak permutations) to stay well below Windows' 2 s TDR
 /// watchdog even on low-power display GPUs.
-const MAX_XMSS_BATCH_NODES_CONSERVATIVE: u32 = 256;
+const MAX_XMSS_BATCH_NODES_CONSERVATIVE: u32 = 32;
 
-/// XMSS batch cap for discrete GPUs (`1,024 * 1,024 = 2^20` leaves, `4,096` level-8 workgroups,
+/// XMSS batch cap for discrete GPUs (`128 * 8,192 = 2^20` leaves, `4,096` level-8 workgroups,
 /// ~279M Keccak permutations) to amortize per-dispatch wave tails on high-SM cards while remaining
 /// well below 2 s TDR even on entry-level discrete GPUs and WebGPU's 65,535 workgroup limit.
-const MAX_XMSS_BATCH_NODES_DISCRETE: u32 = 1_024;
+const MAX_XMSS_BATCH_NODES_DISCRETE: u32 = 128;
 
 /// Conservative VRF batch cap for integrated/virtual/software GPUs (`16,384 * 1,024 = 2^24` slots,
 /// `128` workgroups, ~38.5M Keccak permutations) to stay well below Windows' 2 s TDR watchdog.
@@ -347,7 +347,7 @@ impl GpuKeygen {
             label: Some("eth-xmss-fold-pipeline"),
             layout: Some(&xmss_fold_layout),
             module: &xmss_fold_shader,
-            entry_point: Some("fold_level8_to_10"),
+            entry_point: Some("fold_level8_to_13"),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             cache: None,
         });
@@ -422,7 +422,7 @@ impl GpuKeygen {
         }
     }
 
-    /// Computes all `count = 2^(b - 10)` leanXMSS level-10 Merkle tree nodes for `b >= 10`.
+    /// Computes all `count = 2^(b - 13)` leanXMSS level-13 Merkle tree nodes for `b >= 13`.
     pub(crate) fn compute_xmss_cached_level<const N: usize>(
         &self,
         pp: &[u8; N],
@@ -450,11 +450,11 @@ impl GpuKeygen {
         progress: &mut BatchProgress<'_>,
     ) -> Result<Vec<[u8; N]>, Error> {
         assert_eq!(N, 20);
-        assert!(max_batch_nodes > 0 && max_batch_nodes <= 16_383);
+        assert!(max_batch_nodes > 0 && max_batch_nodes <= 2_047);
         let end_node = u64::from(first_node).checked_add(count as u64);
         assert!(
-            end_node.is_some_and(|e| e <= (1u64 << 22)),
-            "XMSS GPU node range overflows 2^22 level-10 nodes"
+            end_node.is_some_and(|e| e <= (1u64 << 19)),
+            "XMSS GPU node range overflows 2^19 level-13 nodes"
         );
         if count == 0 {
             return Ok(Vec::new());
@@ -463,8 +463,8 @@ impl GpuKeygen {
         self.check_device_error()?;
         let batch_cap = count.min(max_batch_nodes as usize);
         let out_buf_bytes = (batch_cap * N) as u64;
-        // 4 level-8 nodes per level-10 node, each stored bit-interleaved as 6 u32s (24 B).
-        let level8_buf_bytes = (batch_cap * 4 * 24) as u64;
+        // 32 level-8 nodes per level-13 node, each stored bit-interleaved as 6 u32s (24 B).
+        let level8_buf_bytes = (batch_cap * 32 * 24) as u64;
 
         let bufs = self.create_batch_buffers(XmssParams::BYTES, out_buf_bytes);
         let level8_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -535,7 +535,7 @@ impl GpuKeygen {
                 });
                 pass.set_pipeline(&self.xmss_pipeline);
                 pass.set_bind_group(0, &pass1_bg, &[]);
-                pass.dispatch_workgroups(batch_u32 << 2, 1, 1);
+                pass.dispatch_workgroups(batch_u32 << 5, 1, 1);
             }
             {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -791,8 +791,8 @@ mod tests {
         let seed: [u8; SEED_LEN] = core::array::from_fn(|i| (i as u8).wrapping_mul(37).wrapping_add(11));
         let message: [u8; 40] = core::array::from_fn(|i| (i as u8).wrapping_mul(19).wrapping_add(3));
 
-        // Includes b=17 (128 level-10 nodes = 2 Pass-2 fold workgroups of 64).
-        for b in [4u32, 10, 11, 12, 14, 17] {
+        // Exercises CPU fallback (b < 13), exact cached level (b = 13), and multi-node GPU folding.
+        for b in [4u32, 12, 13, 14, 16] {
             let cpu_sk = xmss::SecretKey::from_seed(&seed, b).unwrap();
             let gpu_sk = xmss::SecretKey::from_seed_gpu(&gpu, &seed, b).unwrap();
             assert_eq!(gpu_sk.public_key(), cpu_sk.public_key(), "pk mismatch at b={b}");
@@ -805,16 +805,16 @@ mod tests {
             gpu_sk.public_key().verify(&message, &sig).unwrap();
         }
 
-        // Targeted high leaf-index check: top two level-10 subtrees of a 2^32-leaf tree
-        // (leaves 2^32 - 2048 .. 2^32), exercising all high bytes of big-endian leaf indices.
+        // Targeted high leaf-index check: top two level-13 subtrees of a 2^32-leaf tree
+        // (leaves 2^32 - 16384 .. 2^32), exercising all high bytes of big-endian leaf indices.
         let pp: [u8; 20] = core::array::from_fn(|i| (i as u8).wrapping_mul(41).wrapping_add(5));
-        let high_first = (1u32 << 22) - 2;
+        let high_first = (1u32 << 19) - 2;
         let mut progress = BatchProgress::new(2, KeygenOptions::new()).unwrap();
         let gpu_high = gpu
             .compute_xmss_cached_level_with_batch_cap(&pp, &seed, high_first, 2, 2, &mut progress)
             .unwrap();
         for (i, node) in gpu_high.iter().enumerate() {
-            let first_leaf = (high_first + i as u32) << 10;
+            let first_leaf = (high_first + i as u32) << 13;
             let cpu_node = xmss::keygen::cached_subtree_root(&pp, &seed, 32, first_leaf);
             assert_eq!(*node, cpu_node, "high-index XMSS node mismatch at offset {i}");
         }
@@ -947,23 +947,23 @@ mod tests {
         let seed: [u8; SEED_LEN] = core::array::from_fn(|i| (i as u8).wrapping_mul(97).wrapping_add(23));
         let pp: [u8; 20] = core::array::from_fn(|i| (i as u8).wrapping_mul(29).wrapping_add(13));
 
-        // XMSS: 10 level-10 nodes split across 4 batches (3 + 3 + 3 + 1).
-        let mut p1 = BatchProgress::new(10, KeygenOptions::new()).unwrap();
-        let xmss_single = gpu.compute_xmss_cached_level(&pp, &seed, 10, &mut p1).unwrap();
+        // XMSS: 5 level-13 nodes split across 3 batches (2 + 2 + 1).
+        let mut p1 = BatchProgress::new(5, KeygenOptions::new()).unwrap();
+        let xmss_single = gpu.compute_xmss_cached_level(&pp, &seed, 5, &mut p1).unwrap();
         let mut xmss_events = Vec::new();
         let mut p2 = BatchProgress::new(
-            10,
+            5,
             KeygenOptions::new().with_progress(|done, total| xmss_events.push((done, total))),
         )
         .unwrap();
         let xmss_multi = gpu
-            .compute_xmss_cached_level_with_batch_cap(&pp, &seed, 0, 10, 3, &mut p2)
+            .compute_xmss_cached_level_with_batch_cap(&pp, &seed, 0, 5, 2, &mut p2)
             .unwrap();
         p2.into_final().finish().unwrap();
         assert_eq!(xmss_multi, xmss_single);
-        assert_eq!(xmss_events.last().copied(), Some((10, 10)));
+        assert_eq!(xmss_events.last().copied(), Some((5, 5)));
         assert!(
-            xmss_events.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 == 10 && w[1].1 == 10),
+            xmss_events.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 == 5 && w[1].1 == 5),
             "XMSS progress events not strictly monotonic: {xmss_events:?}"
         );
 
@@ -971,14 +971,14 @@ mod tests {
         let token = CancelToken::new();
         let token_cb = token.clone();
         let mut p_cancel = BatchProgress::new(
-            10,
+            5,
             KeygenOptions::new()
                 .with_cancel(token)
                 .with_progress(move |_, _| token_cb.cancel()),
         )
         .unwrap();
         let err = gpu
-            .compute_xmss_cached_level_with_batch_cap(&pp, &seed, 0, 10, 3, &mut p_cancel)
+            .compute_xmss_cached_level_with_batch_cap(&pp, &seed, 0, 5, 2, &mut p_cancel)
             .unwrap_err();
         assert_eq!(err, Error::Cancelled);
 
@@ -1035,7 +1035,7 @@ mod tests {
             xmss::SecretKey::from_seed_gpu_with_options(
                 &gpu,
                 &seed,
-                10,
+                13,
                 KeygenOptions::new().with_cancel(pre.clone())
             )
             .unwrap_err(),

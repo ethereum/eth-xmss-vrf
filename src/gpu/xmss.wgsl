@@ -4,8 +4,8 @@
 // 1. `main` (`@workgroup_size(128)`): each workgroup computes one level-8 subtree (256 WOTS+C
 //    leaves, 2 leaves per thread via out-of-line `wots_leaf`) and writes the bit-interleaved
 //    level-8 digest (6 u32s) to `out_nodes`.
-// 2. `fold_level8_to_10` (`@workgroup_size(64)` in `xmss_fold.wgsl`): each thread folds 4
-//    bit-interleaved level-8 digests into one level-10 digest and de-interleaves the final
+// 2. `fold_level8_to_13` (`@workgroup_size(64)` in `xmss_fold.wgsl`): each thread folds 32
+//    bit-interleaved level-8 digests into one level-13 digest and de-interleaves the final
 //    20-byte output to `out_nodes`.
 
 // 128 x 24 B = 3,072 B (well below 16,352 B downlevel workgroup memory limit).
@@ -313,7 +313,7 @@ fn main(
     @builtin(local_invocation_id) local_id: vec3<u32>,
 ) {
     let local_wg = wg_id.x;
-    if (local_wg >= (params.node_count << 2u)) {
+    if (local_wg >= (params.node_count << 5u)) {
         return;
     }
     pp_il0 = to_interleaved(params.pp0, params.pp1);
@@ -326,7 +326,7 @@ fn main(
     seed_il9 = to_interleaved((params.seed7 >> 16u) | 0x001f0000u, 0u);
 
     let tid = local_id.x;
-    let node8_idx = (params.base_node << 2u) + local_wg;
+    let node8_idx = (params.base_node << 5u) + local_wg;
     let leaf_base = (node8_idx << 8u) + (tid << 1u);
     let lv1_idx = (node8_idx << 7u) + tid;
 

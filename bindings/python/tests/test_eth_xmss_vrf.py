@@ -256,9 +256,9 @@ def test_from_seed_progress_survives_slow_callback():
             time.sleep(0.06)
 
     xmss_key = exv.XmssSecretKey.from_seed(
-        b"\x07" * exv.SEED_LEN, 12, threads=1, on_progress=on_xmss
+        b"\x07" * exv.SEED_LEN, 15, threads=1, on_progress=on_xmss
     )
-    assert xmss_key.public_key == exv.XmssSecretKey.from_seed(b"\x07" * exv.SEED_LEN, 12).public_key
+    assert xmss_key.public_key == exv.XmssSecretKey.from_seed(b"\x07" * exv.SEED_LEN, 15).public_key
     _assert_monotonic_progress(xmss_events, 4)
 
     vrf_events: list[tuple[int, int]] = []
@@ -323,7 +323,7 @@ def _assert_monotonic_progress(events: list[tuple[int, int]], expected_total: in
 @pytest.mark.parametrize(
     ("scheme", "small", "medium", "totals", "invalid"),
     [
-        ("xmss", (4,), (12,), (1, 4), (33,)),
+        ("xmss", (4,), (15,), (1, 4), (33,)),
         ("vrf", (100, 199), (0, 524_287), (7, 512), (5, 4)),
     ],
 )

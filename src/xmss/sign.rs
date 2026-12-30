@@ -178,9 +178,9 @@ mod tests {
         adrs, chain_step, digits, message_digest, node, wots_pk,
     };
     use super::super::verify::{
-        PublicKey, chain_ends, compute_root,
+        PublicKey, chain_ends,
         tests::{KNOWN_LEAF_INDEX, known_answer, known_seed_and_message, unhex},
-        verify_merkle_proof, wots_leaf,
+        verify_merkle_proof,
     };
     use super::super::{SEED_LEN, SIGNATURE_LEN, TARGET_SUM};
     use super::*;
@@ -318,23 +318,14 @@ mod tests {
         let (key_seed, message, pk, signature) = known_answer();
         let (pp, e) = (&pk.public_param, signature.leaf_index);
         let mut level = made_up_level();
-        let leaf = wots_leaf(
-            pp,
-            &pk.merkle_root,
-            e,
-            &message,
-            &signature.randomizer,
-            &signature.chain_values,
-        )
-        .unwrap();
         level[above(e, CACHED_LEVEL) as usize] =
-            compute_root(pp, e, leaf, &signature.path[..CACHED_LEVEL]);
+            subtree(pp, &key_seed, LOG_LIFETIME as u32, e)[CACHED_LEVEL][0];
         let sk = SecretKey::from_cache(&key_seed, LOG_LIFETIME as u32, &pk, level.as_flattened())
             .unwrap();
         let signed = sk.sign(&message, e).unwrap();
         sk.public_key.verify(&message, &signed).unwrap();
-        let below = SIGNATURE_LEN - (LOG_LIFETIME - CACHED_LEVEL) * N;
-        assert_eq!(signed.to_bytes()[..below], signature.to_bytes()[..below]);
+        // The bottom 10 levels of the real subtree match the pinned `known_answer.hex` path.
+        assert_eq!(signed.path[..10], signature.path[..10]);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 //! A key pruned at `b` has real leaves `0..2^b`. At each level from `b` up to 31, node `1` is a
 //! deterministic surrogate derived from the seed in place of the absent subtree.
 //!
-//! [`SecretKey`] caches its Merkle tree from level 10 up and recomputes the bottom `2^10` subtree
+//! [`SecretKey`] caches its Merkle tree from level 13 up and recomputes the bottom `2^13` subtree
 //! on each signature.
 
 use core::ops::RangeInclusive;
@@ -24,7 +24,7 @@ use crate::keygen::par_fill_vec;
 use crate::{Error, KeygenOptions};
 
 /// A stateful leanXMSS secret key holding the seed, `SK.prf`, public key, and cached upper tree
-/// (from level 10 up).
+/// (from level 13 up).
 ///
 /// Never sign two different messages at the same leaf index. Dropping wipes secret material, best
 /// effort.
@@ -129,7 +129,7 @@ impl SecretKey {
     }
 
     /// Derives a key over leaf indices `0..2^log_lifetime` (`log_lifetime <= 32`) using the GPU for
-    /// leaf and level-10 subtree generation.
+    /// leaf and level-13 subtree generation.
     ///
     /// Pass `32` ([`LOG_LIFETIME`]) for the full `2^32`-leaf tree; smaller values build a pruned
     /// key with a distinct public key. Never reuse one seed with two different values of
@@ -153,7 +153,7 @@ impl SecretKey {
 
     /// Derives a key over leaf indices `0..2^log_lifetime` (`log_lifetime <= 32`) on the GPU using
     /// custom [`KeygenOptions`] (cooperative cancellation and/or calling-thread progress callback
-    /// checked between GPU batches; `with_threads` applies only if `log_lifetime < 10` falls back
+    /// checked between GPU batches; `with_threads` applies only if `log_lifetime < 13` falls back
     /// to CPU).
     ///
     /// Pass `32` ([`LOG_LIFETIME`]) for the full `2^32`-leaf tree; smaller values build a pruned
@@ -253,8 +253,9 @@ fn leaf_range(log_lifetime: u32) -> Option<RangeInclusive<LeafIndex>> {
 // Cached Merkle tree
 // ---------------------------------------------------------------------------
 
-/// Lowest tree level cached in memory by [`Tree`]: each node covers `2^10` leaves.
-pub(super) const CACHED_LEVEL: usize = 10;
+/// Lowest tree level cached in memory by [`Tree`]: each node covers `2^13` leaves (matching
+/// ERC-8519's level-13 XMSS cache interchange level).
+pub(super) const CACHED_LEVEL: usize = 13;
 
 /// Cached upper tree (`CACHED_LEVEL..=LOG_LIFETIME`) of a key with `2^log_lifetime` leaves.
 pub(super) struct Tree {
@@ -294,7 +295,7 @@ impl Tree {
         let mut progress = BatchProgress::new(count as u64, options)?;
         let cached = gpu.compute_xmss_cached_level(pp, seed, count, &mut progress)?;
         verify_gpu_nodes("leanXMSS", &cached, &mut progress, |idx| {
-            subtree(pp, seed, log_lifetime, (idx as u32) << CACHED_LEVEL)[CACHED_LEVEL][0]
+            cached_subtree_root(pp, seed, log_lifetime, (idx as u32) << CACHED_LEVEL)
         })?;
         progress.check_cancelled()?;
         let tree = Self::from_cached_level(pp, seed, log_lifetime, cached);
