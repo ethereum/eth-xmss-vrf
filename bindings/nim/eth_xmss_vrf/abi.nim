@@ -49,13 +49,13 @@ const
   # checksum-pinned `nim-v<version>` tag by `bindings/nim/scripts/pin-checksums.sh`.
   bundledSha256 {.used.} =
     when bundledTarget == "x86_64-linux-gnu":
-      "" # eth-xmss-vrf-sha256: x86_64-linux-gnu
+      "77e50e57e869a5d9f22f924ec0965eea0af1f99065f5152d4d4221d0a588dfa4" # eth-xmss-vrf-sha256: x86_64-linux-gnu
     elif bundledTarget == "aarch64-linux-gnu":
-      "" # eth-xmss-vrf-sha256: aarch64-linux-gnu
+      "922eb278cf5d376be74646b15f50d5a060e34e9633e8f72ab5fc5acfa07ec128" # eth-xmss-vrf-sha256: aarch64-linux-gnu
     elif bundledTarget == "universal-macos":
-      "" # eth-xmss-vrf-sha256: universal-macos
+      "5f7e3d133318173e07708668487b77fcd7c1e21903a8a146439cd44c0bf2f16f" # eth-xmss-vrf-sha256: universal-macos
     elif bundledTarget == "x86_64-windows-gnu":
-      "" # eth-xmss-vrf-sha256: x86_64-windows-gnu
+      "c02aa0a81fe0dbbce734c8d7764218c9e0a9fac4142aa787aa59cbd62c072b7b" # eth-xmss-vrf-sha256: x86_64-windows-gnu
     else:
       ""
 
