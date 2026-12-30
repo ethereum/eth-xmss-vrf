@@ -13,11 +13,15 @@ on:
       dry_run:
         description: Build, pack, and smoke-test tarballs without uploading to npm
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
   contents: read
+
+concurrency:
+  group: release-node-${{ inputs.ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -28,12 +32,13 @@ jobs:
   publish:
     name: Publish to npm
     needs: build
-    if: ${{ (github.event_name == 'release' || github.event_name == 'workflow_dispatch') && !inputs.dry_run }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
     runs-on: ubuntu-latest
     environment:
       name: npm
       url: https://www.npmjs.com/package/@kevaundray/eth-xmss-vrf
     permissions:
+      contents: read
       id-token: write
     env:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -56,10 +61,22 @@ jobs:
         run: npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
 
       - name: Publish platform packages, then root package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_REF: ${{ inputs.ref || github.ref }}
         run: |
           set -euo pipefail
           root=$(ls ./dist/kevaundray-eth-xmss-vrf-[0-9]*.tgz)
           version=$(tar -xzOf "$root" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).version')
+          target_tag="${TARGET_REF#refs/tags/}"
+          if [ "$target_tag" != "v${version}" ]; then
+            echo "ERROR: refusing to publish ${version} from ref '${TARGET_REF}' (expected tag 'v${version}')" >&2
+            exit 1
+          fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v${version}" >/dev/null 2>&1; then
+            echo "ERROR: release tag 'v${version}' does not exist in $GITHUB_REPOSITORY" >&2
+            exit 1
+          fi
           case "$version" in *-*) tag=next ;; *) tag=latest ;; esac
           publish() {
             local pkg
