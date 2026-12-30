@@ -469,20 +469,20 @@ fn build_levels(
         let first_below = first >> (level - 1 - from);
         let first_here = first >> (level - from);
         let parent_count = below.len().div_ceil(2);
-        let mut children = Vec::with_capacity(parent_count * 2);
-        for j in first_here..first_here + parent_count as u32 {
-            children.push(node_or_surrogate(pp, seed, below, first_below, level - 1, 2 * j));
-            children.push(node_or_surrogate(
-                pp,
-                seed,
-                below,
-                first_below,
-                level - 1,
-                2 * j + 1,
-            ));
-        }
         let mut parents = vec![[0u8; N]; parent_count];
-        xmss_merkle_nodes(pp, level as u32, first_here, &children, &mut parents);
+        if first_below & 1 == 0 && below.len() == parent_count * 2 {
+            // Complete level: children are already contiguous in `below`, avoiding an extra copy
+            // (80 MiB at b=32).
+            xmss_merkle_nodes(pp, level as u32, first_here, below, &mut parents);
+        } else {
+            let mut pair = [[0u8; N]; 2];
+            for (i, dst) in parents.iter_mut().enumerate() {
+                let j = first_here + i as u32;
+                pair[0] = node_or_surrogate(pp, seed, below, first_below, level - 1, 2 * j);
+                pair[1] = node_or_surrogate(pp, seed, below, first_below, level - 1, 2 * j + 1);
+                xmss_merkle_nodes(pp, level as u32, j, &pair, core::slice::from_mut(dst));
+            }
+        }
         levels.push(parents);
     }
     levels

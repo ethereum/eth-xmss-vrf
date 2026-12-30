@@ -1,7 +1,15 @@
 use std::hint::black_box;
+use std::num::NonZeroUsize;
 use std::time::{Duration, Instant};
 
-use eth_xmss_vrf::{SEED_LEN, vrf, xmss};
+use eth_xmss_vrf::{KeygenOptions, SEED_LEN, vrf, xmss};
+
+fn keygen_options(threads: Option<NonZeroUsize>) -> KeygenOptions<'static> {
+    match threads {
+        Some(n) => KeygenOptions::new().with_threads(n),
+        None => KeygenOptions::new(),
+    }
+}
 
 fn bench(name: &str, warmup: usize, iters: usize, mut f: impl FnMut()) {
     for _ in 0..warmup {
@@ -37,7 +45,16 @@ fn bench(name: &str, warmup: usize, iters: usize, mut f: impl FnMut()) {
 }
 
 fn main() {
-    println!("eth-xmss-vrf core benchmark");
+    let threads: Option<NonZeroUsize> = std::env::var("ETH_XMSS_VRF_BENCH_THREADS")
+        .ok()
+        .map(|v| {
+            v.parse::<NonZeroUsize>()
+                .expect("ETH_XMSS_VRF_BENCH_THREADS must be a positive integer")
+        });
+    match threads {
+        Some(n) => println!("eth-xmss-vrf core benchmark (threads={n})"),
+        None => println!("eth-xmss-vrf core benchmark (default threads)"),
+    }
     let seed = [0x11u8; SEED_LEN];
     let message: xmss::Message = [0x5Au8; xmss::MESSAGE_LEN];
 
@@ -47,12 +64,19 @@ fn main() {
             8 => (2, 20),
             10 => (2, 10),
             12 => (2, 5),
-            14 => (1, 3),
-            _ => (1, 2),
+            14 => (1, 5),
+            _ => (1, 5),
         };
         let label = format!("xmss keygen pruned b={b} (2^{b} leaves)");
         bench(&label, warmup, iters, || {
-            black_box(xmss::SecretKey::from_seed(black_box(&seed), b).unwrap());
+            black_box(
+                xmss::SecretKey::from_seed_with_options(
+                    black_box(&seed),
+                    b,
+                    keygen_options(threads),
+                )
+                .unwrap(),
+            );
         });
     }
 
@@ -90,11 +114,18 @@ fn main() {
     });
 
     println!("\n[VRF]");
-    for b in [16u32, 20] {
+    for b in [16u32, 20, 21] {
         let last = (1u32 << b) - 1;
         let label = format!("vrf keygen pruned 2^{b} slots");
         bench(&label, 1, 5, || {
-            black_box(vrf::SecretKey::from_seed(black_box(&seed), 0..=last).unwrap());
+            black_box(
+                vrf::SecretKey::from_seed_with_options(
+                    black_box(&seed),
+                    0..=last,
+                    keygen_options(threads),
+                )
+                .unwrap(),
+            );
         });
     }
     let vrf20 = vrf::SecretKey::from_seed(&seed, 0..=(1u32 << 20) - 1).unwrap();

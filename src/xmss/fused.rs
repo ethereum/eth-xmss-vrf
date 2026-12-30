@@ -8,7 +8,7 @@
 
 use zeroize::Zeroizing;
 
-use super::primitives::{ADRS_CHAIN, ADRS_WOTS_PRF};
+use super::primitives::{ADRS_CHAIN, ADRS_TREE, ADRS_WOTS_PK, ADRS_WOTS_PRF};
 use super::{
     ADRS_LEN, CHAIN_LEN, Digest, LeafIndex, N, PREFIX_LEN, PUBLIC_PARAM_LEN, PublicParam, SEED_LEN,
     Seed, V,
@@ -34,11 +34,6 @@ const _: () = assert!(V == 80 && CHAIN_LEN == 4);
 const _: () = assert!(ADRS_CHAIN == 0 && ADRS_WOTS_PK == 1 && ADRS_TREE == 2 && ADRS_WOTS_PRF == 5);
 const _: () = assert!(PREFIX_LEN + N == 62 && PREFIX_LEN + 2 * N == 82 && PREFIX_LEN + SEED_LEN == 74);
 const _: () = assert!((PREFIX_LEN + V * N) % RATE == 10);
-
-/// FIPS 205 address type for WOTS+ public key compression (matches `primitives::ADRS_WOTS_PK`).
-const ADRS_WOTS_PK: u8 = 1;
-/// FIPS 205 address type for Merkle tree internal nodes (matches `primitives::ADRS_TREE`).
-const ADRS_TREE: u8 = 2;
 
 const ADRS_WOTS_PK_LANE3: u64 = (ADRS_WOTS_PK as u64) << 40;
 const ADRS_TREE_LANE3: u64 = (ADRS_TREE as u64) << 40;

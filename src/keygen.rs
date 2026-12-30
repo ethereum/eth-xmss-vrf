@@ -551,7 +551,7 @@ where
             let mut spawned = 0usize;
 
             for _ in 0..threads {
-                if should_stop() {
+                if should_stop() || queue_ref.lock().is_ok_and(|q| q.len() == 0) {
                     break;
                 }
                 lock_unpoisoned(&coord_ref.0).active_workers += 1;
@@ -620,9 +620,11 @@ where
                     }
 
                     let mut st = lock_unpoisoned(&coord_ref.0);
-                    let unit_scale = driver.unit_scale;
                     let wake_now = |st: &CoordinatorState| {
-                        (wait_for_progress && (st.completed as u64) / unit_scale > done / unit_scale)
+                        // Compare raw completion count here so `wait_while` never goes back to
+                        // sleep with `want_progress_notify == false` after an intermediate raw
+                        // completion clears the flag before a full `unit_scale` group finishes.
+                        (wait_for_progress && st.completed as u64 > done)
                             || st.active_workers == 0
                             || should_stop()
                     };
@@ -1543,5 +1545,42 @@ mod tests {
         assert_eq!(*stepped.borrow(), vec![(1, 4), (2, 4), (3, 4)]);
         FinalProgress { driver }.finish().unwrap();
         assert_eq!(*stepped.borrow(), vec![(1, 4), (2, 4), (3, 4), (4, 4)]);
+    }
+
+    #[test]
+    fn scaled_progress_wakes_and_reports_intermediate_unit_before_completion() {
+        // Regression test: with `unit_scale = 8`, raw completions 1..=7 must not lose the
+        // `want_progress_notify` wakeup before raw completion 8 crosses scaled unit 1.
+        // Chunk 8 blocks until the coordinator actually delivers `(1, 2)` on the calling thread.
+        let caller = std::thread::current().id();
+        let sync = (Mutex::new(false), Condvar::new());
+        let mut events = Vec::new();
+        let opts = KeygenOptions::new()
+            .with_threads(nz(2))
+            .with_progress(|done, total| {
+                assert_eq!(std::thread::current().id(), caller);
+                events.push((done, total));
+                if done >= 1 {
+                    *sync.0.lock().unwrap() = true;
+                    sync.1.notify_all();
+                }
+            });
+
+        let (items, progress) = par_fill_vec_scaled(16, 1, 8, 0usize, opts, |idx, dst| {
+            if idx < 8 {
+                // Spread raw completions slightly so the coordinator observes intermediate raw
+                // counts 1..7 before 8.
+                std::thread::sleep(Duration::from_millis(1));
+            } else if idx == 8 {
+                let guard = wait_while(&sync, |notified| !*notified);
+                assert!(*guard);
+            }
+            dst[0] = idx + 1;
+        })
+        .unwrap();
+        progress.finish().unwrap();
+
+        assert_eq!(items, (1..=16).collect::<Vec<_>>());
+        assert_eq!(events, vec![(1, 2), (2, 2)]);
     }
 }

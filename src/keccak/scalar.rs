@@ -72,6 +72,11 @@ fn keccak_f(a: &mut [u64; 25]) {
     }
 }
 
+#[cfg(test)]
+pub(super) fn keccak_f_test(a: &mut [u64; 25]) {
+    keccak_f(a);
+}
+
 /// Incremental Keccak-256 / SHAKE256 sponge state.
 struct Hasher {
     state: [u64; 25],

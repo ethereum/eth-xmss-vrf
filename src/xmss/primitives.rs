@@ -19,9 +19,9 @@ use crate::keccak::{Hash, RATE, hash, hash_parts};
 /// Address type for WOTS+ chain steps.
 pub(super) const ADRS_CHAIN: u8 = 0;
 /// Address type for WOTS+ public key compression.
-const ADRS_WOTS_PK: u8 = 1;
+pub(super) const ADRS_WOTS_PK: u8 = 1;
 /// Address type for Merkle tree internal nodes.
-const ADRS_TREE: u8 = 2;
+pub(super) const ADRS_TREE: u8 = 2;
 /// Address type for WOTS+ secret key derivation.
 pub(super) const ADRS_WOTS_PRF: u8 = 5;
 /// Address type for surrogate nodes of pruned keys.

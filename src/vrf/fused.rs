@@ -158,8 +158,10 @@ fn vrf_single_batch_intra_simd<B: Backend>(
             let idx = base + lane;
             let st = &mut states[lane];
             st[0] = VRF_LEAF_L0;
-            let words = read_value40(&secs[idx]);
-            st[1..6].copy_from_slice(&words);
+            let secret = &secs[idx];
+            for w in 0..5 {
+                st[1 + w] = u64::from_le_bytes(secret[w * 8..(w + 1) * 8].try_into().unwrap());
+            }
             st[6] = first_slot + idx as u64;
             st[7] = u64::from(SHAKE_PAD);
             st[16] = PAD_LAST_LANE;

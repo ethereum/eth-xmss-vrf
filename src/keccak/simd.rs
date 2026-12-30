@@ -277,72 +277,8 @@ impl Backend for ScalarBackend {
     type ParSize1600 = sha3::digest::consts::U1;
 
     fn get_p1600<const ROUNDS: usize>() -> ::keccak::Fn1600 {
-        assert!(ROUNDS <= 24);
-        scalar_keccak_p1600::<ROUNDS>
-    }
-}
-
-#[cfg(test)]
-fn scalar_keccak_p1600<const ROUNDS: usize>(a: &mut State1600) {
-    const RC: [u64; 24] = [
-        0x0000_0000_0000_0001,
-        0x0000_0000_0000_8082,
-        0x8000_0000_0000_808A,
-        0x8000_0000_8000_8000,
-        0x0000_0000_0000_808B,
-        0x0000_0000_8000_0001,
-        0x8000_0000_8000_8081,
-        0x8000_0000_0000_8009,
-        0x0000_0000_0000_008A,
-        0x0000_0000_0000_0088,
-        0x0000_0000_8000_8009,
-        0x0000_0000_8000_000A,
-        0x0000_0000_8000_808B,
-        0x8000_0000_0000_008B,
-        0x8000_0000_0000_8089,
-        0x8000_0000_0000_8003,
-        0x8000_0000_0000_8002,
-        0x8000_0000_0000_0080,
-        0x0000_0000_0000_800A,
-        0x8000_0000_8000_000A,
-        0x8000_0000_8000_8081,
-        0x8000_0000_0000_8080,
-        0x0000_0000_8000_0001,
-        0x8000_0000_8000_8008,
-    ];
-    const RHO: [u32; 24] = [
-        1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 2, 14, 27, 41, 56, 8, 25, 43, 62, 18, 39, 61, 20, 44,
-    ];
-    const PI: [usize; 24] = [
-        10, 7, 11, 17, 18, 3, 5, 16, 8, 21, 24, 4, 15, 23, 19, 13, 12, 2, 20, 14, 22, 9, 6, 1,
-    ];
-
-    for &rc in &RC[24 - ROUNDS..] {
-        let mut c = [0u64; 5];
-        for x in 0..5 {
-            c[x] = a[x] ^ a[x + 5] ^ a[x + 10] ^ a[x + 15] ^ a[x + 20];
-        }
-        for x in 0..5 {
-            let d = c[(x + 4) % 5] ^ c[(x + 1) % 5].rotate_left(1);
-            for y in 0..5 {
-                a[x + 5 * y] ^= d;
-            }
-        }
-        let mut last = a[1];
-        for i in 0..24 {
-            let j = PI[i];
-            let tmp = a[j];
-            a[j] = last.rotate_left(RHO[i]);
-            last = tmp;
-        }
-        for y in 0..5 {
-            let base = 5 * y;
-            let t = [a[base], a[base + 1], a[base + 2], a[base + 3], a[base + 4]];
-            for x in 0..5 {
-                a[base + x] = t[x] ^ ((!t[(x + 1) % 5]) & t[(x + 2) % 5]);
-            }
-        }
-        a[0] ^= rc;
+        assert_eq!(ROUNDS, 24, "ScalarBackend only implements full 24-round Keccak-f[1600]");
+        super::scalar::keccak_f_test
     }
 }
 
