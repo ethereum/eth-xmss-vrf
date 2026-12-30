@@ -25,7 +25,7 @@ repositories {
 }
 
 dependencies {
-    implementation("org.ethereum:eth-xmss-vrf:0.4.1")
+    implementation("org.ethereum:eth-xmss-vrf:0.5.0")
 }
 ```
 <!-- x-release-please-end -->
@@ -45,7 +45,7 @@ dependencies {
   <dependency>
     <groupId>org.ethereum</groupId>
     <artifactId>eth-xmss-vrf</artifactId>
-    <version>0.4.1</version>
+    <version>0.5.0</version>
   </dependency>
 </dependencies>
 ```
@@ -54,8 +54,8 @@ dependencies {
 ### Direct fat JAR download
 
 <!-- x-release-please-start-version -->
-You can also download `eth-xmss-vrf-0.4.1.jar` directly from the
-[GitHub Release](https://github.com/ethereum/eth-xmss-vrf/releases/tag/v0.4.1).
+You can also download `eth-xmss-vrf-0.5.0.jar` directly from the
+[GitHub Release](https://github.com/ethereum/eth-xmss-vrf/releases/tag/v0.5.0).
 <!-- x-release-please-end -->
 
 ### JVM flags

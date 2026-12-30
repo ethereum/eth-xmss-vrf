@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.5.0](https://github.com/ethereum/eth-xmss-vrf/compare/v0.4.1...v0.5.0) (2026-12-30)
+
+
+### Features
+
+* **gpu:** cross-check GPU keygen output against CPU reference ([#94](https://github.com/ethereum/eth-xmss-vrf/issues/94)) ([8ffea40](https://github.com/ethereum/eth-xmss-vrf/commit/8ffea40d8151b531a7e491041badde034e421abf))
+
+
+### Bug Fixes
+
+* audit hardening across core keygen, CLI, bindings, and Go release workflow ([#87](https://github.com/ethereum/eth-xmss-vrf/issues/87)) ([15ed14b](https://github.com/ethereum/eth-xmss-vrf/commit/15ed14b912d17a1b5f42a741f841159b7843929c))
+* **nim:** verify pinned SHA-256 digests for downloaded native archives ([#75](https://github.com/ethereum/eth-xmss-vrf/issues/75)) ([a5dbb9c](https://github.com/ethereum/eth-xmss-vrf/commit/a5dbb9cc08f334e2bf50a519e6704fc8c3156e61))
+* **python-gpu:** skip software adapters in Windows smoke tests ([f1ebff1](https://github.com/ethereum/eth-xmss-vrf/commit/f1ebff14f50431d229271ae6421cb5b13e7d358a))
+
+
+### Performance Improvements
+
+* **cpu:** safe L1-fused keygen for leanXMSS ([#73](https://github.com/ethereum/eth-xmss-vrf/issues/73)) ([87dfec1](https://github.com/ethereum/eth-xmss-vrf/commit/87dfec1888637bceaac97d3668a22a9893232f7c))
+* **gpu:** bit-interleaved Keccak-f[1600], 2-pass XMSS, and low-shmem VRF ([#66](https://github.com/ethereum/eth-xmss-vrf/issues/66)) ([fd36b55](https://github.com/ethereum/eth-xmss-vrf/commit/fd36b55558722a532d287cbfa3abd0bf08d2dc29))
+
 ## [0.4.1](https://github.com/ethereum/eth-xmss-vrf/compare/v0.4.0...v0.4.1) (2026-12-29)
 
 

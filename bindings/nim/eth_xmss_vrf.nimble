@@ -4,7 +4,7 @@ from std/os import quoteShell
 from std/strutils import startsWith
 
 packageName   = "eth_xmss_vrf"
-version       = "0.4.1" # x-release-please-version
+version       = "0.5.0" # x-release-please-version
 author        = "The eth-xmss-vrf contributors"
 description   = "Ethereum post-quantum leanXMSS signatures and leanVRF"
 license       = "MIT or Apache License 2.0"
