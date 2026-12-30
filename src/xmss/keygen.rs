@@ -12,7 +12,7 @@ use core::ops::RangeInclusive;
 use zeroize::Zeroizing;
 
 use super::fused::{wots_leaves_fused, xmss_merkle_nodes};
-use super::primitives::{ADRS_KEYS, ADRS_SURROGATE, ADRS_WOTS_PRF, adrs};
+use super::primitives::{ADRS_KEYS, ADRS_SURROGATE, ADRS_WOTS_PRF, adrs, node};
 use super::verify::PublicKey;
 use super::{
     Adrs, Digest, LOG_LIFETIME, LeafIndex, N, PUBLIC_PARAM_LEN, PublicParam, SEED_TAG, Seed, V,
@@ -308,7 +308,9 @@ impl Tree {
         log_lifetime: u32,
         cached: Vec<Digest>,
     ) -> Self {
-        let upper = build_levels(pp, seed, 0, CACHED_LEVEL, LOG_LIFETIME, cached);
+        let real_top = (log_lifetime as usize).max(CACHED_LEVEL);
+        let mut upper = build_merkle(pp, 0, CACHED_LEVEL, real_top, cached);
+        extend_spine(pp, seed, real_top, LOG_LIFETIME, &mut upper);
         Self {
             log_lifetime,
             upper,
@@ -358,9 +360,11 @@ pub(super) fn subtree(
     leaf: LeafIndex,
 ) -> Vec<Vec<Digest>> {
     let first = above(leaf, CACHED_LEVEL) << CACHED_LEVEL;
-    let leaf_count = 1 << (log_lifetime as usize).min(CACHED_LEVEL);
-    let base = wots_public_leaves(pp, seed, first, leaf_count);
-    build_levels(pp, seed, first, 0, CACHED_LEVEL, base)
+    let real_top = (log_lifetime as usize).min(CACHED_LEVEL);
+    let base = wots_public_leaves(pp, seed, first, 1 << real_top);
+    let mut levels = build_merkle(pp, first, 0, real_top, base);
+    extend_spine(pp, seed, real_top, CACHED_LEVEL, &mut levels);
+    levels
 }
 
 /// Computes the level-`CACHED_LEVEL` root for the subtree starting at `first` without retaining
@@ -394,57 +398,47 @@ pub(crate) fn cached_subtree_root(
     nodes[0]
 }
 
-/// Builds tree levels `from..=to` upward from `base` (nodes at `from`, starting at `first`).
-fn build_levels(
+/// Builds real Merkle levels `from..=to` upward from `base` (nodes at `from`, starting at `first`).
+fn build_merkle(
     pp: &PublicParam,
-    seed: &Seed,
     first: u32,
     from: usize,
     to: usize,
     base: Vec<Digest>,
 ) -> Vec<Vec<Digest>> {
+    debug_assert_eq!(base.len(), 1 << (to - from));
     let mut levels = vec![base];
     for level in from + 1..=to {
         let below = levels.last().unwrap();
-        let first_below = first >> (level - 1 - from);
         let first_here = first >> (level - from);
-        let parent_count = below.len().div_ceil(2);
-        let mut parents = vec![[0u8; N]; parent_count];
-        if first_below & 1 == 0 && below.len() == parent_count * 2 {
-            // Complete level: children are already contiguous in `below`, avoiding an extra copy
-            // (80 MiB at b=32).
-            xmss_merkle_nodes(pp, level as u32, first_here, below, &mut parents);
-        } else {
-            let mut pair = [[0u8; N]; 2];
-            for (i, dst) in parents.iter_mut().enumerate() {
-                let j = first_here + i as u32;
-                pair[0] = node_or_surrogate(pp, seed, below, first_below, level - 1, 2 * j);
-                pair[1] = node_or_surrogate(pp, seed, below, first_below, level - 1, 2 * j + 1);
-                xmss_merkle_nodes(pp, level as u32, j, &pair, core::slice::from_mut(dst));
-            }
-        }
+        let mut parents = vec![[0u8; N]; below.len() / 2];
+        xmss_merkle_nodes(pp, level as u32, first_here, below, &mut parents);
         levels.push(parents);
     }
     levels
 }
 
-pub(super) fn node_or_surrogate(
+/// Extends `levels` (whose top is node `0` at `from`) up to level `to` by hashing with each
+/// level's surrogate at node `1`.
+fn extend_spine(
     pp: &PublicParam,
     seed: &Seed,
-    nodes: &[Digest],
-    first: u32,
-    level: usize,
-    j: u32,
-) -> Digest {
-    j.checked_sub(first)
-        .and_then(|offset| nodes.get(offset as usize))
-        .copied()
-        .unwrap_or_else(|| surrogate(pp, seed, level, j))
+    from: usize,
+    to: usize,
+    levels: &mut Vec<Vec<Digest>>,
+) {
+    for level in from..to {
+        let top = levels.last().unwrap()[0];
+        let parent = node(pp, level + 1, 0, &[top, surrogate(pp, seed, level)]);
+        levels.push(vec![parent]);
+    }
 }
 
-fn surrogate(pp: &PublicParam, seed: &Seed, level: usize, j: u32) -> Digest {
+/// Surrogate of node `1` at `level` (`level >= log_lifetime`), standing in for the absent right
+/// subtree above leaves `2^level..2^(level + 1)`.
+pub(super) fn surrogate(pp: &PublicParam, seed: &Seed, level: usize) -> Digest {
     let mut out = [[0u8; N]];
-    secrets(pp, seed, &adrs(ADRS_SURROGATE, 0, level as u32, j), &mut out);
+    secrets(pp, seed, &adrs(ADRS_SURROGATE, 0, level as u32, 1), &mut out);
     out[0]
 }
 
@@ -515,7 +509,8 @@ mod tests {
 
     fn by_the_rule(pp: &PublicParam, seed: &Seed, b: u32, level: usize, j: u32) -> Digest {
         if u64::from(j) > ((1u64 << b) - 1) >> level {
-            node_or_surrogate(pp, seed, &[], 0, level, j)
+            debug_assert_eq!(j, 1);
+            surrogate(pp, seed, level)
         } else if level == 0 {
             one_key_leaf(pp, seed, j)
         } else {

@@ -2,7 +2,7 @@
 //! (requires `std`).
 
 use super::keygen::{
-    CACHED_LEVEL, SecretKey, SkPrf, Tree, above, node_or_surrogate, subtree, wots_secrets,
+    CACHED_LEVEL, SecretKey, SkPrf, Tree, above, subtree, surrogate, wots_secrets,
 };
 use super::primitives::{DIGEST_INPUT_LEN, FRAME, chain, codeword, digest_input, truncate};
 use super::verify::Signature;
@@ -156,16 +156,17 @@ impl Tree {
     ) -> [Digest; LOG_LIFETIME] {
         let lower = subtree(pp, seed, self.log_lifetime, leaf);
         core::array::from_fn(|level| {
-            let sibling_index = above(leaf, level) ^ 1;
-            let (nodes, first) = if level < CACHED_LEVEL {
-                (
-                    &lower[level],
-                    above(leaf, CACHED_LEVEL) << (CACHED_LEVEL - level),
-                )
+            if level >= self.log_lifetime as usize {
+                debug_assert_eq!(above(leaf, level), 0);
+                return surrogate(pp, seed, level);
+            }
+            let sibling = above(leaf, level) ^ 1;
+            if level < CACHED_LEVEL {
+                let first = above(leaf, CACHED_LEVEL) << (CACHED_LEVEL - level);
+                lower[level][(sibling - first) as usize]
             } else {
-                (&self.upper[level - CACHED_LEVEL], 0)
-            };
-            node_or_surrogate(pp, seed, nodes, first, level, sibling_index)
+                self.upper[level - CACHED_LEVEL][sibling as usize]
+            }
         })
     }
 }
