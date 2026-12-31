@@ -15,7 +15,7 @@
 from std/os import parentDir, `/`, fileExists
 
 const
-  ethXmssVrfVersion = "0.6.0" # x-release-please-version
+  ethXmssVrfVersion = "0.6.1" # x-release-please-version
   ethXmssVrfNativeDir {.strdefine.} = ""
   ethXmssVrfNativeUrl {.strdefine, used.} =
     "https://github.com/ethereum/eth-xmss-vrf/releases/download/v" & ethXmssVrfVersion

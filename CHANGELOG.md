@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/ethereum/eth-xmss-vrf/compare/v0.6.0...v0.6.1) (2026-12-31)
+
+
+### Performance Improvements
+
+* **xmss:** lazily cache active 2^13 subtree in memory during signing ([#103](https://github.com/ethereum/eth-xmss-vrf/issues/103)) ([4884e09](https://github.com/ethereum/eth-xmss-vrf/commit/4884e09f63ec45496638b47f7a23e67bdce1ed8f))
+
 ## [0.6.0](https://github.com/ethereum/eth-xmss-vrf/compare/v0.5.0...v0.6.0) (2026-12-30)
 
 
