@@ -146,8 +146,10 @@ cargo bench --locked --features gpu --bench gpu_keygen  # XMSS + VRF GPU keygen 
 
 The first hardware-backed XMSS call on a `GpuKeygen` context checks for a cached configuration.
 On a miss, it times the portable shader and a streamed WOTS+C implementation at 64, 128 and 256
-threads per first-pass workgroup. Each runs with several batch sizes up to the existing device
-limit. Software adapters keep the portable path. Opening a context and running leanVRF do not
+threads per first-pass workgroup. Metal also tries a hybrid at each width, combining the portable
+chain digest with the streamed leaf generation and tree reduction. The original streamed shader
+remains eligible. Each runs with several batch sizes up to the existing device limit.
+Software adapters keep the portable path. Opening a context and running leanVRF do not
 trigger calibration.
 
 Calibration uses fixed public test inputs, checks the reference against the CPU, and compares
@@ -158,7 +160,7 @@ limit stalls, then fewer workgroups per node. Heavy GPU load can affect the deci
 
 Each cache file stores only the kernel, workgroup width when applicable, and batch size. The
 filename depends on adapter and driver information reported by wgpu, backend, platform, crate
-version and shader sources. A cached streamed kernel must pass a CPU check before processing
+version and shader sources. A cached streamed or hybrid kernel must pass a CPU check before processing
 a caller's seed. Normal key generation retains its existing CPU checks.
 
 - The cache lives in `eth-xmss-vrf` under `%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS

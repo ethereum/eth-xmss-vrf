@@ -21,12 +21,26 @@ const XMSS_WGSL: &str = concat!(
     "\n",
     include_str!("xmss_common.wgsl"),
     "\n",
+    include_str!("xmss_chain.wgsl"),
+    "\n",
     include_str!("xmss.wgsl")
 );
 const XMSS_STREAMED_WGSL: &str = concat!(
     include_str!("keccak.wgsl"),
     "\n",
     include_str!("xmss_common.wgsl"),
+    "\n",
+    include_str!("xmss_streamed_chain.wgsl"),
+    "\n",
+    include_str!("xmss_streamed.wgsl")
+);
+// Same leaf scheduling and fold as Streamed, with the portable chain digest.
+const XMSS_HYBRID_WGSL: &str = concat!(
+    include_str!("keccak.wgsl"),
+    "\n",
+    include_str!("xmss_common.wgsl"),
+    "\n",
+    include_str!("xmss_chain.wgsl"),
     "\n",
     include_str!("xmss_streamed.wgsl")
 );
@@ -192,6 +206,7 @@ fn write_staging_buffer(
 enum Kernel {
     Portable,
     Streamed(u32), // First-pass workgroup width, one leaf per thread.
+    Hybrid(u32),
 }
 
 #[derive(Clone)]
@@ -213,6 +228,7 @@ impl XmssPlan {
         let (source, width) = match kernel {
             Kernel::Portable => (XMSS_WGSL, None),
             Kernel::Streamed(width) => (XMSS_STREAMED_WGSL, Some(("LEAVES", f64::from(width)))),
+            Kernel::Hybrid(width) => (XMSS_HYBRID_WGSL, Some(("LEAVES", f64::from(width)))),
         };
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("eth-xmss-keygen-shader"),
@@ -237,7 +253,7 @@ impl XmssPlan {
                 });
                 (shader, "fold_level8_to_10")
             }
-            Kernel::Streamed(_) => (module, "fold"),
+            Kernel::Streamed(_) | Kernel::Hybrid(_) => (module, "fold"),
         };
         let fold = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("eth-xmss-fold-pipeline"),
@@ -516,7 +532,7 @@ impl GpuKeygen {
         // Both cover 1,024 leaves and store six u32s per intermediate root.
         let (groups_per_node, roots_per_node, nodes_per_fold_group) = match plan.kernel {
             Kernel::Portable => (4, 4, 64),
-            Kernel::Streamed(width) => (1_024 / width, 256, 1),
+            Kernel::Streamed(width) | Kernel::Hybrid(width) => (1_024 / width, 256, 1),
         };
         let intermediate_bytes = (batch_cap * roots_per_node * 24) as u64;
 

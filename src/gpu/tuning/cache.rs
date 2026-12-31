@@ -6,8 +6,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use super::{KERNELS, Kernel, batches};
-use crate::gpu::{XMSS_FOLD_WGSL, XMSS_STREAMED_WGSL, XMSS_WGSL};
+use super::{Kernel, batches, kernels};
+use crate::gpu::{XMSS_FOLD_WGSL, XMSS_HYBRID_WGSL, XMSS_STREAMED_WGSL, XMSS_WGSL};
 
 fn directory() -> Option<PathBuf> {
     let dir = |name| env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
@@ -34,7 +34,7 @@ pub(super) fn fingerprint(info: &wgpu::AdapterInfo) -> u64 {
     // Bump the schema for policy changes. Hash changes across Rust versions only cause a miss.
     let mut hash = DefaultHasher::new();
     (
-        "xmss-v1",
+        "xmss-v2",
         env!("CARGO_PKG_VERSION"),
         env::consts::OS,
         env::consts::ARCH,
@@ -42,6 +42,7 @@ pub(super) fn fingerprint(info: &wgpu::AdapterInfo) -> u64 {
         XMSS_WGSL,
         XMSS_FOLD_WGSL,
         XMSS_STREAMED_WGSL,
+        XMSS_HYBRID_WGSL,
     )
         .hash(&mut hash);
     hash.finish()
@@ -51,20 +52,21 @@ fn record(kernel: Kernel, batch: u32) -> String {
     match kernel {
         Kernel::Portable => format!("portable {batch}\n"),
         Kernel::Streamed(width) => format!("streamed {width} {batch}\n"),
+        Kernel::Hybrid(width) => format!("hybrid {width} {batch}\n"),
     }
 }
 
-pub(super) fn load(path: &Path, limit: u32) -> Option<(Kernel, u32)> {
+pub(super) fn load(path: &Path, limit: u32, backend: wgpu::Backend) -> Option<(Kernel, u32)> {
     if !path.symlink_metadata().ok()?.is_file() {
         return None;
     }
     let mut data = String::new();
     File::open(path).ok()?.take(64).read_to_string(&mut data).ok()?;
-    parse(&data, limit)
+    parse(&data, limit, backend)
 }
 
-fn parse(data: &str, limit: u32) -> Option<(Kernel, u32)> {
-    for kernel in KERNELS {
+fn parse(data: &str, limit: u32, backend: wgpu::Backend) -> Option<(Kernel, u32)> {
+    for kernel in kernels(backend) {
         for &batch in batches(limit) {
             if data == record(kernel, batch) {
                 return Some((kernel, batch));
@@ -94,29 +96,39 @@ pub(super) fn store(path: &Path, kernel: Kernel, batch: u32) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::gpu::{MAX_XMSS_BATCH_NODES_CONSERVATIVE, MAX_XMSS_BATCH_NODES_DISCRETE};
+    use wgpu::Backend::{Dx12, Metal, Vulkan};
 
     #[test]
     fn only_supported_records_can_be_loaded() {
         let small = MAX_XMSS_BATCH_NODES_CONSERVATIVE;
         let large = MAX_XMSS_BATCH_NODES_DISCRETE;
         for limit in [small, large] {
-            for kernel in KERNELS {
+            for kernel in kernels(Metal) {
                 for &batch in batches(limit) {
                     assert!(batch != 0 && batch <= limit);
-                    assert_eq!(parse(&record(kernel, batch), limit), Some((kernel, batch)));
+                    let data = record(kernel, batch);
+                    assert_eq!(parse(&data, limit, Metal), Some((kernel, batch)));
+                    for backend in [Vulkan, Dx12] {
+                        let expected = (!matches!(kernel, Kernel::Hybrid(_))).then_some((kernel, batch));
+                        assert_eq!(parse(&data, limit, backend), expected);
+                    }
                 }
             }
         }
-        assert_eq!(parse(&record(Kernel::Portable, large), small), None);
+        assert_eq!(parse(&record(Kernel::Portable, large), small, Metal), None);
+        assert_eq!(parse(&record(Kernel::Hybrid(128), large), small, Metal), None);
         for bad in [
             "",
             "streamed 32 256\n",
+            "hybrid 32 64\n",
+            "hybrid 128 0\n",
+            "hybrid 64 64\nmore",
             "portable 0\n",
             "portable 256",
             "portable 256\nmore",
             "portable 4294967295\n",
         ] {
-            assert_eq!(parse(bad, large), None);
+            assert_eq!(parse(bad, large, Metal), None);
         }
     }
 
@@ -126,13 +138,14 @@ mod tests {
         fs::create_dir(&root).unwrap();
         let path = root.join("test.txt");
         let limit = MAX_XMSS_BATCH_NODES_DISCRETE;
-        assert_eq!(load(&path, limit), None);
+        assert_eq!(load(&path, limit, Metal), None);
         fs::write(&path, [0xff; 1024]).unwrap();
-        assert_eq!(load(&path, limit), None);
-        store(&path, Kernel::Streamed(128), 256).unwrap();
-        assert_eq!(load(&path, limit), Some((Kernel::Streamed(128), 256)));
+        assert_eq!(load(&path, limit, Metal), None);
+        store(&path, Kernel::Hybrid(128), limit).unwrap();
+        assert_eq!(load(&path, limit, Metal), Some((Kernel::Hybrid(128), limit)));
+        assert_eq!(load(&path, limit, Vulkan), None);
         assert!(store(&path.join("child"), Kernel::Portable, limit).is_err());
-        assert_eq!(load(&path, limit), Some((Kernel::Streamed(128), 256)));
+        assert_eq!(load(&path, limit, Metal), Some((Kernel::Hybrid(128), limit)));
         fs::remove_file(path).unwrap();
         fs::remove_dir(root).unwrap();
     }

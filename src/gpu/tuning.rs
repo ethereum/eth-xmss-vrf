@@ -16,12 +16,23 @@ const END: u32 = 1 << 22; // Last probe leaf is u32::MAX.
 const WARMUP: u32 = 32;
 const MAX_TRIAL: Duration = Duration::from_millis(500);
 // For equal batch sizes, break near-ties in order of increasing workgroups per node.
-const KERNELS: [Kernel; 4] = [
+const KERNELS: [Kernel; 7] = [
     Kernel::Portable,
     Kernel::Streamed(256),
+    Kernel::Hybrid(256),
     Kernel::Streamed(128),
+    Kernel::Hybrid(128),
     Kernel::Streamed(64),
+    Kernel::Hybrid(64),
 ];
+
+// Keep the extra pipeline compilations and probes on Metal. Apply the same
+// restriction to cached settings so copying a record cannot bypass it.
+fn kernels(backend: wgpu::Backend) -> impl Iterator<Item = Kernel> {
+    KERNELS
+        .into_iter()
+        .filter(move |kernel| backend == wgpu::Backend::Metal || !matches!(kernel, Kernel::Hybrid(_)))
+}
 
 // Keep the existing watchdog limits. The non-power-of-two option also covers devices
 // where power-of-two dispatches leave many compute units idle in the last wave.
@@ -74,7 +85,7 @@ impl GpuKeygen {
 
     fn select_plan(&self, path: Option<&Path>, progress: &mut BatchProgress<'_>) -> Result<XmssPlan, Error> {
         progress.check_cancelled()?;
-        if let Some((kernel, batch)) = path.and_then(|path| cache::load(path, self.portable.batch)) {
+        if let Some((kernel, batch)) = path.and_then(|path| cache::load(path, self.portable.batch, self.info.backend)) {
             // The on-disk choice is only a hint. Recheck a full high-index subtree
             // against the CPU before the optional pipeline sees any key material.
             if let Some(plan) = self.compile_candidate(kernel, batch) {
@@ -142,7 +153,7 @@ impl GpuKeygen {
         })?;
 
         let mut trials = Vec::new();
-        for kernel in KERNELS {
+        for kernel in kernels(self.info.backend) {
             progress.check_cancelled()?;
             let Some(plan) = self.compile_candidate(kernel, limit) else {
                 continue;
@@ -211,6 +222,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hybrid_is_additional_only_on_metal() {
+        let original = [
+            Kernel::Portable,
+            Kernel::Streamed(256),
+            Kernel::Streamed(128),
+            Kernel::Streamed(64),
+        ];
+        for backend in [wgpu::Backend::Vulkan, wgpu::Backend::Dx12] {
+            assert!(kernels(backend).eq(original));
+        }
+        let metal: Vec<_> = kernels(wgpu::Backend::Metal).collect();
+        assert_eq!(metal.len(), 7);
+        for width in [64, 128, 256] {
+            assert!(metal.contains(&Kernel::Streamed(width)));
+            assert!(metal.contains(&Kernel::Hybrid(width)));
+        }
+        assert!(metal.contains(&Kernel::Portable));
+    }
+
+    #[test]
     fn small_gains_keep_the_baseline_and_close_results_favor_short_batches() {
         assert_eq!(winner(&[], 100), None);
         assert_eq!(winner(&[(256, 0), (512, 75)], 100), Some(1));
@@ -242,7 +273,22 @@ mod tests {
     }
 
     #[test]
-    fn streamed_widths_match_the_cpu_and_invalid_pipelines_are_isolated() {
+    fn cached_hybrid_is_reused_on_metal() {
+        let gpu = GpuKeygen::new_allow_software().unwrap();
+        if gpu.info.backend != wgpu::Backend::Metal || gpu.is_software_adapter() {
+            return;
+        }
+        let path = std::env::temp_dir().join(format!("xmss-hybrid-{:016x}.txt", rand::random::<u64>()));
+        let batch = batches(gpu.portable.batch)[0];
+        cache::store(&path, Kernel::Hybrid(128), batch).unwrap();
+        let mut progress = BatchProgress::new(1, KeygenOptions::new()).unwrap();
+        let plan = gpu.select_plan(Some(&path), &mut progress).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!((plan.kernel, plan.batch), (Kernel::Hybrid(128), batch));
+    }
+
+    #[test]
+    fn all_kernel_widths_match_the_cpu_and_invalid_pipelines_are_isolated() {
         let gpu = GpuKeygen::new_allow_software().unwrap();
         let mut info = gpu.info.clone();
         let id = cache::fingerprint(&info);
@@ -254,6 +300,7 @@ mod tests {
 
         let invalid = gpu.device.limits().max_compute_workgroup_size_x + 1;
         assert!(gpu.compile_candidate(Kernel::Streamed(invalid), 2).is_none());
+        assert!(gpu.compile_candidate(Kernel::Hybrid(invalid), 2).is_none());
         let mut progress = BatchProgress::new(
             1,
             KeygenOptions::new().with_progress(|_, _| panic!("synthetic progress")),
