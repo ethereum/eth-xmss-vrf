@@ -29,7 +29,7 @@ impl SecretKey {
     /// outside the lock, so prefer calling `prepare_subtree` from a single task ahead of signing.
     ///
     /// Returns immediately without recomputing if the subtree containing `leaf_index` is already
-    /// cached (or if the key has `log_lifetime == 0`).
+    /// cached.
     ///
     /// # Errors
     ///
@@ -233,10 +233,6 @@ impl Tree {
         leaf: LeafIndex,
     ) -> Result<(), Error> {
         let subtree_idx = above(leaf, CACHED_LEVEL);
-        if (self.log_lifetime as usize).min(CACHED_LEVEL) == 0 {
-            self.build_and_verify_subtree(pp, seed, subtree_idx, leaf)?;
-            return Ok(());
-        }
         {
             let cache = self.lock_subtrees();
             if cache
@@ -279,41 +275,37 @@ impl Tree {
     ) -> Result<[Digest; LOG_LIFETIME], Error> {
         let mut path = [[0u8; N]; LOG_LIFETIME];
         let lower_levels = (self.log_lifetime as usize).min(CACHED_LEVEL);
-        if lower_levels == 0 {
-            self.build_and_verify_subtree(pp, seed, 0, leaf)?;
-        } else {
-            let subtree_idx = above(leaf, CACHED_LEVEL);
-            let hit = {
+        let subtree_idx = above(leaf, CACHED_LEVEL);
+        let hit = {
+            let mut cache = self.lock_subtrees();
+            if let Some(entry) = cache[0].as_ref().filter(|e| e.index == subtree_idx) {
+                copy_lower_path(&entry.levels, subtree_idx, leaf, &mut path[..lower_levels]);
+                true
+            } else if let Some(entry) = cache[1].as_ref().filter(|e| e.index == subtree_idx) {
+                copy_lower_path(&entry.levels, subtree_idx, leaf, &mut path[..lower_levels]);
+                // Promote secondary/prepared slot to primary (MRU) on boundary crossing.
+                cache.swap(0, 1);
+                true
+            } else {
+                false
+            }
+        };
+        if !hit {
+            let built = self.build_and_verify_subtree(pp, seed, subtree_idx, leaf)?;
+            copy_lower_path(&built.levels, subtree_idx, leaf, &mut path[..lower_levels]);
+            let evicted = {
                 let mut cache = self.lock_subtrees();
-                if let Some(entry) = cache[0].as_ref().filter(|e| e.index == subtree_idx) {
-                    copy_lower_path(&entry.levels, subtree_idx, leaf, &mut path[..lower_levels]);
-                    true
-                } else if let Some(entry) = cache[1].as_ref().filter(|e| e.index == subtree_idx) {
-                    copy_lower_path(&entry.levels, subtree_idx, leaf, &mut path[..lower_levels]);
-                    // Promote secondary/prepared slot to primary (MRU) on boundary crossing.
+                if cache[0].as_ref().is_some_and(|e| e.index == subtree_idx) {
+                    Some(built)
+                } else if cache[1].as_ref().is_some_and(|e| e.index == subtree_idx) {
                     cache.swap(0, 1);
-                    true
+                    Some(built)
                 } else {
-                    false
+                    let prev_primary = cache[0].replace(built);
+                    core::mem::replace(&mut cache[1], prev_primary)
                 }
             };
-            if !hit {
-                let built = self.build_and_verify_subtree(pp, seed, subtree_idx, leaf)?;
-                copy_lower_path(&built.levels, subtree_idx, leaf, &mut path[..lower_levels]);
-                let evicted = {
-                    let mut cache = self.lock_subtrees();
-                    if cache[0].as_ref().is_some_and(|e| e.index == subtree_idx) {
-                        Some(built)
-                    } else if cache[1].as_ref().is_some_and(|e| e.index == subtree_idx) {
-                        cache.swap(0, 1);
-                        Some(built)
-                    } else {
-                        let prev_primary = cache[0].replace(built);
-                        core::mem::replace(&mut cache[1], prev_primary)
-                    }
-                };
-                drop(evicted);
-            }
+            drop(evicted);
         }
         for (offset, slot) in path[lower_levels..].iter_mut().enumerate() {
             let level = lower_levels + offset;
@@ -998,16 +990,17 @@ mod tests {
         let message = [0x19; MESSAGE_LEN];
         let sentinel = [0xEE; N];
 
-        // b = 0: all 32 path nodes are surrogates; prepare & sign skip locking and leave cache empty.
+        // b = 0: single-leaf tree follows the same verify-and-cache path at subtree index 0.
         let sk0 = SecretKey::from_seed(&seed, 0).unwrap();
         sk0.prepare_subtree(0).unwrap();
+        assert_eq!(cached_indices(&sk0), [Some(0), None]);
         assert_eq!(
             sk0.prepare_subtree(1),
             Err(Error::InvalidLeafIndex { leaf_index: 1 })
         );
         let sig = sk0.sign(&message, 0).unwrap();
         sk0.public_key().verify(&message, &sig).unwrap();
-        assert_eq!(cached_indices(&sk0), [None, None]);
+        assert_eq!(cached_indices(&sk0), [Some(0), None]);
 
         // b = 4 (< CACHED_LEVEL) and b = 13 (== CACHED_LEVEL): single subtree at index 0.
         for (b, sample_leaves) in [(4u32, &[1u32, 7, 15][..]), (13u32, &[1u32, 4096, 8191][..])] {
