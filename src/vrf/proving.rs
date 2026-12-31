@@ -10,7 +10,7 @@ use super::{
 };
 use crate::keccak::{shake256_many, wipe};
 #[cfg(feature = "gpu")]
-use crate::keygen::{BatchProgress, verify_gpu_nodes};
+use crate::keygen::{BatchChecker, BatchProgress};
 use crate::keygen::par_fill_vec;
 use crate::{Error, KeygenOptions};
 
@@ -203,6 +203,9 @@ impl SecretKey {
             let fold_steps = level - SECRET_BATCH_LOG;
             debug_assert!(fold_steps <= 6);
             let dst_start = (full_first - first) as usize;
+            let mut checker = BatchChecker::new("leanVRF", full_count, seed, |idx| {
+                compute_cpu_node(full_first + idx as u64)
+            });
             let gpu_nodes = gpu.compute_vrf_cached_level(
                 seed,
                 full_first,
@@ -210,10 +213,8 @@ impl SecretKey {
                 fold_steps,
                 &mut progress,
                 dst_start as u64,
+                &mut checker,
             )?;
-            verify_gpu_nodes("leanVRF", &gpu_nodes, &mut progress, |idx| {
-                compute_cpu_node(full_first + idx as u64)
-            })?;
             cache[dst_start..dst_start + full_count].copy_from_slice(&gpu_nodes);
         }
 

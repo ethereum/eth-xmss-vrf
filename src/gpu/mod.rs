@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 
 use zeroize::Zeroizing;
 
-use crate::keygen::BatchProgress;
+use crate::keygen::{BatchChecker, BatchProgress};
 use crate::vrf::VALUE_LEN as VRF_VALUE_LEN;
 use crate::{Error, Seed};
 
@@ -422,14 +422,19 @@ impl GpuKeygen {
         }
     }
 
-    /// Computes all `count = 2^(b - 13)` leanXMSS level-13 Merkle tree nodes for `b >= 13`.
-    pub(crate) fn compute_xmss_cached_level<const N: usize>(
+    /// Computes all `count = 2^(b - 13)` leanXMSS level-13 Merkle tree nodes for `b >= 13`,
+    /// overlapping each previous batch's CPU cross-check with the next GPU dispatch.
+    pub(crate) fn compute_xmss_cached_level<const N: usize, F>(
         &self,
         pp: &[u8; N],
         seed: &Seed,
         count: usize,
         progress: &mut BatchProgress<'_>,
-    ) -> Result<Vec<[u8; N]>, Error> {
+        checker: &mut BatchChecker<[u8; N], F>,
+    ) -> Result<Vec<[u8; N]>, Error>
+    where
+        F: FnMut(usize) -> [u8; N],
+    {
         self.compute_xmss_cached_level_with_batch_cap(
             pp,
             seed,
@@ -437,10 +442,12 @@ impl GpuKeygen {
             count,
             self.xmss_batch_cap(),
             progress,
+            checker,
         )
     }
 
-    fn compute_xmss_cached_level_with_batch_cap<const N: usize>(
+    #[allow(clippy::too_many_arguments)]
+    fn compute_xmss_cached_level_with_batch_cap<const N: usize, F>(
         &self,
         pp: &[u8; N],
         seed: &Seed,
@@ -448,7 +455,11 @@ impl GpuKeygen {
         count: usize,
         max_batch_nodes: u32,
         progress: &mut BatchProgress<'_>,
-    ) -> Result<Vec<[u8; N]>, Error> {
+        checker: &mut BatchChecker<[u8; N], F>,
+    ) -> Result<Vec<[u8; N]>, Error>
+    where
+        F: FnMut(usize) -> [u8; N],
+    {
         assert_eq!(N, 20);
         assert!(max_batch_nodes > 0 && max_batch_nodes <= 2_047);
         let end_node = u64::from(first_node).checked_add(count as u64);
@@ -550,18 +561,25 @@ impl GpuKeygen {
             encoder.copy_buffer_to_buffer(&bufs.storage_buf, 0, &bufs.readback_buf, 0, copy_bytes);
             let submission = self.queue.submit(Some(encoder.finish()));
 
+            // Overlap the previous batch's CPU cross-check with this asynchronous GPU dispatch.
+            checker.verify_pending(progress)?;
+
             self.readback_chunks(&bufs.readback_buf, copy_bytes, submission, &mut cached)?;
 
+            checker.stage_batch(base, &cached[base..base + batch]);
             base += batch;
             progress.advance(base as u64)?;
         }
+        checker.verify_pending(progress)?;
 
         Ok(cached)
     }
 
     /// Computes `count` full leanVRF Merkle nodes at height `10 + fold_steps` (`fold_steps <= 6`),
-    /// starting at node index `first_node`.
-    pub(crate) fn compute_vrf_cached_level(
+    /// starting at node index `first_node`, overlapping each previous batch's CPU cross-check with
+    /// the next GPU dispatch.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn compute_vrf_cached_level<F>(
         &self,
         seed: &Seed,
         first_node: u64,
@@ -569,7 +587,11 @@ impl GpuKeygen {
         fold_steps: usize,
         progress: &mut BatchProgress<'_>,
         progress_base: u64,
-    ) -> Result<Vec<[u8; VRF_VALUE_LEN]>, Error> {
+        checker: &mut BatchChecker<[u8; VRF_VALUE_LEN], F>,
+    ) -> Result<Vec<[u8; VRF_VALUE_LEN]>, Error>
+    where
+        F: FnMut(usize) -> [u8; VRF_VALUE_LEN],
+    {
         self.compute_vrf_cached_level_with_batch_cap(
             seed,
             first_node,
@@ -578,11 +600,12 @@ impl GpuKeygen {
             self.vrf_batch_cap(),
             progress,
             progress_base,
+            checker,
         )
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn compute_vrf_cached_level_with_batch_cap(
+    fn compute_vrf_cached_level_with_batch_cap<F>(
         &self,
         seed: &Seed,
         first_node: u64,
@@ -591,7 +614,11 @@ impl GpuKeygen {
         max_batch_subtrees: u32,
         progress: &mut BatchProgress<'_>,
         progress_base: u64,
-    ) -> Result<Vec<[u8; VRF_VALUE_LEN]>, Error> {
+        checker: &mut BatchChecker<[u8; VRF_VALUE_LEN], F>,
+    ) -> Result<Vec<[u8; VRF_VALUE_LEN]>, Error>
+    where
+        F: FnMut(usize) -> [u8; VRF_VALUE_LEN],
+    {
         assert!(fold_steps <= 6, "VRF GPU fold_steps {fold_steps} exceeds max 6");
         let end_batch = first_node
             .checked_add(count as u64)
@@ -667,11 +694,16 @@ impl GpuKeygen {
             encoder.copy_buffer_to_buffer(&bufs.storage_buf, 0, &bufs.readback_buf, 0, copy_bytes);
             let submission = self.queue.submit(Some(encoder.finish()));
 
+            // Overlap the previous batch's CPU cross-check with this asynchronous GPU dispatch.
+            checker.verify_pending(progress)?;
+
             self.readback_chunks(&bufs.readback_buf, copy_bytes, submission, &mut cached)?;
 
+            checker.stage_batch(offset, &cached[offset..offset + batch_nodes]);
             offset += batch_nodes;
             progress.advance(progress_base + offset as u64)?;
         }
+        checker.verify_pending(progress)?;
 
         Ok(cached)
     }
@@ -774,7 +806,7 @@ impl GpuKeygen {
 #[cfg(test)]
 mod tests {
     use super::GpuKeygen;
-    use crate::keygen::BatchProgress;
+    use crate::keygen::{BatchChecker, BatchProgress};
     use crate::{CancelToken, Error, KeygenOptions, SEED_LEN, vrf, xmss};
 
     fn test_gpu() -> GpuKeygen {
@@ -811,7 +843,15 @@ mod tests {
         let high_first = (1u32 << 19) - 2;
         let mut progress = BatchProgress::new(2, KeygenOptions::new()).unwrap();
         let gpu_high = gpu
-            .compute_xmss_cached_level_with_batch_cap(&pp, &seed, high_first, 2, 2, &mut progress)
+            .compute_xmss_cached_level_with_batch_cap(
+                &pp,
+                &seed,
+                high_first,
+                2,
+                2,
+                &mut progress,
+                &mut BatchChecker::noop(),
+            )
             .unwrap();
         for (i, node) in gpu_high.iter().enumerate() {
             let first_leaf = (high_first + i as u32) << 13;
@@ -893,7 +933,15 @@ mod tests {
             let level = 10 + fold_steps;
             let mut progress = BatchProgress::new(2, KeygenOptions::new()).unwrap();
             let nodes = gpu
-                .compute_vrf_cached_level(&seed, 0, 2, fold_steps, &mut progress, 0)
+                .compute_vrf_cached_level(
+                    &seed,
+                    0,
+                    2,
+                    fold_steps,
+                    &mut progress,
+                    0,
+                    &mut BatchChecker::noop(),
+                )
                 .unwrap();
             assert_eq!(nodes.len(), 2);
 
@@ -922,7 +970,15 @@ mod tests {
         let high_cpu = vrf::SecretKey::from_seed(&seed, (65_532u32 << 16)..=u32::MAX).unwrap();
         let mut high_progress = BatchProgress::new(3, KeygenOptions::new()).unwrap();
         let high_gpu = gpu
-            .compute_vrf_cached_level(&seed, 65_533, 3, 6, &mut high_progress, 0)
+            .compute_vrf_cached_level(
+                &seed,
+                65_533,
+                3,
+                6,
+                &mut high_progress,
+                0,
+                &mut BatchChecker::noop(),
+            )
             .unwrap();
         assert_eq!(high_gpu.len(), 3);
         let expected_siblings = [
@@ -949,7 +1005,9 @@ mod tests {
 
         // XMSS: 5 level-13 nodes split across 3 batches (2 + 2 + 1).
         let mut p1 = BatchProgress::new(5, KeygenOptions::new()).unwrap();
-        let xmss_single = gpu.compute_xmss_cached_level(&pp, &seed, 5, &mut p1).unwrap();
+        let xmss_single = gpu
+            .compute_xmss_cached_level(&pp, &seed, 5, &mut p1, &mut BatchChecker::noop())
+            .unwrap();
         let mut xmss_events = Vec::new();
         let mut p2 = BatchProgress::new(
             5,
@@ -957,7 +1015,15 @@ mod tests {
         )
         .unwrap();
         let xmss_multi = gpu
-            .compute_xmss_cached_level_with_batch_cap(&pp, &seed, 0, 5, 2, &mut p2)
+            .compute_xmss_cached_level_with_batch_cap(
+                &pp,
+                &seed,
+                0,
+                5,
+                2,
+                &mut p2,
+                &mut BatchChecker::noop(),
+            )
             .unwrap();
         p2.into_final().finish().unwrap();
         assert_eq!(xmss_multi, xmss_single);
@@ -978,7 +1044,15 @@ mod tests {
         )
         .unwrap();
         let err = gpu
-            .compute_xmss_cached_level_with_batch_cap(&pp, &seed, 0, 5, 2, &mut p_cancel)
+            .compute_xmss_cached_level_with_batch_cap(
+                &pp,
+                &seed,
+                0,
+                5,
+                2,
+                &mut p_cancel,
+                &mut BatchChecker::noop(),
+            )
             .unwrap_err();
         assert_eq!(err, Error::Cancelled);
 
@@ -986,7 +1060,7 @@ mod tests {
         // secret batches (= 3 nodes/batch -> 3 + 3 + 3 + 1).
         let mut vp1 = BatchProgress::new(10, KeygenOptions::new()).unwrap();
         let vrf_single = gpu
-            .compute_vrf_cached_level(&seed, 5, 10, 1, &mut vp1, 0)
+            .compute_vrf_cached_level(&seed, 5, 10, 1, &mut vp1, 0, &mut BatchChecker::noop())
             .unwrap();
         let mut vrf_events = Vec::new();
         let mut vp2 = BatchProgress::new(
@@ -995,7 +1069,16 @@ mod tests {
         )
         .unwrap();
         let vrf_multi = gpu
-            .compute_vrf_cached_level_with_batch_cap(&seed, 5, 10, 1, 6, &mut vp2, 0)
+            .compute_vrf_cached_level_with_batch_cap(
+                &seed,
+                5,
+                10,
+                1,
+                6,
+                &mut vp2,
+                0,
+                &mut BatchChecker::noop(),
+            )
             .unwrap();
         vp2.into_final().finish().unwrap();
         assert_eq!(vrf_multi, vrf_single);
@@ -1017,14 +1100,32 @@ mod tests {
         )
         .unwrap();
         let verr = gpu
-            .compute_vrf_cached_level_with_batch_cap(&seed, 5, 10, 1, 6, &mut vp_cancel, 0)
+            .compute_vrf_cached_level_with_batch_cap(
+                &seed,
+                5,
+                10,
+                1,
+                6,
+                &mut vp_cancel,
+                0,
+                &mut BatchChecker::noop(),
+            )
             .unwrap_err();
         assert_eq!(verr, Error::Cancelled);
 
         // Context remains clean and produces identical output after cancellation.
         let mut vp_after = BatchProgress::new(10, KeygenOptions::new()).unwrap();
         let vrf_after = gpu
-            .compute_vrf_cached_level_with_batch_cap(&seed, 5, 10, 1, 6, &mut vp_after, 0)
+            .compute_vrf_cached_level_with_batch_cap(
+                &seed,
+                5,
+                10,
+                1,
+                6,
+                &mut vp_after,
+                0,
+                &mut BatchChecker::noop(),
+            )
             .unwrap();
         assert_eq!(vrf_after, vrf_single);
 

@@ -21,7 +21,7 @@ use super::{
 };
 use crate::keccak::{shake256, wipe};
 #[cfg(feature = "gpu")]
-use crate::keygen::{BatchProgress, verify_gpu_nodes};
+use crate::keygen::{BatchChecker, BatchProgress};
 use crate::keygen::par_fill_vec;
 use crate::{Error, KeygenOptions};
 
@@ -159,8 +159,8 @@ impl SecretKey {
 
     /// Derives a key over leaf indices `0..2^log_lifetime` (`log_lifetime <= 32`) on the GPU using
     /// custom [`KeygenOptions`] (cooperative cancellation and/or calling-thread progress callback
-    /// checked between GPU batches; `with_threads` applies only if `log_lifetime < 13` falls back
-    /// to CPU).
+    /// checked between GPU batches; `with_threads` bounds CPU threads used for per-batch GPU/CPU
+    /// cross-checking or CPU fallback when `log_lifetime < 13`).
     ///
     /// Pass `32` ([`LOG_LIFETIME`]) for the full `2^32`-leaf tree; smaller values build a pruned
     /// key with a distinct public key. Never reuse one seed with two different values of
@@ -308,10 +308,17 @@ impl Tree {
         }
         let count = cached_nodes(log_lifetime);
         let mut progress = BatchProgress::new(count as u64, options)?;
-        let cached = gpu.compute_xmss_cached_level(pp, seed, count, &mut progress)?;
-        verify_gpu_nodes("leanXMSS", &cached, &mut progress, |idx| {
-            cached_subtree_root(pp, seed, log_lifetime, (idx as u32) << CACHED_LEVEL)
-        })?;
+        let verify_threads = progress.verify_threads();
+        let mut checker = BatchChecker::new("leanXMSS", count, seed, |idx| {
+            cached_subtree_root_with_threads(
+                pp,
+                seed,
+                log_lifetime,
+                (idx as u32) << CACHED_LEVEL,
+                verify_threads,
+            )
+        });
+        let cached = gpu.compute_xmss_cached_level(pp, seed, count, &mut progress, &mut checker)?;
         progress.check_cancelled()?;
         let tree = Self::from_cached_level(pp, seed, log_lifetime, cached);
         progress.into_final().finish()?;
@@ -392,12 +399,41 @@ pub(crate) fn cached_subtree_root(
     log_lifetime: u32,
     first: LeafIndex,
 ) -> Digest {
+    cached_subtree_root_with_threads(pp, seed, log_lifetime, first, 1)
+}
+
+/// Computes the level-`CACHED_LEVEL` root for the subtree starting at `first`, optionally
+/// splitting its `2^CACHED_LEVEL` WOTS leaves across up to `threads` CPU threads.
+fn cached_subtree_root_with_threads(
+    pp: &PublicParam,
+    seed: &Seed,
+    log_lifetime: u32,
+    first: LeafIndex,
+    threads: usize,
+) -> Digest {
     if (log_lifetime as usize) < CACHED_LEVEL {
         return subtree(pp, seed, log_lifetime, first)[CACHED_LEVEL][0];
     }
     let leaf_count = 1usize << CACHED_LEVEL;
     let mut nodes = vec![[0u8; N]; leaf_count];
-    wots_leaves_fused(pp, seed, first, &mut nodes);
+    let workers = threads.clamp(1, leaf_count);
+    if workers == 1 {
+        wots_leaves_fused(pp, seed, first, &mut nodes);
+    } else {
+        let chunk_size = leaf_count.div_ceil(workers);
+        std::thread::scope(|s| {
+            let mut rest = nodes.as_mut_slice();
+            let mut chunk_first = first;
+            while rest.len() > chunk_size {
+                let (head, tail) = rest.split_at_mut(chunk_size);
+                let start = chunk_first;
+                s.spawn(move || wots_leaves_fused(pp, seed, start, head));
+                chunk_first += chunk_size as u32;
+                rest = tail;
+            }
+            wots_leaves_fused(pp, seed, chunk_first, rest);
+        });
+    }
     let mut parents = vec![[0u8; N]; leaf_count / 2];
     let mut count = leaf_count;
     for level in 1..=CACHED_LEVEL {
