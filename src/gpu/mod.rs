@@ -58,13 +58,13 @@ fn lock_unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Conservative XMSS batch cap for integrated/virtual/software GPUs (`32 * 8,192 = 2^18` leaves,
-/// `1,024` level-8 workgroups, ~70M Keccak permutations) to stay well below Windows' 2 s TDR
-/// watchdog even on low-power display GPUs.
+/// `1,024` level-8 workgroups, ~70M Keccak permutations). Calibration can lower this on
+/// slow display GPUs to reduce the risk of exceeding the OS watchdog timeout.
 const MAX_XMSS_BATCH_NODES_CONSERVATIVE: u32 = 32;
 
 /// XMSS batch cap for discrete GPUs (`128 * 8,192 = 2^20` leaves, `4,096` level-8 workgroups,
-/// ~279M Keccak permutations) to amortize per-dispatch wave tails on high-SM cards while remaining
-/// well below 2 s TDR even on entry-level discrete GPUs and WebGPU's 65,535 workgroup limit.
+/// ~279M Keccak permutations) to amortize per-dispatch wave tails on high-SM cards while
+/// remaining below WebGPU's 65,535 workgroup limit.
 const MAX_XMSS_BATCH_NODES_DISCRETE: u32 = 128;
 
 /// Conservative VRF batch cap for integrated/virtual/software GPUs (`16,384 * 1,024 = 2^24` slots,

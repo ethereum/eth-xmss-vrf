@@ -34,14 +34,37 @@ fn kernels(backend: wgpu::Backend) -> impl Iterator<Item = Kernel> {
         .filter(move |kernel| backend == wgpu::Backend::Metal || !matches!(kernel, Kernel::Hybrid(_)))
 }
 
-// Keep the existing watchdog limits. The non-power-of-two option also covers devices
-// where power-of-two dispatches leave many compute units idle in the last wave.
-fn batches(limit: u32) -> &'static [u32] {
-    if limit == MAX_XMSS_BATCH_NODES_DISCRETE {
-        &[32, 42, 64, MAX_XMSS_BATCH_NODES_DISCRETE]
-    } else {
-        &[8, 16, MAX_XMSS_BATCH_NODES_CONSERVATIVE]
-    }
+// A batch of 42 also covers devices where power-of-two dispatches leave many
+// compute units idle in the last wave. Small batches let slow adapters participate.
+fn batches(limit: u32) -> impl DoubleEndedIterator<Item = u32> {
+    [
+        1,
+        2,
+        4,
+        8,
+        16,
+        MAX_XMSS_BATCH_NODES_CONSERVATIVE,
+        42,
+        64,
+        MAX_XMSS_BATCH_NODES_DISCRETE,
+    ]
+    .into_iter()
+    .filter(move |&batch| batch <= limit)
+}
+
+fn trial_limit(limit: u32, elapsed: Duration, count: u32) -> u32 {
+    // One cached subtree is the smallest dispatch. This is a timing estimate,
+    // so the device's hard cap still applies even when the timer reads zero.
+    batches(limit)
+        .rfind(|&batch| elapsed * batch <= MAX_TRIAL * count)
+        .unwrap_or(1)
+}
+
+// Keep the original sweep on fast GPUs. With a low measured limit, compare
+// kernels at that size only to bound the number of long trials.
+fn trial_batches(limit: u32, max: u32) -> impl Iterator<Item = u32> {
+    batches(max)
+        .filter(move |&batch| batch == limit || (limit >= MAX_XMSS_BATCH_NODES_CONSERVATIVE && batch * 4 >= limit))
 }
 
 struct Trial {
@@ -98,10 +121,11 @@ impl GpuKeygen {
                 }
             }
             self.check_device_error()?;
-            return Ok(self.portable.clone());
+            return self.bounded_portable(progress);
         }
 
-        let plan = self.calibrate(progress)?;
+        let portable = self.bounded_portable(progress)?;
+        let plan = self.calibrate(portable, progress)?;
         progress.check_cancelled()?;
         if let Some(path) = path {
             let _ = cache::store(path, plan.kernel, plan.batch);
@@ -145,13 +169,26 @@ impl GpuKeygen {
         Ok((nodes, start.elapsed()))
     }
 
-    fn calibrate(&self, progress: &mut BatchProgress<'_>) -> Result<XmssPlan, Error> {
-        let limit = self.portable.batch;
-        let (reference, _) = self.probe(&self.portable, limit, progress)?;
+    fn bounded_portable(&self, progress: &mut BatchProgress<'_>) -> Result<XmssPlan, Error> {
+        // A full reference batch can itself exceed the watchdog on a slow GPU.
+        // Warm up with one subtree before estimating the cost of larger batches.
+        let (_, first) = self.probe(&self.portable, 1, progress)?;
+        let sample = trial_limit(WARMUP, first, 1);
+        let (_, elapsed) = self.probe(&self.portable, sample, progress)?;
+        Ok(XmssPlan {
+            batch: trial_limit(self.portable.batch, elapsed, sample),
+            ..self.portable.clone()
+        })
+    }
+
+    fn calibrate(&self, portable: XmssPlan, progress: &mut BatchProgress<'_>) -> Result<XmssPlan, Error> {
+        let limit = portable.batch;
+        let (reference, _) = self.probe(&portable, limit, progress)?;
         verify_gpu_nodes("leanXMSS calibration", &reference, progress, |idx| {
             xmss::keygen::cached_subtree_root(&PP, &SEED, 32, (END - limit + idx as u32) << 13)
         })?;
 
+        let count = WARMUP.min(limit);
         let mut trials = Vec::new();
         for kernel in kernels(self.info.backend) {
             progress.check_cancelled()?;
@@ -159,15 +196,16 @@ impl GpuKeygen {
                 continue;
             };
             // Warm up each pipeline before timing. A bad optional kernel is discarded.
-            let (warmup, elapsed) = self.probe(&plan, WARMUP, progress)?;
-            if warmup != reference[reference.len() - WARMUP as usize..] {
+            let (warmup, elapsed) = self.probe(&plan, count, progress)?;
+            if !reference.ends_with(&warmup) {
                 continue;
             }
-            for &batch in batches(limit) {
-                // Skip long submissions on slower drivers before trying the full batch.
-                if kernel != Kernel::Portable && elapsed * batch > MAX_TRIAL * WARMUP {
-                    break;
-                }
+            let max = if kernel == Kernel::Portable {
+                limit
+            } else {
+                trial_limit(limit, elapsed, count)
+            };
+            for batch in trial_batches(limit, max) {
                 trials.push(Trial {
                     plan: XmssPlan { batch, ..plan.clone() },
                     ns_per_node: [0; 3],
@@ -212,7 +250,7 @@ impl GpuKeygen {
         let baseline = baseline.ok_or_else(|| Error::Gpu("leanXMSS portable calibration mismatch".into()))?;
         Ok(match winner(&scores, baseline) {
             Some(index) => trials.swap_remove(index).plan,
-            None => self.portable.clone(),
+            None => portable,
         })
     }
 }
@@ -220,6 +258,25 @@ impl GpuKeygen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trial_sizes_respect_the_warmup_and_device_limits() {
+        let small = MAX_XMSS_BATCH_NODES_CONSERVATIVE;
+        let large = MAX_XMSS_BATCH_NODES_DISCRETE;
+        assert_eq!(trial_limit(large, Duration::ZERO, 4), large);
+        assert_eq!(trial_limit(small, Duration::from_millis(1), 4), small);
+        assert_eq!(trial_limit(large, Duration::from_millis(45), 4), 42);
+        assert_eq!(trial_limit(small, Duration::from_millis(225), 4), 8);
+        assert_eq!(trial_limit(WARMUP, Duration::from_millis(250), 1), 2);
+        assert_eq!(trial_limit(WARMUP, Duration::from_millis(251), 1), 1);
+        assert_eq!(trial_limit(small, MAX_TRIAL * 2, 1), 1);
+        assert!(trial_batches(large, large).eq([32, 42, 64, 128]));
+        assert!(trial_batches(large, 42).eq([32, 42]));
+        assert!(trial_batches(small, small).eq([8, 16, 32]));
+        assert!(trial_batches(8, 8).eq([8]));
+        assert!(trial_batches(8, 4).next().is_none());
+        assert!(trial_batches(1, 1).eq([1]));
+    }
 
     #[test]
     fn hybrid_is_additional_only_on_metal() {
@@ -279,7 +336,7 @@ mod tests {
             return;
         }
         let path = std::env::temp_dir().join(format!("xmss-hybrid-{:016x}.txt", rand::random::<u64>()));
-        let batch = batches(gpu.portable.batch)[0];
+        let batch = gpu.portable.batch;
         cache::store(&path, Kernel::Hybrid(128), batch).unwrap();
         let mut progress = BatchProgress::new(1, KeygenOptions::new()).unwrap();
         let plan = gpu.select_plan(Some(&path), &mut progress).unwrap();
@@ -323,7 +380,8 @@ mod tests {
         let gpu = GpuKeygen::new().unwrap();
         let mut progress = BatchProgress::new(1, KeygenOptions::new()).unwrap();
         let start = Instant::now();
-        let plan = gpu.calibrate(&mut progress).unwrap();
+        let portable = gpu.bounded_portable(&mut progress).unwrap();
+        let plan = gpu.calibrate(portable.clone(), &mut progress).unwrap();
         println!(
             "{} ({}): {:?} x {}, calibration {:.3} s",
             gpu.adapter_name(),
@@ -333,7 +391,7 @@ mod tests {
             start.elapsed().as_secs_f64()
         );
         const COUNT: u32 = 256;
-        let (expected, _) = gpu.probe(&gpu.portable, COUNT, &mut progress).unwrap();
+        let (expected, _) = gpu.probe(&portable, COUNT, &mut progress).unwrap();
         for i in [0, plan.batch - 1, plan.batch, COUNT - 1] {
             let first = (END - COUNT + i) << 13;
             assert_eq!(
@@ -344,7 +402,7 @@ mod tests {
         let mut times = [[Duration::ZERO; 7]; 2];
         for i in 0..7 {
             for path in [i % 2, 1 - (i % 2)] {
-                let (nodes, elapsed) = gpu.probe([&gpu.portable, &plan][path], COUNT, &mut progress).unwrap();
+                let (nodes, elapsed) = gpu.probe([&portable, &plan][path], COUNT, &mut progress).unwrap();
                 assert_eq!(nodes.len(), expected.len());
                 for (idx, node) in nodes.iter().enumerate() {
                     assert_eq!(*node, expected[idx], "mismatch at node {}", END - COUNT + idx as u32);

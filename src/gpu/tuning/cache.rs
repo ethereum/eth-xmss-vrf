@@ -34,7 +34,7 @@ pub(super) fn fingerprint(info: &wgpu::AdapterInfo) -> u64 {
     // Bump the schema for policy changes. Hash changes across Rust versions only cause a miss.
     let mut hash = DefaultHasher::new();
     (
-        "xmss-v2",
+        "xmss-v3",
         env!("CARGO_PKG_VERSION"),
         env::consts::OS,
         env::consts::ARCH,
@@ -67,7 +67,7 @@ pub(super) fn load(path: &Path, limit: u32, backend: wgpu::Backend) -> Option<(K
 
 fn parse(data: &str, limit: u32, backend: wgpu::Backend) -> Option<(Kernel, u32)> {
     for kernel in kernels(backend) {
-        for &batch in batches(limit) {
+        for batch in batches(limit) {
             if data == record(kernel, batch) {
                 return Some((kernel, batch));
             }
@@ -104,7 +104,7 @@ mod tests {
         let large = MAX_XMSS_BATCH_NODES_DISCRETE;
         for limit in [small, large] {
             for kernel in kernels(Metal) {
-                for &batch in batches(limit) {
+                for batch in batches(limit) {
                     assert!(batch != 0 && batch <= limit);
                     let data = record(kernel, batch);
                     assert_eq!(parse(&data, limit, Metal), Some((kernel, batch)));
