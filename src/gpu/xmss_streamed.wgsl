@@ -1,4 +1,4 @@
-// Stream one WOTS+C leaf per thread, then fold 256 level-5 roots per cached node.
+// Stream one WOTS+C leaf per thread, then fold 2,048 level-2 roots per cached node.
 // The host specializes only the first pass. All widths divide 8,192 leaves exactly.
 override LEAVES: u32 = 256u;
 
@@ -135,11 +135,11 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
     init_pp();
     let first = (params.base_node << 13u) + (wg.x * LEAVES);
     shared_nodes[tid] = wots_leaf(first + tid);
-    reduce(tid, first, LEAVES, 0u, 5u);
+    reduce(tid, first, LEAVES, 0u, 2u);
 
-    let roots = LEAVES / 32u;
+    let roots = LEAVES / 4u;
     if (tid < roots) {
-        let root = shared_nodes[tid << 5u];
+        let root = shared_nodes[tid << 2u];
         let base = (wg.x * roots + tid) * 6u;
         for (var i = 0u; i < 3u; i++) {
             out_nodes[base + 2u * i] = root[i].x;
@@ -148,15 +148,34 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
     }
 }
 
-// The first pass always supplies 256 roots for one level-13 node.
-@group(1) @binding(0) var<storage, read> level5_nodes: array<array<vec2<u32>, 3>>;
+// The first pass always supplies 2,048 roots for one level-13 node.
+@group(1) @binding(0) var<storage, read> level2_nodes: array<array<vec2<u32>, 3>>;
 
 @compute @workgroup_size(256)
 fn fold(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) tid: u32) {
     if (wg.x >= params.node_count) { return; }
     init_pp();
     let first = (params.base_node + wg.x) << 13u;
-    shared_nodes[tid] = level5_nodes[wg.x * 256u + tid];
+    // Each thread folds eight adjacent level-2 roots into one level-5 root.
+    // The final eight levels fit in the original 256-entry workgroup array.
+    let base = (wg.x * 256u + tid) * 8u;
+    let global_base = (first >> 2u) + tid * 8u;
+    var stack: array<array<vec2<u32>, 3>, 3>;
+    var cur: array<vec2<u32>, 3>;
+    for (var i = 0u; i < 8u; i++) {
+        cur = level2_nodes[base + i];
+        var height = 0u;
+        var idx = global_base + i;
+        while ((idx & 1u) != 0u && height < 3u) {
+            idx >>= 1u;
+            cur = tree_node(3u + height, idx, stack[height], cur);
+            height++;
+        }
+        if (height < 3u) {
+            stack[height] = cur;
+        }
+    }
+    shared_nodes[tid] = cur;
     reduce(tid, first, 256u, 5u, 13u);
 
     if (tid == 0u) {

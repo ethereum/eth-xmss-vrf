@@ -528,11 +528,11 @@ impl GpuKeygen {
         self.check_device_error()?;
         let batch_cap = count.min(plan.batch as usize);
         let out_buf_bytes = (batch_cap * N) as u64;
-        // The portable pass writes 32 level-8 roots per cached node, the streamed pass 256 level-5 roots.
+        // The portable pass writes 32 level-8 roots per cached node, the streamed pass 2,048 level-2 roots.
         // Both cover 8,192 leaves and store six u32s per intermediate root.
         let (groups_per_node, roots_per_node, nodes_per_fold_group) = match plan.kernel {
             Kernel::Portable => (32, 32, 64),
-            Kernel::Streamed(width) | Kernel::Hybrid(width) => (8_192 / width, 256, 1),
+            Kernel::Streamed(width) | Kernel::Hybrid(width) => (8_192 / width, 2_048, 1),
         };
         let intermediate_bytes = (batch_cap * roots_per_node * 24) as u64;
 
