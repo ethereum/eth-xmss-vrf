@@ -16,7 +16,7 @@ const END: u32 = 1 << 19; // Last probe leaf is u32::MAX.
 const WARMUP: u32 = 4;
 const MAX_TRIAL: Duration = Duration::from_millis(500);
 // Break near-ties in order of increasing workgroups per node.
-const KERNELS: [Kernel; 16] = [
+const KERNELS: [Kernel; 17] = [
     Kernel::Portable,
     Kernel::Streamed(256),
     Kernel::Complemented(256),
@@ -33,13 +33,15 @@ const KERNELS: [Kernel; 16] = [
     Kernel::MulAdd(64),
     Kernel::Paired(64),
     Kernel::Hybrid(64),
+    // On the M2, 128 threads tied 64 and 256 was slower. Time one extra pipeline.
+    Kernel::Indexed(64),
 ];
 
 // Only compile the additional schedules on backends where they have helped.
 // Use the same filter when reading a cached plan.
 fn kernels(backend: wgpu::Backend) -> impl Iterator<Item = Kernel> {
     KERNELS.into_iter().filter(move |kernel| match kernel {
-        Kernel::Hybrid(_) => backend == wgpu::Backend::Metal,
+        Kernel::Hybrid(_) | Kernel::Indexed(_) => backend == wgpu::Backend::Metal,
         Kernel::Paired(_) => backend == wgpu::Backend::Dx12,
         Kernel::MulAdd(_) => backend == wgpu::Backend::Vulkan,
         _ => true,
@@ -355,7 +357,8 @@ mod tests {
         ];
         for backend in [wgpu::Backend::Vulkan, wgpu::Backend::Dx12, wgpu::Backend::Metal] {
             let choices: Vec<_> = kernels(backend).collect();
-            assert_eq!(choices.len(), cross_vendor.len() + 3);
+            let metal = backend == wgpu::Backend::Metal;
+            assert_eq!(choices.len(), cross_vendor.len() + 3 + usize::from(metal));
             assert!(cross_vendor.iter().all(|kernel| choices.contains(kernel)));
             for width in [64, 128, 256] {
                 assert_eq!(
@@ -363,10 +366,8 @@ mod tests {
                     backend == wgpu::Backend::Vulkan
                 );
                 assert_eq!(choices.contains(&Kernel::Paired(width)), backend == wgpu::Backend::Dx12);
-                assert_eq!(
-                    choices.contains(&Kernel::Hybrid(width)),
-                    backend == wgpu::Backend::Metal
-                );
+                assert_eq!(choices.contains(&Kernel::Hybrid(width)), metal);
+                assert_eq!(choices.contains(&Kernel::Indexed(width)), metal && width == 64);
             }
         }
     }
@@ -429,6 +430,15 @@ mod tests {
     }
 
     #[test]
+    fn indexed_permutation_only_changes_the_round_constant_load() {
+        let complemented = include_str!("xmss_complemented.wgsl");
+        let indexed = include_str!("xmss_indexed.wgsl");
+        let load = "vec2<u32>(RC_EVEN[round], RC_ODD[round])";
+        assert!(complemented.contains(load));
+        assert!(indexed.ends_with(&complemented.replace(load, "round_constant(round)")));
+    }
+
+    #[test]
     fn cached_optional_kernels_match_cpu_keygen() {
         let gpu = GpuKeygen::new_allow_software().unwrap();
         if gpu.is_software_adapter() {
@@ -443,6 +453,7 @@ mod tests {
             Kernel::MulAdd(128),
             Kernel::Paired(128),
             Kernel::Hybrid(128),
+            Kernel::Indexed(64),
         ];
         for kernel in kernels(gpu.info.backend).filter(|k| optional.contains(k)) {
             cache::store(&path, kernel, 2).unwrap();
@@ -491,6 +502,9 @@ mod tests {
         if gpu.info.backend == wgpu::Backend::Vulkan {
             assert!(gpu.compile_candidate(Kernel::MulAdd(invalid), 2).is_none());
         }
+        if gpu.info.backend == wgpu::Backend::Metal {
+            assert!(gpu.compile_candidate(Kernel::Indexed(invalid), 2).is_none());
+        }
         assert!(gpu.compile_candidate(Kernel::Paired(invalid), 2).is_none());
         assert!(gpu.compile_candidate(Kernel::Hybrid(invalid), 2).is_none());
         let mut progress = BatchProgress::new(
@@ -503,6 +517,9 @@ mod tests {
             .collect();
         for kernel in KERNELS {
             if matches!(kernel, Kernel::MulAdd(_)) && gpu.info.backend != wgpu::Backend::Vulkan {
+                continue;
+            }
+            if matches!(kernel, Kernel::Indexed(_)) && gpu.info.backend != wgpu::Backend::Metal {
                 continue;
             }
             let plan = gpu.compile_candidate(kernel, 2).expect("XMSS shader");

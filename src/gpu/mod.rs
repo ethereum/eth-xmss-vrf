@@ -27,6 +27,8 @@ const XMSS_WGSL: &str = concat!(
     "\n",
     include_str!("xmss.wgsl")
 );
+// Keep the separator at the start of xmss_single.wgsl. This preserves the
+// original shader bytes and cache keys in both LF and CRLF checkouts.
 const XMSS_STREAMED_WGSL: &str = concat!(
     include_str!("keccak.wgsl"),
     "\n",
@@ -36,6 +38,7 @@ const XMSS_STREAMED_WGSL: &str = concat!(
     "\n",
     include_str!("xmss_streamed_chain.wgsl"),
     "\n",
+    include_str!("xmss_rate.wgsl"),
     include_str!("xmss_single.wgsl"),
     "\n",
     include_str!("xmss_streamed.wgsl")
@@ -50,6 +53,7 @@ const XMSS_COMPLEMENTED_WGSL: &str = concat!(
     "\n",
     include_str!("xmss_complemented_chain.wgsl"),
     "\n",
+    include_str!("xmss_rate.wgsl"),
     include_str!("xmss_single.wgsl"),
     "\n",
     include_str!("xmss_streamed.wgsl")
@@ -64,6 +68,20 @@ const XMSS_MUL_ADD_WGSL: &str = concat!(
     "\n",
     include_str!("xmss_complemented_chain.wgsl"),
     "\n",
+    include_str!("xmss_rate.wgsl"),
+    include_str!("xmss_single.wgsl"),
+    "\n",
+    include_str!("xmss_streamed.wgsl")
+);
+// Metal uses one chain per iteration with indexed lanes and paired round constants.
+const XMSS_INDEXED_WGSL: &str = concat!(
+    include_str!("keccak.wgsl"),
+    "\n",
+    include_str!("xmss_common.wgsl"),
+    "\n",
+    include_str!("xmss_indexed.wgsl"),
+    "\n",
+    include_str!("xmss_complemented_chain.wgsl"),
     include_str!("xmss_single.wgsl"),
     "\n",
     include_str!("xmss_streamed.wgsl")
@@ -92,6 +110,7 @@ const XMSS_HYBRID_WGSL: &str = concat!(
     "\n",
     include_str!("xmss_chain.wgsl"),
     "\n",
+    include_str!("xmss_rate.wgsl"),
     include_str!("xmss_single.wgsl"),
     "\n",
     include_str!("xmss_streamed.wgsl")
@@ -270,6 +289,7 @@ enum Kernel {
     MulAdd(u32),
     Paired(u32),
     Hybrid(u32),
+    Indexed(u32),
 }
 
 #[derive(Clone)]
@@ -295,6 +315,7 @@ impl XmssPlan {
             Kernel::MulAdd(width) => (XMSS_MUL_ADD_WGSL, Some(("LEAVES", f64::from(width)))),
             Kernel::Paired(width) => (XMSS_PAIRED_WGSL, Some(("LEAVES", f64::from(width)))),
             Kernel::Hybrid(width) => (XMSS_HYBRID_WGSL, Some(("LEAVES", f64::from(width)))),
+            Kernel::Indexed(width) => (XMSS_INDEXED_WGSL, Some(("LEAVES", f64::from(width)))),
         };
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("eth-xmss-keygen-shader"),
@@ -618,6 +639,7 @@ impl GpuKeygen {
             | Kernel::Complemented(width)
             | Kernel::MulAdd(width)
             | Kernel::Paired(width)
+            | Kernel::Indexed(width)
             | Kernel::Hybrid(width) => (8_192 / width, 2_048, 1),
         };
         let intermediate_bytes = (batch_cap * roots_per_node * 24) as u64;

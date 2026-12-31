@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use super::{Kernel, batches, kernels};
 use crate::gpu::{
-    XMSS_COMPLEMENTED_WGSL, XMSS_FOLD_WGSL, XMSS_HYBRID_WGSL, XMSS_MUL_ADD_WGSL, XMSS_PAIRED_WGSL, XMSS_STREAMED_WGSL,
-    XMSS_WGSL,
+    XMSS_COMPLEMENTED_WGSL, XMSS_FOLD_WGSL, XMSS_HYBRID_WGSL, XMSS_INDEXED_WGSL, XMSS_MUL_ADD_WGSL, XMSS_PAIRED_WGSL,
+    XMSS_STREAMED_WGSL, XMSS_WGSL,
 };
 
 fn directory() -> Option<PathBuf> {
@@ -51,6 +51,10 @@ pub(super) fn fingerprint(info: &wgpu::AdapterInfo, threads: usize) -> u64 {
         XMSS_HYBRID_WGSL,
     )
         .hash(&mut hash);
+    // Retune only Metal adapters when the indexed candidate changes.
+    if info.backend == wgpu::Backend::Metal {
+        XMSS_INDEXED_WGSL.hash(&mut hash);
+    }
     hash.finish()
 }
 
@@ -61,6 +65,7 @@ fn record(kernel: Kernel, batch: u32) -> String {
         Kernel::Complemented(width) => format!("complemented {width} {batch}\n"),
         Kernel::MulAdd(width) => format!("mul-add {width} {batch}\n"),
         Kernel::Paired(width) => format!("paired {width} {batch}\n"),
+        Kernel::Indexed(width) => format!("indexed {width} {batch}\n"),
         Kernel::Hybrid(width) => format!("hybrid {width} {batch}\n"),
     }
 }
@@ -118,7 +123,7 @@ mod tests {
                     let data = record(kernel, batch);
                     for backend in [Vulkan, Dx12, Metal] {
                         let supported = match kernel {
-                            Kernel::Hybrid(_) => backend == Metal,
+                            Kernel::Hybrid(_) | Kernel::Indexed(_) => backend == Metal,
                             Kernel::Paired(_) => backend == Dx12,
                             Kernel::MulAdd(_) => backend == Vulkan,
                             _ => true,
@@ -139,6 +144,9 @@ mod tests {
             "complemented 64 32\nextra",
             "mul-add 32 85\n",
             "mul-add 256 84\n",
+            "indexed 128 16\n",
+            "indexed 64 3\n",
+            "indexed 64 16\nextra",
             "paired 32 8\n",
             "paired 128 3\n",
             "paired 64 32\nextra",

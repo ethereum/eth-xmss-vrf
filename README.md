@@ -149,9 +149,11 @@ On a miss, it times the portable shader and two streamed WOTS+C variants at 64, 
 threads per first-pass workgroup. One uses the original streamed chain digest. The other
 uses [Keccak lane complementing](https://keccak.team/files/Keccak-implementation-3.2.pdf#page=14)
 to reduce bitwise negations while computing the same 24 rounds. Each backend also tries
-one extra variant at all three widths. Vulkan pairs round constants and uses integer
+a specialized variant at all three widths. Vulkan pairs round constants and uses integer
 multiply-adds for bitwise inversion. DX12 uses indexed state access and two chains per
 iteration. Metal combines the portable chain digest with streamed leaf generation and reduction.
+Metal also tries a 64-thread variant that processes one chain at a time with indexed state
+access, lane complementing and paired round constants.
 Software adapters keep the portable path. Opening a context and running leanVRF skip calibration.
 
 Calibration starts with one public subtree and estimates a batch cap before running the
