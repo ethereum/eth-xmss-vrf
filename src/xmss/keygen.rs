@@ -5,7 +5,7 @@
 //! deterministic surrogate derived from the seed in place of the absent subtree.
 //!
 //! [`SecretKey`] caches its Merkle tree from level 13 up and lazily keeps the most recently used
-//! bottom `2^13` subtree in memory (~328 KiB, ephemeral and never serialized).
+//! bottom `2^13` subtree in memory (~320 KiB, ephemeral and never serialized).
 
 use core::ops::RangeInclusive;
 use std::sync::Mutex;
@@ -24,8 +24,9 @@ use crate::keygen::{BatchProgress, verify_gpu_nodes};
 use crate::keygen::par_fill_vec;
 use crate::{Error, KeygenOptions};
 
-/// A stateful leanXMSS secret key holding the seed, `SK.prf`, public key, and cached upper tree
-/// (from level 13 up).
+/// A stateful leanXMSS secret key holding the seed, `SK.prf`, public key, cached upper tree
+/// (from level 13 up), and a lazy ephemeral cache of the most recently signed bottom `2^13`
+/// subtree (~320 KiB once populated, kept in memory until dropped and never serialized).
 ///
 /// Never sign two different messages at the same leaf index. Dropping wipes secret material, best
 /// effort.
@@ -418,7 +419,8 @@ fn build_merkle(
     base: Vec<Digest>,
 ) -> Vec<Vec<Digest>> {
     debug_assert_eq!(base.len(), 1 << (to - from));
-    let mut levels = vec![base];
+    let mut levels = Vec::with_capacity(to - from + 1);
+    levels.push(base);
     for level in from + 1..=to {
         let below = levels.last().unwrap();
         let first_here = first >> (level - from);
