@@ -47,6 +47,10 @@ when compileOption("threads"):
       elif seedRes.error() != "XMSS secret key is closed":
         ctx.unexpectedErr.store(true)
 
+      let prepRes = ctx.key[].prepareSubtree(uint32(i mod 8))
+      if prepRes.isErr() and prepRes.error() != "XMSS secret key is closed":
+        ctx.unexpectedErr.store(true)
+
       let sigRes = ctx.key[].sign(ctx.message, uint32(i mod 8))
       if sigRes.isOk():
         if not xmssVerify(ctx.expectedPk, ctx.message, sigRes.get()):
@@ -54,7 +58,7 @@ when compileOption("threads"):
       elif sigRes.error() != "XMSS secret key is closed":
         ctx.unexpectedErr.store(true)
 
-      if pkRes.isErr() and seedRes.isErr() and sigRes.isErr():
+      if pkRes.isErr() and seedRes.isErr() and prepRes.isErr() and sigRes.isErr():
         break
 
   proc xmssCloserWorker(ctx: ptr XmssRaceCtx) {.thread.} =
@@ -109,6 +113,9 @@ suite "eth_xmss_vrf":
     check:
       key.leafIndices().expect("range") == (0'u32, 7'u32)
       key.toBytes().expect("seed") == seed
+      key.prepareSubtree(8'u32).isErr()
+      key.prepareSubtree(5'u32).isOk()
+      key.prepareSubtree(5'u32).isOk()
       key.sign(message, 8'u32).isErr()
 
     let
@@ -128,6 +135,7 @@ suite "eth_xmss_vrf":
 
     loaded.close()
     check loaded.publicKey().isErr()
+    check loaded.prepareSubtree(0'u32).isErr()
 
   test "VRF proves, verifies, and reloads from cache":
     let
@@ -247,6 +255,7 @@ suite "eth_xmss_vrf":
     var nilXmss: XmssSecretKey
     nilXmss.close()
     check nilXmss.publicKey().isErr()
+    check nilXmss.prepareSubtree(0'u32).isErr()
 
     var nilVrf: VrfSecretKey
     nilVrf.close()

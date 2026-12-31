@@ -284,6 +284,17 @@ impl XmssSecretKey {
         *self.inner.leaf_indices().end()
     }
 
+    /// Pre-computes and caches the `2^13` bottom subtree containing `leafIndex` in memory.
+    ///
+    /// Optional: `sign` populates the cache lazily if this is never called.
+    #[napi(ts_return_type = "Promise<void>")]
+    pub fn prepare_subtree(&self, leaf_index: f64) -> AsyncTask<XmssPrepareSubtreeTask> {
+        AsyncTask::new(XmssPrepareSubtreeTask {
+            key: self.inner.clone(),
+            leaf_index: uint32(leaf_index, "leafIndex"),
+        })
+    }
+
     /// Resolves to a 2264-byte signature, which starts with `leafIndex`.
     #[napi(ts_return_type = "Promise<Buffer>")]
     pub fn sign(&self, message: Uint8Array, leaf_index: f64) -> AsyncTask<XmssSignTask> {
@@ -291,6 +302,31 @@ impl XmssSecretKey {
             key: self.inner.clone(),
             input: parse_xmss_sign_args(&message, leaf_index),
         })
+    }
+}
+
+pub struct XmssPrepareSubtreeTask {
+    key: Arc<xmss::SecretKey>,
+    leaf_index: Result<u32>,
+}
+
+#[napi]
+impl Task for XmssPrepareSubtreeTask {
+    type Output = ();
+    type JsValue = ();
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        native_work(|| {
+            let leaf_index = match &self.leaf_index {
+                Ok(v) => *v,
+                Err(err) => return Err(Error::new(err.status, err.reason.clone())),
+            };
+            self.key.prepare_subtree(leaf_index).map_err(api_error)
+        })
+    }
+
+    fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
+        Ok(())
     }
 }
 

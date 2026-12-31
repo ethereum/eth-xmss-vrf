@@ -240,6 +240,13 @@ proc leafIndices*(key: XmssSecretKey): Result[(uint32, uint32), string] =
   ?checkStatus(exvXmssSecretKeyLeafIndices(handle, addr first, addr last))
   ok((first, last))
 
+proc prepareSubtree*(key: XmssSecretKey, leafIndex: uint32): Result[void, string] =
+  ## Pre-computes and caches the `2^13` bottom subtree containing `leafIndex` in memory.
+  ## Optional: `sign` populates the cache lazily if this is never called.
+  let handle = ?acquireXmssHandle(key)
+  defer: releaseXmssHandle(key)
+  checkStatus(exvXmssSecretKeyPrepareSubtree(handle, leafIndex))
+
 proc sign*(key: XmssSecretKey, message: XmssMessage, leafIndex: uint32): Result[XmssSignature, string] =
   let handle = ?acquireXmssHandle(key)
   defer: releaseXmssHandle(key)

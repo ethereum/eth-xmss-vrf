@@ -12,8 +12,8 @@ mod cache;
 
 const PP: [u8; 20] = *b"XMSS tuning test pp!";
 const SEED: Seed = *b"Public XMSS GPU calibration seed";
-const END: u32 = 1 << 22; // Last probe leaf is u32::MAX.
-const WARMUP: u32 = 32;
+const END: u32 = 1 << 19; // Last probe leaf is u32::MAX.
+const WARMUP: u32 = 4;
 const MAX_TRIAL: Duration = Duration::from_millis(500);
 // For equal batch sizes, break near-ties in order of increasing workgroups per node.
 const KERNELS: [Kernel; 7] = [
@@ -38,9 +38,9 @@ fn kernels(backend: wgpu::Backend) -> impl Iterator<Item = Kernel> {
 // where power-of-two dispatches leave many compute units idle in the last wave.
 fn batches(limit: u32) -> &'static [u32] {
     if limit == MAX_XMSS_BATCH_NODES_DISCRETE {
-        &[256, 340, 512, MAX_XMSS_BATCH_NODES_DISCRETE]
+        &[32, 42, 64, MAX_XMSS_BATCH_NODES_DISCRETE]
     } else {
-        &[64, 128, MAX_XMSS_BATCH_NODES_CONSERVATIVE]
+        &[8, 16, MAX_XMSS_BATCH_NODES_CONSERVATIVE]
     }
 }
 
@@ -93,7 +93,7 @@ impl GpuKeygen {
                     return Ok(plan);
                 }
                 let (nodes, _) = self.probe(&plan, 1, progress)?;
-                if nodes[0] == xmss::keygen::cached_subtree_root(&PP, &SEED, 32, (END - 1) << 10) {
+                if nodes[0] == xmss::keygen::cached_subtree_root(&PP, &SEED, 32, (END - 1) << 13) {
                     return Ok(plan);
                 }
             }
@@ -149,7 +149,7 @@ impl GpuKeygen {
         let limit = self.portable.batch;
         let (reference, _) = self.probe(&self.portable, limit, progress)?;
         verify_gpu_nodes("leanXMSS calibration", &reference, progress, |idx| {
-            xmss::keygen::cached_subtree_root(&PP, &SEED, 32, (END - limit + idx as u32) << 10)
+            xmss::keygen::cached_subtree_root(&PP, &SEED, 32, (END - limit + idx as u32) << 13)
         })?;
 
         let mut trials = Vec::new();
@@ -307,7 +307,7 @@ mod tests {
         )
         .unwrap();
         let expected: Vec<_> = (END - 3..END)
-            .map(|idx| xmss::keygen::cached_subtree_root(&PP, &SEED, 32, idx << 10))
+            .map(|idx| xmss::keygen::cached_subtree_root(&PP, &SEED, 32, idx << 13))
             .collect();
         for kernel in KERNELS {
             let plan = gpu.compile_candidate(kernel, 2).expect("XMSS shader");
@@ -332,10 +332,10 @@ mod tests {
             plan.batch,
             start.elapsed().as_secs_f64()
         );
-        const COUNT: u32 = 2_048;
+        const COUNT: u32 = 256;
         let (expected, _) = gpu.probe(&gpu.portable, COUNT, &mut progress).unwrap();
         for i in [0, plan.batch - 1, plan.batch, COUNT - 1] {
-            let first = (END - COUNT + i) << 10;
+            let first = (END - COUNT + i) << 13;
             assert_eq!(
                 expected[i as usize],
                 xmss::keygen::cached_subtree_root(&PP, &SEED, 32, first)
@@ -357,7 +357,7 @@ mod tests {
             samples[samples.len() / 2].as_secs_f64() * 1000.0
         });
         println!(
-            "2,048 cached nodes, median of 7: portable {base:.2} ms, selected {chosen:.2} ms, {:.3}x",
+            "{COUNT} cached nodes, median of 7: portable {base:.2} ms, selected {chosen:.2} ms, {:.3}x",
             base / chosen
         );
     }

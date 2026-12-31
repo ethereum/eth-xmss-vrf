@@ -1,5 +1,5 @@
-// Stream one WOTS+C leaf per thread, then fold 256 level-2 roots per cached node.
-// The host specializes only the first pass. All widths divide 1,024 leaves exactly.
+// Stream one WOTS+C leaf per thread, then fold 256 level-5 roots per cached node.
+// The host specializes only the first pass. All widths divide 8,192 leaves exactly.
 override LEAVES: u32 = 256u;
 
 var<workgroup> shared_nodes: array<array<vec2<u32>, 3>, 256>;
@@ -131,15 +131,15 @@ fn reduce(tid: u32, first: u32, width: u32, low: u32, high: u32) {
 
 @compute @workgroup_size(LEAVES)
 fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) tid: u32) {
-    if (wg.x >= (params.node_count * (1024u / LEAVES))) { return; }
+    if (wg.x >= (params.node_count * (8192u / LEAVES))) { return; }
     init_pp();
-    let first = (params.base_node << 10u) + (wg.x * LEAVES);
+    let first = (params.base_node << 13u) + (wg.x * LEAVES);
     shared_nodes[tid] = wots_leaf(first + tid);
-    reduce(tid, first, LEAVES, 0u, 2u);
+    reduce(tid, first, LEAVES, 0u, 5u);
 
-    let roots = LEAVES / 4u;
+    let roots = LEAVES / 32u;
     if (tid < roots) {
-        let root = shared_nodes[tid << 2u];
+        let root = shared_nodes[tid << 5u];
         let base = (wg.x * roots + tid) * 6u;
         for (var i = 0u; i < 3u; i++) {
             out_nodes[base + 2u * i] = root[i].x;
@@ -148,16 +148,16 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
     }
 }
 
-// The first pass always supplies 256 roots for one level-10 node.
-@group(1) @binding(0) var<storage, read> level2_nodes: array<array<vec2<u32>, 3>>;
+// The first pass always supplies 256 roots for one level-13 node.
+@group(1) @binding(0) var<storage, read> level5_nodes: array<array<vec2<u32>, 3>>;
 
 @compute @workgroup_size(256)
 fn fold(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) tid: u32) {
     if (wg.x >= params.node_count) { return; }
     init_pp();
-    let first = (params.base_node + wg.x) << 10u;
-    shared_nodes[tid] = level2_nodes[wg.x * 256u + tid];
-    reduce(tid, first, 256u, 2u, 10u);
+    let first = (params.base_node + wg.x) << 13u;
+    shared_nodes[tid] = level5_nodes[wg.x * 256u + tid];
+    reduce(tid, first, 256u, 5u, 13u);
 
     if (tid == 0u) {
         let root = shared_nodes[0];

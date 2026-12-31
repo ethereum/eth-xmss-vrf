@@ -63,6 +63,7 @@ final class Native {
     private static final MethodHandle XMSS_FROM_CACHE_BYTES = downcall("exv_xmss_secret_key_from_cache_bytes", CACHE_TO_HANDLE);
     private static final MethodHandle XMSS_PUBLIC_KEY = downcall("exv_xmss_secret_key_public_key", HANDLE_TO_BUFFER);
     private static final MethodHandle XMSS_LEAF_INDICES = downcall("exv_xmss_secret_key_leaf_indices", RANGE_OUT);
+    private static final MethodHandle XMSS_PREPARE_SUBTREE = downcall("exv_xmss_secret_key_prepare_subtree", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
     private static final MethodHandle XMSS_SIGN = downcall("exv_xmss_secret_key_sign", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, SIZE, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
     private static final MethodHandle XMSS_DESTROY = downcall("exv_xmss_secret_key_destroy", DESTROY);
     private static final MethodHandle XMSS_VERIFY = downcall("exv_xmss_verify", FunctionDescriptor.of(
@@ -141,6 +142,15 @@ final class Native {
             return new XmssSecretKey.LeafRange(
                 Integer.toUnsignedLong(first.get(ValueLayout.JAVA_INT, 0)),
                 Integer.toUnsignedLong(last.get(ValueLayout.JAVA_INT, 0)));
+        } catch (Throwable err) {
+            throw rethrow(err);
+        }
+    }
+
+    static void xmssPrepareSubtree(MemorySegment key, long leafIndex) {
+        int leaf = requireU32(leafIndex, "leafIndex");
+        try {
+            check((int) XMSS_PREPARE_SUBTREE.invokeExact(key, leaf));
         } catch (Throwable err) {
             throw rethrow(err);
         }

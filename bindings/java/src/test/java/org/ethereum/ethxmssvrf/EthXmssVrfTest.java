@@ -38,6 +38,12 @@ final class EthXmssVrfTest {
             byte[] pk = key.publicKey();
             assertEquals(EthXmssVrf.XMSS_PUBLIC_KEY_LENGTH, pk.length);
 
+            assertThrows(EthXmssVrfException.class, () -> key.prepareSubtree(8));
+            assertThrows(IllegalArgumentException.class, () -> key.prepareSubtree(-1));
+            assertThrows(IllegalArgumentException.class, () -> key.prepareSubtree(1L << 32));
+            key.prepareSubtree(5);
+            key.prepareSubtree(5);
+
             assertThrows(EthXmssVrfException.class, () -> key.sign(message, 8));
 
             byte[] sig = key.sign(message, 5);
@@ -55,10 +61,15 @@ final class EthXmssVrfTest {
             assertFalse(EthXmssVrf.xmssVerify(pk, message, moved));
 
             byte[] cache = key.cacheToBytes();
-            try (XmssSecretKey loaded = XmssSecretKey.fromCacheBytes(seed, pk, cache)) {
+            XmssSecretKey loaded = XmssSecretKey.fromCacheBytes(seed, pk, cache);
+            try {
                 assertArrayEquals(pk, loaded.publicKey());
+                loaded.prepareSubtree(5);
                 assertArrayEquals(sig, loaded.sign(message, 5));
+            } finally {
+                loaded.close();
             }
+            assertThrows(IllegalStateException.class, () -> loaded.prepareSubtree(0));
             assertThrows(EthXmssVrfException.class, () -> XmssSecretKey.fromCacheBytes(seed, pk, Arrays.copyOfRange(cache, 1, cache.length)));
         }
     }

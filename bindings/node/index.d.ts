@@ -51,6 +51,12 @@ export declare class XmssSecretKey {
   get firstLeafIndex(): number
   /** The last leaf index the key signs at: `2^logLifetime - 1`. */
   get lastLeafIndex(): number
+  /**
+   * Pre-computes and caches the `2^13` bottom subtree containing `leafIndex` in memory.
+   *
+   * Optional: `sign` populates the cache lazily if this is never called.
+   */
+  prepareSubtree(leafIndex: number): Promise<void>
   /** Resolves to a 2264-byte signature, which starts with `leafIndex`. */
   sign(message: Uint8Array, leafIndex: number): Promise<Buffer>
 }

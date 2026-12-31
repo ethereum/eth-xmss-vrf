@@ -223,6 +223,19 @@ func (k *XmssSecretKey) LeafIndices() (uint32, uint32, error) {
 	return uint32(first), uint32(last), nil
 }
 
+// PrepareSubtree pre-computes and caches the 2^13 bottom subtree containing leafIndex in memory.
+// It is optional: Sign populates the cache lazily if PrepareSubtree is never called.
+func (k *XmssSecretKey) PrepareSubtree(leafIndex uint32) error {
+	ptr, release, err := k.acquire()
+	if err != nil {
+		return err
+	}
+	defer release()
+	return call(func() C.int32_t {
+		return C.exv_xmss_secret_key_prepare_subtree(ptr, C.uint32_t(leafIndex))
+	})
+}
+
 // Sign signs a 40-byte message at leafIndex, returning a 2264-byte signature.
 func (k *XmssSecretKey) Sign(message XmssMessage, leafIndex uint32) (XmssSignature, error) {
 	var out XmssSignature

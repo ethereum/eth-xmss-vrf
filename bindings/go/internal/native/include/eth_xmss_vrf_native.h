@@ -54,6 +54,9 @@ int32_t exv_xmss_secret_key_from_cache_bytes(const uint8_t *seed, size_t seed_le
 int32_t exv_xmss_secret_key_public_key(const exv_xmss_secret_key *key, exv_buffer *out);
 /* Inclusive leaf index range [first, last]: 0 to 2^log_lifetime - 1. */
 int32_t exv_xmss_secret_key_leaf_indices(const exv_xmss_secret_key *key, uint32_t *first, uint32_t *last);
+/* Pre-computes and caches the 2^13 bottom subtree containing leaf_index in memory (optional; sign
+ * otherwise builds it lazily). Fails if leaf_index is outside the range. */
+int32_t exv_xmss_secret_key_prepare_subtree(const exv_xmss_secret_key *key, uint32_t leaf_index);
 /* 2264-byte signature starting with leaf_index. Fails if leaf_index is outside the range.
  * Caller-managed state: NEVER sign two different messages at the same leaf_index (caches do not
  * store signing history). */

@@ -129,7 +129,7 @@ fn cli_keygen_writes_loadable_cache() {
 #[test]
 fn from_seed_with_options_matches_across_thread_counts() {
     let seed = [0x2a; 32];
-    for b in [4u32, 10, 12] {
+    for b in [4u32, 13, 15] {
         let expected = SecretKey::from_seed(&seed, b).unwrap();
         let expected_pk = expected.public_key();
         let expected_cache = expected.cache_to_bytes();
@@ -149,7 +149,7 @@ fn from_seed_with_options_progress_and_cancellation() {
     let caller_tid = std::thread::current().id();
 
     // Progress is calling-thread-only, strictly monotonic, and finishes at done == total.
-    for (b, threads) in [(4u32, 2usize), (12, 1), (12, 4)] {
+    for (b, threads) in [(4u32, 2usize), (15, 1), (15, 4)] {
         let mut events = Vec::new();
         let opts = KeygenOptions::new()
             .with_threads(NonZeroUsize::new(threads).unwrap())
@@ -160,7 +160,7 @@ fn from_seed_with_options_progress_and_cancellation() {
         let key = SecretKey::from_seed_with_options(&seed, b, opts).unwrap();
         assert_eq!(key.public_key(), SecretKey::from_seed(&seed, b).unwrap().public_key());
         assert!(!events.is_empty());
-        let expected_total = 1u64 << (b as usize).saturating_sub(10);
+        let expected_total = 1u64 << (b as usize).saturating_sub(13);
         let mut prev = 0;
         for &(done, total) in &events {
             assert_eq!(total, expected_total);
@@ -186,7 +186,7 @@ fn from_seed_with_options_progress_and_cancellation() {
             .with_threads(NonZeroUsize::new(threads).unwrap())
             .with_cancel(pre_cancelled.clone())
             .with_progress(|_, _| progress_called = true);
-        let err = SecretKey::from_seed_with_options(&seed, 12, opts).unwrap_err();
+        let err = SecretKey::from_seed_with_options(&seed, 15, opts).unwrap_err();
         assert_eq!(err, Error::Cancelled);
         assert!(!progress_called);
     }
@@ -203,7 +203,7 @@ fn from_seed_with_options_progress_and_cancellation() {
                 seen.push((done, total));
                 token_cb.cancel();
             });
-        let err = SecretKey::from_seed_with_options(&seed, 12, opts).unwrap_err();
+        let err = SecretKey::from_seed_with_options(&seed, 15, opts).unwrap_err();
         assert_eq!(err, Error::Cancelled);
         if threads == 1 {
             assert_eq!(seen, vec![(1, 4)], "expected cancellation at intermediate event");
@@ -220,7 +220,7 @@ fn from_seed_with_options_respects_single_thread() {
             events.push((done, total));
             std::thread::sleep(std::time::Duration::from_millis(60));
         });
-    SecretKey::from_seed_with_options(&[7; 32], 12, opts).unwrap();
+    SecretKey::from_seed_with_options(&[7; 32], 15, opts).unwrap();
     assert_eq!(events, vec![(1, 4), (2, 4), (3, 4), (4, 4)]);
 }
 
@@ -247,12 +247,12 @@ fn cli_keygen_threads_flag_and_validation() {
 
     // XMSS --threads 2 succeeds and matches library output.
     let xmss_dir = dir.join("xmss-t2");
-    let out = run(&["xmss", "keygen", "--out", xmss_dir.to_str().unwrap(), "--b", "11", "--seed-file", seed_arg, "--threads", "2"]);
+    let out = run(&["xmss", "keygen", "--out", xmss_dir.to_str().unwrap(), "--b", "14", "--seed-file", seed_arg, "--threads", "2"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "xmss --threads 2 failed: {stderr}");
     assert!(stderr.contains("up to 2 threads"), "unexpected stderr: {stderr}");
     let pk = PublicKey::from_bytes(&std::fs::read(xmss_dir.join("public_key.bin")).unwrap()).unwrap();
-    assert_eq!(pk, SecretKey::from_seed(&seed, 11).unwrap().public_key());
+    assert_eq!(pk, SecretKey::from_seed(&seed, 14).unwrap().public_key());
 
     // VRF --threads 2 on a multi-chunk range succeeds and matches library output.
     let vrf_dir = dir.join("vrf-t2");

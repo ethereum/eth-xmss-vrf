@@ -4,10 +4,12 @@
 //! A key pruned at `b` has real leaves `0..2^b`. At each level from `b` up to 31, node `1` is a
 //! deterministic surrogate derived from the seed in place of the absent subtree.
 //!
-//! [`SecretKey`] caches its Merkle tree from level 10 up and recomputes the bottom `2^10` subtree
-//! on each signature.
+//! [`SecretKey`] caches its Merkle tree from level 13 up and maintains a lazy 2-slot in-memory
+//! cache of bottom `2^13` subtrees (active + optional pre-warmed next subtree, up to ~640 KiB
+//! total, ephemeral and never serialized).
 
 use core::ops::RangeInclusive;
+use std::sync::Mutex;
 
 use zeroize::Zeroizing;
 
@@ -23,8 +25,12 @@ use crate::keygen::{BatchProgress, verify_gpu_nodes};
 use crate::keygen::par_fill_vec;
 use crate::{Error, KeygenOptions};
 
-/// A stateful leanXMSS secret key holding the seed, `SK.prf`, public key, and cached upper tree
-/// (from level 10 up).
+/// A stateful leanXMSS secret key holding the seed, `SK.prf`, public key, cached upper tree
+/// (from level 13 up), and a lazy 2-slot ephemeral cache of bottom `2^13` subtrees (up to
+/// ~640 KiB once both slots are populated, kept in memory until dropped and never serialized).
+///
+/// Call [`Self::prepare_subtree`] ahead of startup or a `2^13` leaf boundary to warm a slot off
+/// the signing critical path.
 ///
 /// Never sign two different messages at the same leaf index. Dropping wipes secret material, best
 /// effort.
@@ -129,7 +135,7 @@ impl SecretKey {
     }
 
     /// Derives a key over leaf indices `0..2^log_lifetime` (`log_lifetime <= 32`) using the GPU for
-    /// leaf and level-10 subtree generation.
+    /// leaf and level-13 subtree generation.
     ///
     /// Pass `32` ([`LOG_LIFETIME`]) for the full `2^32`-leaf tree; smaller values build a pruned
     /// key with a distinct public key. Never reuse one seed with two different values of
@@ -153,7 +159,7 @@ impl SecretKey {
 
     /// Derives a key over leaf indices `0..2^log_lifetime` (`log_lifetime <= 32`) on the GPU using
     /// custom [`KeygenOptions`] (cooperative cancellation and/or calling-thread progress callback
-    /// checked between GPU batches; `with_threads` applies only if `log_lifetime < 10` falls back
+    /// checked between GPU batches; `with_threads` applies only if `log_lifetime < 13` falls back
     /// to CPU).
     ///
     /// Pass `32` ([`LOG_LIFETIME`]) for the full `2^32`-leaf tree; smaller values build a pruned
@@ -253,13 +259,23 @@ fn leaf_range(log_lifetime: u32) -> Option<RangeInclusive<LeafIndex>> {
 // Cached Merkle tree
 // ---------------------------------------------------------------------------
 
-/// Lowest tree level cached in memory by [`Tree`]: each node covers `2^10` leaves.
-pub(super) const CACHED_LEVEL: usize = 10;
+/// Lowest tree level cached in memory by [`Tree`]: each node covers `2^13` leaves (matching
+/// ERC-8519's level-13 XMSS cache interchange level).
+pub(super) const CACHED_LEVEL: usize = 13;
 
-/// Cached upper tree (`CACHED_LEVEL..=LOG_LIFETIME`) of a key with `2^log_lifetime` leaves.
+/// Cached bottom `2^CACHED_LEVEL` subtree for a single subtree index (`~320 KiB` of public
+/// digests).
+pub(super) struct ActiveSubtree {
+    pub(super) index: u32,
+    pub(super) levels: Vec<Vec<Digest>>,
+}
+
+/// Cached upper tree (`CACHED_LEVEL..=LOG_LIFETIME`) of a key with `2^log_lifetime` leaves, plus
+/// a lazy 2-slot (`[primary, secondary]`) in-memory cache of bottom subtrees.
 pub(super) struct Tree {
     pub(super) log_lifetime: u32,
     pub(super) upper: Vec<Vec<Digest>>,
+    pub(super) subtrees: Mutex<[Option<ActiveSubtree>; 2]>,
 }
 
 impl Tree {
@@ -294,7 +310,7 @@ impl Tree {
         let mut progress = BatchProgress::new(count as u64, options)?;
         let cached = gpu.compute_xmss_cached_level(pp, seed, count, &mut progress)?;
         verify_gpu_nodes("leanXMSS", &cached, &mut progress, |idx| {
-            subtree(pp, seed, log_lifetime, (idx as u32) << CACHED_LEVEL)[CACHED_LEVEL][0]
+            cached_subtree_root(pp, seed, log_lifetime, (idx as u32) << CACHED_LEVEL)
         })?;
         progress.check_cancelled()?;
         let tree = Self::from_cached_level(pp, seed, log_lifetime, cached);
@@ -314,6 +330,7 @@ impl Tree {
         Self {
             log_lifetime,
             upper,
+            subtrees: Mutex::new([None, None]),
         }
     }
 
@@ -407,7 +424,8 @@ fn build_merkle(
     base: Vec<Digest>,
 ) -> Vec<Vec<Digest>> {
     debug_assert_eq!(base.len(), 1 << (to - from));
-    let mut levels = vec![base];
+    let mut levels = Vec::with_capacity(to - from + 1);
+    levels.push(base);
     for level in from + 1..=to {
         let below = levels.last().unwrap();
         let first_here = first >> (level - from);

@@ -48,6 +48,8 @@ def test_xmss_signs_and_verifies_across_range():
 
     for outside in (8, 2**32 - 1):
         with pytest.raises(ValueError):
+            key.prepare_subtree(outside)
+        with pytest.raises(ValueError):
             key.sign(MESSAGE, outside)
 
     with pytest.raises(ValueError):
@@ -56,7 +58,32 @@ def test_xmss_signs_and_verifies_across_range():
     with pytest.raises(OverflowError):
         exv.XmssSecretKey.from_seed(b"\x01" * 32, 2**32)
     with pytest.raises(OverflowError):
+        key.prepare_subtree(-1)
+    with pytest.raises(OverflowError):
+        key.prepare_subtree(2**32)
+    with pytest.raises(OverflowError):
         key.sign(MESSAGE, -1)
+
+
+def test_xmss_prepare_subtree():
+    seed = b"\x05" * exv.SEED_LEN
+    key = exv.XmssSecretKey.from_seed(seed, 4)
+    cache_before = key.cache_to_bytes()
+
+    assert key.prepare_subtree(0) is None
+    assert key.prepare_subtree(0) is None
+    assert key.prepare_subtree(15) is None
+    assert key.cache_to_bytes() == cache_before
+
+    signature = key.sign(MESSAGE, 15)
+    assert exv.xmss_verify(key.public_key, MESSAGE, signature) is True
+
+    for outside in (16, 2**32 - 1):
+        with pytest.raises(ValueError):
+            key.prepare_subtree(outside)
+    for bad in (-1, 2**32):
+        with pytest.raises(OverflowError):
+            key.prepare_subtree(bad)
 
 
 def test_xmss_secret_key_round_trips_through_bytes_and_cache():
@@ -256,9 +283,9 @@ def test_from_seed_progress_survives_slow_callback():
             time.sleep(0.06)
 
     xmss_key = exv.XmssSecretKey.from_seed(
-        b"\x07" * exv.SEED_LEN, 12, threads=1, on_progress=on_xmss
+        b"\x07" * exv.SEED_LEN, 15, threads=1, on_progress=on_xmss
     )
-    assert xmss_key.public_key == exv.XmssSecretKey.from_seed(b"\x07" * exv.SEED_LEN, 12).public_key
+    assert xmss_key.public_key == exv.XmssSecretKey.from_seed(b"\x07" * exv.SEED_LEN, 15).public_key
     _assert_monotonic_progress(xmss_events, 4)
 
     vrf_events: list[tuple[int, int]] = []
@@ -323,7 +350,7 @@ def _assert_monotonic_progress(events: list[tuple[int, int]], expected_total: in
 @pytest.mark.parametrize(
     ("scheme", "small", "medium", "totals", "invalid"),
     [
-        ("xmss", (4,), (12,), (1, 4), (33,)),
+        ("xmss", (4,), (15,), (1, 4), (33,)),
         ("vrf", (100, 199), (0, 524_287), (7, 512), (5, 4)),
     ],
 )

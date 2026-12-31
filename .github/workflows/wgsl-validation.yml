@@ -1,0 +1,19 @@
+name: WGSL validation
+
+on:
+  pull_request:
+    paths: ['src/gpu/*.wgsl', 'src/gpu/mod.rs', '.github/scripts/wgsl-validation/**', '.github/workflows/wgsl-validation.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  tint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm ci --prefix .github/scripts/wgsl-validation --ignore-scripts --no-audit --no-fund
+      - name: Validate shaders with Tint
+        run: node .github/scripts/wgsl-validation/validate.mjs

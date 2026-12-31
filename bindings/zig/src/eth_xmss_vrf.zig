@@ -91,6 +91,12 @@ pub const XmssSecretKey = struct {
         return .{ .first = first, .last = last };
     }
 
+    /// Pre-computes and caches the 2^13 bottom subtree containing `leaf_index` in memory.
+    /// Optional: `sign` populates the cache lazily if this is never called.
+    pub fn prepareSubtree(self: *const XmssSecretKey, leaf_index: u32) Error!void {
+        try checkStatus(c.exv_xmss_secret_key_prepare_subtree(self.handle, leaf_index));
+    }
+
     /// Signs `message` at `leaf_index`. State tracking is caller-managed: NEVER sign two different
     /// messages at the same `leaf_index` (caches do not store signing history).
     pub fn sign(self: *const XmssSecretKey, message: XmssMessage, leaf_index: u32) Error!XmssSignature {

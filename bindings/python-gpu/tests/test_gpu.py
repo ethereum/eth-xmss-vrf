@@ -84,7 +84,7 @@ def test_gpu_keygen_and_validation(tmp_path):
     assert not list(tmp_path.iterdir())
 
     # XMSS keygen + argument validation
-    for log_lifetime in (0, 4, 10):
+    for log_lifetime in (0, 4, 13):
         pk, cache = gpu.xmss_keygen(seed, log_lifetime)
         assert isinstance(pk, bytes) and len(pk) == exv_gpu.XMSS_PUBLIC_KEY_LEN
         assert isinstance(cache, bytes) and len(cache) > 0
@@ -95,7 +95,7 @@ def test_gpu_keygen_and_validation(tmp_path):
         (tuning_file,) = tmp_path.glob("xmss-*.txt")
         stamp = tuning_file.stat().st_mtime_ns
         # A new context should reuse the record without rewriting it.
-        assert exv_gpu.GpuKeygen().xmss_keygen(seed, 10) == (pk, cache)
+        assert exv_gpu.GpuKeygen().xmss_keygen(seed, 13) == (pk, cache)
         assert tuning_file.stat().st_mtime_ns == stamp
 
     with pytest.raises(ValueError, match="seed must be exactly 32 bytes"):
@@ -120,7 +120,7 @@ def test_gpu_keygen_and_validation(tmp_path):
     xmss_events: list[tuple[int, int]] = []
     gpu.xmss_keygen(
         seed,
-        10,
+        13,
         on_progress=lambda done, total: (
             assert_eq(threading.get_ident(), caller_tid),
             xmss_events.append((done, total)),
@@ -143,7 +143,7 @@ def test_gpu_keygen_and_validation(tmp_path):
     pre_cancel = threading.Event()
     pre_cancel.set()
     with pytest.raises(exv_gpu.KeygenCancelledError):
-        gpu.xmss_keygen(seed, 10, cancel=pre_cancel)
+        gpu.xmss_keygen(seed, 13, cancel=pre_cancel)
     with pytest.raises(exv_gpu.KeygenCancelledError):
         gpu.vrf_keygen(seed, 0, (1 << 19) - 1, cancel=pre_cancel)
     # Parameter validation takes precedence over pre-set cancellation.
@@ -187,7 +187,7 @@ def test_gpu_keygen_and_validation(tmp_path):
             lambda d, t: _async_gen(d, t),
         ):
             with pytest.raises(TypeError, match="must not return an awaitable"):
-                gpu.xmss_keygen(seed, 10, on_progress=bad_ret)  # type: ignore[arg-type]
+                gpu.xmss_keygen(seed, 13, on_progress=bad_ret)  # type: ignore[arg-type]
         with pytest.raises(TypeError, match="must not return an awaitable"):
             gpu.vrf_keygen(seed, 0, (1 << 19) - 1, on_progress=lambda d, t: _async_progress(d, t))
         gc.collect()
@@ -196,23 +196,23 @@ def test_gpu_keygen_and_validation(tmp_path):
     )
 
     with pytest.raises(TypeError, match="must not return an awaitable"):
-        gpu.xmss_keygen(seed, 10, on_progress=lambda d, t: _CustomAwaitable())
+        gpu.xmss_keygen(seed, 13, on_progress=lambda d, t: _CustomAwaitable())
     # Ordinary non-None return values (e.g. tqdm.update()) remain allowed.
     gpu.xmss_keygen(seed, 4, on_progress=lambda d, t: True)
     gpu.vrf_keygen(seed, 0, 10, on_progress=lambda d, t: 1)
     with pytest.raises(TypeError, match="cancel must expose a callable is_set"):
         gpu.vrf_keygen(seed, 0, 10, cancel=123)  # type: ignore[arg-type]
     with pytest.raises(RuntimeError, match="callback boom"):
-        gpu.xmss_keygen(seed, 10, on_progress=lambda _d, _t: (_ for _ in ()).throw(RuntimeError("callback boom")))
+        gpu.xmss_keygen(seed, 13, on_progress=lambda _d, _t: (_ for _ in ()).throw(RuntimeError("callback boom")))
 
     # Concurrent XMSS + VRF calls sharing one GpuKeygen instance
     seed2 = b"\x5c" * exv_gpu.SEED_LEN
     with ThreadPoolExecutor(max_workers=2) as pool:
-        f_xmss = pool.submit(gpu.xmss_keygen, seed, 10)
+        f_xmss = pool.submit(gpu.xmss_keygen, seed, 13)
         f_vrf = pool.submit(gpu.vrf_keygen, seed2, 0, (1 << 19) - 1)
         conc_xmss = f_xmss.result()
         conc_vrf = f_vrf.result()
-    assert conc_xmss == gpu.xmss_keygen(seed, 10)
+    assert conc_xmss == gpu.xmss_keygen(seed, 13)
     assert conc_vrf == gpu.vrf_keygen(seed2, 0, (1 << 19) - 1)
 
     with pytest.raises(ValueError, match="seed must be exactly 32 bytes"):
@@ -238,7 +238,7 @@ def test_cross_package_interop():
 
     # Cross-package XMSS interop
     message = b"\x42" * exv.XMSS_MESSAGE_LEN
-    for log_lifetime in (0, 4, 10):
+    for log_lifetime in (0, 4, 13):
         pk, cache = gpu.xmss_keygen(seed, log_lifetime)
         cpu_sk = exv.XmssSecretKey.from_seed(seed, log_lifetime)
         assert pk == cpu_sk.public_key

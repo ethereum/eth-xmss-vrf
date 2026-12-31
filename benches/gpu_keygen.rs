@@ -14,11 +14,11 @@ fn main() {
 
     println!("\nleanXMSS:");
     // Warmup
-    black_box(xmss::SecretKey::from_seed_gpu(&gpu, &seed, 12).unwrap());
+    black_box(xmss::SecretKey::from_seed_gpu(&gpu, &seed, 13).unwrap());
 
-    for b in [12u32, 14, 16, 18, 20, 22, 24] {
+    for b in [13u32, 14, 16, 18, 20, 22, 24] {
         let iters = match b {
-            12 | 14 => 5,
+            13 | 14 => 5,
             16 | 18 => 3,
             20 => 2,
             _ => 1,

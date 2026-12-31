@@ -15,7 +15,7 @@
 from std/os import parentDir, `/`, fileExists
 
 const
-  ethXmssVrfVersion = "0.5.0" # x-release-please-version
+  ethXmssVrfVersion = "0.7.0" # x-release-please-version
   ethXmssVrfNativeDir {.strdefine.} = ""
   ethXmssVrfNativeUrl {.strdefine, used.} =
     "https://github.com/ethereum/eth-xmss-vrf/releases/download/v" & ethXmssVrfVersion
@@ -153,6 +153,8 @@ proc exvXmssSecretKeyPublicKey*(key: ptr ExvXmssSecretKey, output: ptr ExvBuffer
   importc: "exv_xmss_secret_key_public_key", header: exvHeader.}
 proc exvXmssSecretKeyLeafIndices*(key: ptr ExvXmssSecretKey, first, last: ptr uint32): int32 {.
   importc: "exv_xmss_secret_key_leaf_indices", header: exvHeader.}
+proc exvXmssSecretKeyPrepareSubtree*(key: ptr ExvXmssSecretKey, leafIndex: uint32): int32 {.
+  importc: "exv_xmss_secret_key_prepare_subtree", header: exvHeader.}
 proc exvXmssSecretKeySign*(
   key: ptr ExvXmssSecretKey, message: ptr byte, messageLen: csize_t, leafIndex: uint32,
   output: ptr ExvBuffer): int32 {.

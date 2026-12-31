@@ -43,7 +43,7 @@ fn pruned_is_the_specifications_key() {
             log_lifetime: LOG_LIFETIME as u32 + 1
         }
     );
-    // `b = 11`, two nodes at the cached level. Checked against an independent implementation of the specification.
+    // `b = 11`, pinned against an independent implementation of the specification.
     let pk = pruned(&seed, 11).public_key().to_bytes();
     let pinned = "3c5d7a8eb0e41f036aed1ec76e185e723f21e830e9e506e18562281c6583b70c4f58673ca9ad16a4";
     assert_eq!(pk[..], unhex(pinned)[..]);
@@ -86,7 +86,7 @@ fn verifies_and_binds(pk: &PublicKey, message: &Message, signature: &Signature) 
 #[test]
 fn signatures_verify_and_bind() {
     let message = test_message();
-    for b in [0, 1, 2, 10, 11] {
+    for b in [0, 1, 2, 12, 13, 14] {
         let sk = pruned(&[b as u8; SEED_LEN], b);
         let last = (1 << b) - 1;
         for e in [0, last / 2, last] {
@@ -142,8 +142,8 @@ fn public_keys_are_ordered_as_their_bytes() {
 #[test]
 fn cache_round_trip() {
     let seed = [2; SEED_LEN];
-    let leaf_indices = 0..=4095;
-    let sk = pruned(&seed, 12);
+    let leaf_indices = 0..=32767;
+    let sk = pruned(&seed, 15);
     assert_eq!(sk.leaf_indices(), leaf_indices);
     let pk = sk.public_key();
     let bytes = sk.cache_to_bytes();
@@ -151,7 +151,7 @@ fn cache_round_trip() {
     assert_eq!(loaded.public_key(), pk);
     assert_eq!(loaded.leaf_indices(), leaf_indices);
     assert_eq!(loaded.cache_to_bytes(), bytes);
-    for leaf_index in [0, 2047, 4095] {
+    for leaf_index in [0, 16383, 32767] {
         assert_eq!(
             loaded.sign(&test_message(), leaf_index).unwrap(),
             sk.sign(&test_message(), leaf_index).unwrap()
@@ -188,11 +188,11 @@ fn cache_round_trip() {
             "byte {at}"
         );
     }
-    // Leaf indices that aren't `0..=2^b - 1`: `0..=2^13 - 2` (same number of one bits as `2^12 - 1`), swapped ends,
+    // Leaf indices that aren't `0..=2^b - 1`: `0..=2^16 - 2` (same number of one bits as `2^15 - 1`), swapped ends,
     // `0..=2^32 - 1`.
     let not_pruned = [
         &0u32.to_le_bytes()[..],
-        &0x1FFEu32.to_le_bytes(),
+        &0xFFFEu32.to_le_bytes(),
         &bytes[8..],
     ]
     .concat();
@@ -211,7 +211,7 @@ fn cache_round_trip() {
         Error::InvalidCache
     );
     // Another key's cache.
-    let other_pk = pruned(&[9; 32], 12).public_key();
+    let other_pk = pruned(&[9; 32], 15).public_key();
     assert_eq!(
         SecretKey::from_cache_bytes(&seed, &other_pk, &bytes).unwrap_err(),
         Error::InvalidCache

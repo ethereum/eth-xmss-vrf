@@ -72,6 +72,7 @@ fn native_abi_xmss_signs_and_verifies() {
 
         let mut buffer = ExvBuffer::default();
         for outside in [8, u32::MAX] {
+            assert_eq!(exv_xmss_secret_key_prepare_subtree(key, outside), ERROR);
             assert_eq!(
                 exv_xmss_secret_key_sign(
                     key,
@@ -83,6 +84,9 @@ fn native_abi_xmss_signs_and_verifies() {
                 ERROR
             );
         }
+
+        assert_eq!(exv_xmss_secret_key_prepare_subtree(key, 5), OK);
+        assert_eq!(exv_xmss_secret_key_prepare_subtree(key, 5), OK);
 
         assert_eq!(
             exv_xmss_secret_key_sign(key, message.as_ptr(), message.len(), 5, &mut buffer),
@@ -273,6 +277,7 @@ fn native_abi_verifies_known_answer_and_rejects_bad_arguments() {
 
         assert_eq!(exv_xmss_secret_key_to_bytes(ptr::null_mut(), ptr::null_mut()), ERROR);
         assert_eq!(exv_xmss_secret_key_leaf_indices(ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), ERROR);
+        assert_eq!(exv_xmss_secret_key_prepare_subtree(ptr::null(), 0), ERROR);
         assert_eq!(exv_vrf_secret_key_slots(ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), ERROR);
         exv_xmss_secret_key_destroy(ptr::null_mut());
         exv_vrf_secret_key_destroy(ptr::null_mut());
