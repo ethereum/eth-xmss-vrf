@@ -4,10 +4,11 @@
 //! A key pruned at `b` has real leaves `0..2^b`. At each level from `b` up to 31, node `1` is a
 //! deterministic surrogate derived from the seed in place of the absent subtree.
 //!
-//! [`SecretKey`] caches its Merkle tree from level 13 up and recomputes the bottom `2^13` subtree
-//! on each signature.
+//! [`SecretKey`] caches its Merkle tree from level 13 up and lazily keeps the most recently used
+//! bottom `2^13` subtree in memory (~328 KiB, ephemeral and never serialized).
 
 use core::ops::RangeInclusive;
+use std::sync::Mutex;
 
 use zeroize::Zeroizing;
 
@@ -257,10 +258,18 @@ fn leaf_range(log_lifetime: u32) -> Option<RangeInclusive<LeafIndex>> {
 /// ERC-8519's level-13 XMSS cache interchange level).
 pub(super) const CACHED_LEVEL: usize = 13;
 
-/// Cached upper tree (`CACHED_LEVEL..=LOG_LIFETIME`) of a key with `2^log_lifetime` leaves.
+/// Cached bottom `2^CACHED_LEVEL` subtree for the most recently signed subtree index.
+pub(super) struct ActiveSubtree {
+    pub(super) index: u32,
+    pub(super) levels: Vec<Vec<Digest>>,
+}
+
+/// Cached upper tree (`CACHED_LEVEL..=LOG_LIFETIME`) of a key with `2^log_lifetime` leaves, plus
+/// a lazy in-memory cache of the most recently used bottom subtree.
 pub(super) struct Tree {
     pub(super) log_lifetime: u32,
     pub(super) upper: Vec<Vec<Digest>>,
+    pub(super) active_subtree: Mutex<Option<ActiveSubtree>>,
 }
 
 impl Tree {
@@ -315,6 +324,7 @@ impl Tree {
         Self {
             log_lifetime,
             upper,
+            active_subtree: Mutex::new(None),
         }
     }
 

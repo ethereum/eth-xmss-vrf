@@ -2,7 +2,7 @@
 //! (requires `std`).
 
 use super::keygen::{
-    CACHED_LEVEL, SecretKey, SkPrf, Tree, above, subtree, surrogate, wots_secrets,
+    ActiveSubtree, CACHED_LEVEL, SecretKey, SkPrf, Tree, above, subtree, surrogate, wots_secrets,
 };
 use super::primitives::{DIGEST_INPUT_LEN, FRAME, chain, codeword, digest_input, truncate};
 use super::verify::Signature;
@@ -148,26 +148,48 @@ fn wots_open(
 
 impl Tree {
     /// Authentication path for `leaf` (32 siblings, bottom-up).
+    ///
+    /// Lazily caches the bottom `2^CACHED_LEVEL` subtree containing `leaf` in memory so subsequent
+    /// signatures in the same subtree reuse it without recomputing `2^13` leaves.
     fn path(
         &self,
         pp: &PublicParam,
         seed: &Seed,
         leaf: LeafIndex,
     ) -> [Digest; LOG_LIFETIME] {
-        let lower = subtree(pp, seed, self.log_lifetime, leaf);
-        core::array::from_fn(|level| {
+        let subtree_idx = above(leaf, CACHED_LEVEL);
+        let mut cache = self
+            .active_subtree
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cache
+            .as_ref()
+            .is_some_and(|entry| entry.index != subtree_idx)
+        {
+            // Drop the previous subtree before allocating the replacement to keep peak RAM at 1x.
+            *cache = None;
+        }
+        let lower = &cache
+            .get_or_insert_with(|| ActiveSubtree {
+                index: subtree_idx,
+                levels: subtree(pp, seed, self.log_lifetime, leaf),
+            })
+            .levels;
+        let path = core::array::from_fn(|level| {
             if level >= self.log_lifetime as usize {
                 debug_assert_eq!(above(leaf, level), 0);
                 return surrogate(pp, seed, level);
             }
             let sibling = above(leaf, level) ^ 1;
             if level < CACHED_LEVEL {
-                let first = above(leaf, CACHED_LEVEL) << (CACHED_LEVEL - level);
+                let first = subtree_idx << (CACHED_LEVEL - level);
                 lower[level][(sibling - first) as usize]
             } else {
                 self.upper[level - CACHED_LEVEL][sibling as usize]
             }
-        })
+        });
+        drop(cache);
+        path
     }
 }
 
@@ -632,5 +654,143 @@ mod tests {
             (15.9..16.9).contains(&bits),
             "grinding cost moved: {bits:.2} bits"
         );
+    }
+
+    #[test]
+    fn active_subtree_cache_reuses_and_evicts() {
+        let seed = [0x42; SEED_LEN];
+        let message = [0x77; MESSAGE_LEN];
+        // b = 14 spans two bottom subtrees: index 0 (0..8192) and index 1 (8192..16384).
+        let sk = SecretKey::from_seed(&seed, 14).unwrap();
+        let pk = sk.public_key();
+        let cache_before = sk.cache_to_bytes();
+
+        // Lazy: unpopulated until the first signature.
+        assert!(sk.tree.active_subtree.lock().unwrap().is_none());
+
+        // First sign in subtree 0 populates cache slot for index 0.
+        let sig0 = sk.sign(&message, 0).unwrap();
+        pk.verify(&message, &sig0).unwrap();
+        let ptr0 = {
+            let guard = sk.tree.active_subtree.lock().unwrap();
+            let entry = guard.as_ref().expect("subtree 0 cached");
+            assert_eq!(entry.index, 0);
+            entry.levels[0].as_ptr()
+        };
+
+        // Subsequent signs in subtree 0 reuse the exact cached allocation.
+        for leaf in [1, 4096, 8191] {
+            let sig = sk.sign(&message, leaf).unwrap();
+            pk.verify(&message, &sig).unwrap();
+            let guard = sk.tree.active_subtree.lock().unwrap();
+            let entry = guard.as_ref().expect("subtree 0 still cached");
+            assert_eq!(entry.index, 0);
+            assert_eq!(
+                entry.levels[0].as_ptr(),
+                ptr0,
+                "leaf {leaf} should reuse cached subtree 0"
+            );
+        }
+
+        // Crossing into subtree 1 evicts subtree 0 and caches index 1.
+        let sig_sub1 = sk.sign(&message, 8192).unwrap();
+        pk.verify(&message, &sig_sub1).unwrap();
+        let ptr1 = {
+            let guard = sk.tree.active_subtree.lock().unwrap();
+            let entry = guard.as_ref().expect("subtree 1 cached");
+            assert_eq!(entry.index, 1);
+            entry.levels[0].as_ptr()
+        };
+
+        let sig_last = sk.sign(&message, 16383).unwrap();
+        pk.verify(&message, &sig_last).unwrap();
+        {
+            let guard = sk.tree.active_subtree.lock().unwrap();
+            let entry = guard.as_ref().expect("subtree 1 still cached");
+            assert_eq!(entry.index, 1);
+            assert_eq!(
+                entry.levels[0].as_ptr(),
+                ptr1,
+                "leaf 16383 should reuse cached subtree 1"
+            );
+        }
+
+        // Stepping back to subtree 0 rebuilds index 0 and matches the original signature.
+        let sig0_again = sk.sign(&message, 0).unwrap();
+        assert_eq!(sig0_again, sig0);
+        assert_eq!(sk.tree.active_subtree.lock().unwrap().as_ref().unwrap().index, 0);
+
+        // Ephemeral active subtree is never serialized into `cache_to_bytes`.
+        assert_eq!(sk.cache_to_bytes(), cache_before);
+
+        // Reloading from cache starts empty and produces identical signatures across subtrees.
+        let reloaded = SecretKey::from_cache_bytes(&seed, &pk, &cache_before).unwrap();
+        assert!(reloaded.tree.active_subtree.lock().unwrap().is_none());
+        assert_eq!(reloaded.sign(&message, 8192).unwrap(), sig_sub1);
+        assert_eq!(reloaded.sign(&message, 0).unwrap(), sig0);
+    }
+
+    #[test]
+    fn active_subtree_cache_pruned_small_tree() {
+        let seed = [0x24; SEED_LEN];
+        let message = [0x19; MESSAGE_LEN];
+        let sk = SecretKey::from_seed(&seed, 4).unwrap();
+        let pk = sk.public_key();
+        assert!(sk.tree.active_subtree.lock().unwrap().is_none());
+
+        let sig0 = sk.sign(&message, 0).unwrap();
+        pk.verify(&message, &sig0).unwrap();
+        let ptr = {
+            let guard = sk.tree.active_subtree.lock().unwrap();
+            let entry = guard.as_ref().unwrap();
+            assert_eq!(entry.index, 0);
+            assert_eq!(entry.levels[0].len(), 1 << 4);
+            entry.levels[0].as_ptr()
+        };
+
+        for leaf in [1, 7, 15] {
+            let sig = sk.sign(&message, leaf).unwrap();
+            pk.verify(&message, &sig).unwrap();
+            let guard = sk.tree.active_subtree.lock().unwrap();
+            assert_eq!(guard.as_ref().unwrap().levels[0].as_ptr(), ptr);
+        }
+    }
+
+    #[test]
+    fn active_subtree_cache_concurrent_signing() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<SecretKey>();
+
+        let seed = [0x55; SEED_LEN];
+        let message = [0xAA; MESSAGE_LEN];
+        let sk = SecretKey::from_seed(&seed, 14).unwrap();
+        let pk = sk.public_key();
+
+        // Four threads sign concurrently within and across subtrees 0 and 1.
+        let batches: [&[LeafIndex]; 4] = [
+            &[0, 1, 2, 8191],
+            &[10, 11, 12, 8190],
+            &[8192, 8193, 8194, 16383],
+            &[8200, 8201, 5, 16000],
+        ];
+        std::thread::scope(|s| {
+            let handles: Vec<_> = batches
+                .iter()
+                .map(|&leaves| {
+                    let sk = &sk;
+                    s.spawn(move || {
+                        leaves
+                            .iter()
+                            .map(|&leaf| sk.sign(&message, leaf).unwrap())
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            for handle in handles {
+                for sig in handle.join().unwrap() {
+                    pk.verify(&message, &sig).unwrap();
+                }
+            }
+        });
     }
 }

@@ -96,12 +96,23 @@ fn main() {
     });
 
     let mut leaf = 0u32;
-    bench("xmss sign (b=13)", 5, 50, || {
+    bench("xmss sign warm (b=13, cached)", 5, 200, || {
         let sig = black_box(&sk13)
             .sign(black_box(&message), leaf & 8191)
             .unwrap();
         black_box(sig);
         leaf = leaf.wrapping_add(1);
+    });
+
+    let sk14 = xmss::SecretKey::from_seed(&seed, 14).unwrap();
+    let mut subtree_toggle = 0u32;
+    bench("xmss sign cold (b=14, subtree miss)", 1, 10, || {
+        let leaf = ((subtree_toggle & 1) << 13) | ((subtree_toggle >> 1) & 8191);
+        let sig = black_box(&sk14)
+            .sign(black_box(&message), leaf)
+            .unwrap();
+        black_box(sig);
+        subtree_toggle = subtree_toggle.wrapping_add(1);
     });
 
     let sig = sk13.sign(&message, 0).unwrap();
