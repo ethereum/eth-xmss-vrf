@@ -65,6 +65,17 @@ public final class XmssSecretKey implements AutoCloseable {
         return leafRange.last();
     }
 
+    /**
+     * Pre-computes and caches the {@code 2^13} bottom subtree containing {@code leafIndex} in
+     * memory. Optional: {@link #sign(byte[], long)} populates the cache lazily if this is never
+     * called.
+     */
+    public void prepareSubtree(long leafIndex) {
+        try (NativeHandle.Borrow borrowed = handle.borrow()) {
+            Native.xmssPrepareSubtree(borrowed.pointer(), leafIndex);
+        }
+    }
+
     public byte[] sign(byte[] message, long leafIndex) {
         Native.requireLength(message, Native.XMSS_MESSAGE_LENGTH, "message");
         try (NativeHandle.Borrow borrowed = handle.borrow()) {

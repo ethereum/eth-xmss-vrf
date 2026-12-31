@@ -347,6 +347,16 @@ impl PyXmssSecretKey {
         self.inner.leaf_indices().into_inner()
     }
 
+    /// Pre-computes and caches the `2^13` bottom subtree containing `leaf_index` in memory.
+    ///
+    /// Optional: `sign` populates the cache lazily if this is never called. Call ahead of startup
+    /// or before crossing a `2^13` leaf boundary to move the subtree build off the signing path.
+    /// No-op if the subtree is already cached; raises `ValueError` if `leaf_index` is outside the
+    /// key's range.
+    fn prepare_subtree(&self, py: Python<'_>, leaf_index: xmss::LeafIndex) -> PyResult<()> {
+        native(py, || self.inner.prepare_subtree(leaf_index))?.map_err(api_error)
+    }
+
     /// Signs a 40-byte message at `leaf_index`, returning a 2264-byte signature.
     fn sign<'py>(
         &self,

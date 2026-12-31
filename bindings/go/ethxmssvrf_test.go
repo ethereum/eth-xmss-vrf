@@ -61,6 +61,16 @@ func TestXmssSignsAndVerifiesAcrossRange(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := key.PrepareSubtree(8); err == nil {
+		t.Fatal("expected error preparing subtree outside range")
+	}
+	if err := key.PrepareSubtree(5); err != nil {
+		t.Fatalf("PrepareSubtree(5) failed: %v", err)
+	}
+	if err := key.PrepareSubtree(5); err != nil {
+		t.Fatalf("idempotent PrepareSubtree(5) failed: %v", err)
+	}
+
 	if _, err := key.Sign(message, 8); err == nil {
 		t.Fatal("expected error signing outside range")
 	}
@@ -113,6 +123,13 @@ func TestXmssSignsAndVerifiesAcrossRange(t *testing.T) {
 	}
 	if _, err := loaded.PublicKey(); !errors.Is(err, ErrClosed) {
 		t.Fatalf("closed key PublicKey err = %v, want ErrClosed", err)
+	}
+	if err := loaded.PrepareSubtree(0); !errors.Is(err, ErrClosed) {
+		t.Fatalf("closed key PrepareSubtree err = %v, want ErrClosed", err)
+	}
+	var nilKey *XmssSecretKey
+	if err := nilKey.PrepareSubtree(0); !errors.Is(err, ErrClosed) {
+		t.Fatalf("nil key PrepareSubtree err = %v, want ErrClosed", err)
 	}
 }
 

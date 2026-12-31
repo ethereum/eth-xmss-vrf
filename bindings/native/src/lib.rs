@@ -237,6 +237,17 @@ pub unsafe extern "C" fn exv_xmss_secret_key_leaf_indices(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn exv_xmss_secret_key_prepare_subtree(
+    key: *const XmssSecretKeyHandle,
+    leaf_index: u32,
+) -> c_int {
+    ffi(|| {
+        let key = &unsafe { handle_ref(key, "XMSS secret-key") }?.0;
+        key.prepare_subtree(leaf_index).map_err(|e| e.to_string())
+    })
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exv_xmss_secret_key_sign(
     key: *const XmssSecretKeyHandle,
     message: *const u8,

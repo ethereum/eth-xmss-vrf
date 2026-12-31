@@ -23,6 +23,9 @@ test('XMSS signs and verifies across range (Uint8Array and Buffer)', async () =>
   assert.equal(key.lastLeafIndex, 7)
   assert.equal(key.publicKey.length, exv.XMSS_PUBLIC_KEY_LEN)
 
+  assert.equal(await key.prepareSubtree(5), undefined)
+  assert.equal(await key.prepareSubtree(5), undefined)
+
   const signature = await key.sign(message, 5)
   assert.equal(signature.length, exv.XMSS_SIGNATURE_LEN)
   assert.equal(signature.readUInt32BE(0), 5)
@@ -38,6 +41,10 @@ test('XMSS signs and verifies across range (Uint8Array and Buffer)', async () =>
   assert.throws(() => exv.xmssVerify(key.publicKey, message.subarray(1), signature))
   assert.throws(() => exv.xmssVerify(key.publicKey, message, signature.subarray(1)))
 
+  await assert.rejects(key.prepareSubtree(8), /outside the key's range/)
+  await assert.rejects(key.prepareSubtree(-1), /integer in \[0/)
+  await assert.rejects(key.prepareSubtree(1.5), /integer in \[0/)
+  await assert.rejects(key.prepareSubtree(2 ** 32), /integer in \[0/)
   await assert.rejects(key.sign(message, 8), /outside the key's range/)
   await assert.rejects(exv.XmssSecretKey.fromSeed(seed(1), 33), /above 32/)
   await assert.rejects(exv.XmssSecretKey.fromSeed(seed(1), -1), /integer in \[0/)

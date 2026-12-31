@@ -18,6 +18,9 @@ test "XMSS signs, verifies, and reloads from cache" {
     try std.testing.expectEqualSlices(u8, &seed, &(try key.toBytes()));
 
     const pk = try key.publicKey();
+    try std.testing.expectError(error.NativeFailure, key.prepareSubtree(8));
+    try key.prepareSubtree(5);
+    try key.prepareSubtree(5);
     try std.testing.expectError(error.NativeFailure, key.sign(message, 8));
 
     const sig = try key.sign(message, 5);

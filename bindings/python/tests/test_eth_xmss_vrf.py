@@ -48,6 +48,8 @@ def test_xmss_signs_and_verifies_across_range():
 
     for outside in (8, 2**32 - 1):
         with pytest.raises(ValueError):
+            key.prepare_subtree(outside)
+        with pytest.raises(ValueError):
             key.sign(MESSAGE, outside)
 
     with pytest.raises(ValueError):
@@ -56,7 +58,32 @@ def test_xmss_signs_and_verifies_across_range():
     with pytest.raises(OverflowError):
         exv.XmssSecretKey.from_seed(b"\x01" * 32, 2**32)
     with pytest.raises(OverflowError):
+        key.prepare_subtree(-1)
+    with pytest.raises(OverflowError):
+        key.prepare_subtree(2**32)
+    with pytest.raises(OverflowError):
         key.sign(MESSAGE, -1)
+
+
+def test_xmss_prepare_subtree():
+    seed = b"\x05" * exv.SEED_LEN
+    key = exv.XmssSecretKey.from_seed(seed, 4)
+    cache_before = key.cache_to_bytes()
+
+    assert key.prepare_subtree(0) is None
+    assert key.prepare_subtree(0) is None
+    assert key.prepare_subtree(15) is None
+    assert key.cache_to_bytes() == cache_before
+
+    signature = key.sign(MESSAGE, 15)
+    assert exv.xmss_verify(key.public_key, MESSAGE, signature) is True
+
+    for outside in (16, 2**32 - 1):
+        with pytest.raises(ValueError):
+            key.prepare_subtree(outside)
+    for bad in (-1, 2**32):
+        with pytest.raises(OverflowError):
+            key.prepare_subtree(bad)
 
 
 def test_xmss_secret_key_round_trips_through_bytes_and_cache():
