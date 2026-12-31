@@ -70,7 +70,7 @@ toolchain required at install time:
 ## Releases
 
 <!-- x-release-please-start-version -->
-Current release version: `0.6.1`.
+Current release version: `0.7.0`.
 <!-- x-release-please-end -->
 
 Merging the pull request maintained by [release-please](../release-please-config.json) bumps the

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0](https://github.com/ethereum/eth-xmss-vrf/compare/v0.6.1...v0.7.0) (2026-12-31)
+
+
+### Features
+
+* **xmss:** add 2-slot subtree cache and optional SecretKey::prepare_subtree ([#107](https://github.com/ethereum/eth-xmss-vrf/issues/107)) ([737b37b](https://github.com/ethereum/eth-xmss-vrf/commit/737b37b191decb16c349d40dc298b8ba242e056b))
+
+
+### Performance Improvements
+
+* **gpu:** simplify Keccak round loop and reduce WOTS absorption writes ([#99](https://github.com/ethereum/eth-xmss-vrf/issues/99)) ([8ebd6fa](https://github.com/ethereum/eth-xmss-vrf/commit/8ebd6fa682e75a3e3b5799a13a34cbc1cb057382))
+
 ## [0.6.1](https://github.com/ethereum/eth-xmss-vrf/compare/v0.6.0...v0.6.1) (2026-12-31)
 
 
