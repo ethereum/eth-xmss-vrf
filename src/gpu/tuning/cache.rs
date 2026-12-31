@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use super::{Kernel, batches, kernels};
-use crate::gpu::{XMSS_FOLD_WGSL, XMSS_HYBRID_WGSL, XMSS_STREAMED_WGSL, XMSS_WGSL};
+use crate::gpu::{XMSS_COMPLEMENTED_WGSL, XMSS_FOLD_WGSL, XMSS_HYBRID_WGSL, XMSS_STREAMED_WGSL, XMSS_WGSL};
 
 fn directory() -> Option<PathBuf> {
     let dir = |name| env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
@@ -42,6 +42,7 @@ pub(super) fn fingerprint(info: &wgpu::AdapterInfo) -> u64 {
         XMSS_WGSL,
         XMSS_FOLD_WGSL,
         XMSS_STREAMED_WGSL,
+        XMSS_COMPLEMENTED_WGSL,
         XMSS_HYBRID_WGSL,
     )
         .hash(&mut hash);
@@ -52,6 +53,7 @@ fn record(kernel: Kernel, batch: u32) -> String {
     match kernel {
         Kernel::Portable => format!("portable {batch}\n"),
         Kernel::Streamed(width) => format!("streamed {width} {batch}\n"),
+        Kernel::Complemented(width) => format!("complemented {width} {batch}\n"),
         Kernel::Hybrid(width) => format!("hybrid {width} {batch}\n"),
     }
 }
@@ -120,6 +122,9 @@ mod tests {
         for bad in [
             "",
             "streamed 32 256\n",
+            "complemented 32 8\n",
+            "complemented 128 3\n",
+            "complemented 64 32\nextra",
             "hybrid 32 64\n",
             "hybrid 128 0\n",
             "hybrid 64 64\nmore",

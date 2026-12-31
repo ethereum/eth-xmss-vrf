@@ -145,25 +145,27 @@ cargo bench --locked --features gpu --bench gpu_keygen  # XMSS + VRF GPU keygen 
 ### GPU tuning for leanXMSS
 
 The first hardware-backed XMSS call on a `GpuKeygen` context checks for a cached configuration.
-On a miss, it times the portable shader and a streamed WOTS+C implementation at 64, 128 and 256
-threads per first-pass workgroup. Metal also tries a hybrid at each width, combining the portable
-chain digest with the streamed leaf generation and tree reduction. The original streamed shader
-remains eligible. Calibration starts with one subtree and estimates a batch cap before
-running the full reference. It targets submissions of at most 500 ms, down to one subtree,
-and never exceeds the device's existing batch limit. On slow adapters it compares kernels
-at the reduced cap to limit calibration time.
-Software adapters keep the portable path. Opening a context and running leanVRF do not
-trigger calibration.
+On a miss, it times the portable shader and two streamed WOTS+C variants at 64, 128 and 256
+threads per first-pass workgroup. One uses the original streamed chain digest. The other
+uses [Keccak lane complementing](https://keccak.team/files/Keccak-implementation-3.2.pdf#page=14)
+to reduce bitwise negations while computing the same 24 rounds. Metal also tries a hybrid
+at each width, combining the portable chain digest with streamed leaf generation and reduction.
+Software adapters keep the portable path. Opening a context and running leanVRF skip calibration.
 
-Calibration uses fixed public test inputs, checks the reference against the CPU, and compares
-every candidate node against the reference. It checks cancellation between submissions without
-reporting artificial progress. The portable shader at this cap wins unless a candidate cuts median
-time per node by at least 5%. Among qualifying results within 2% of the fastest, prefer shorter batches to
-limit stalls, then fewer workgroups per node. Heavy GPU load can affect the decision.
+Calibration starts with one public subtree and estimates a batch cap before running the
+full reference. It targets submissions of at most 500 ms, down to one subtree, and never
+exceeds the device's existing batch limit. On slow adapters it compares kernels at the
+reduced cap to limit calibration time.
+
+Calibration checks sampled reference nodes against the CPU and every candidate node against
+the reference. It checks cancellation between submissions without reporting artificial progress.
+The portable shader at the measured cap wins unless a candidate cuts median time per node by
+at least 5%. Among qualifying results within 2% of the fastest, prefer shorter batches to limit
+stalls, then fewer workgroups per node. Heavy GPU load can affect the decision.
 
 Each cache file stores only the kernel, workgroup width when applicable, and batch size. The
 filename depends on adapter and driver information reported by wgpu, backend, platform, crate
-version and shader sources. A cached streamed or hybrid kernel must pass a CPU check before processing
+version and shader sources. Each cached optional kernel must pass a CPU check before processing
 a caller's seed. Normal key generation retains its existing CPU checks.
 
 - The cache lives in `eth-xmss-vrf` under `%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS

@@ -16,17 +16,20 @@ const END: u32 = 1 << 19; // Last probe leaf is u32::MAX.
 const WARMUP: u32 = 4;
 const MAX_TRIAL: Duration = Duration::from_millis(500);
 // For equal batch sizes, break near-ties in order of increasing workgroups per node.
-const KERNELS: [Kernel; 7] = [
+const KERNELS: [Kernel; 10] = [
     Kernel::Portable,
     Kernel::Streamed(256),
+    Kernel::Complemented(256),
     Kernel::Hybrid(256),
     Kernel::Streamed(128),
+    Kernel::Complemented(128),
     Kernel::Hybrid(128),
     Kernel::Streamed(64),
+    Kernel::Complemented(64),
     Kernel::Hybrid(64),
 ];
 
-// Keep the extra pipeline compilations and probes on Metal. Apply the same
+// Keep the hybrid pipeline compilations and probes on Metal. Apply the same
 // restriction to cached settings so copying a record cannot bypass it.
 fn kernels(backend: wgpu::Backend) -> impl Iterator<Item = Kernel> {
     KERNELS
@@ -280,19 +283,23 @@ mod tests {
 
     #[test]
     fn hybrid_is_additional_only_on_metal() {
-        let original = [
+        let cross_vendor = [
             Kernel::Portable,
             Kernel::Streamed(256),
+            Kernel::Complemented(256),
             Kernel::Streamed(128),
+            Kernel::Complemented(128),
             Kernel::Streamed(64),
+            Kernel::Complemented(64),
         ];
         for backend in [wgpu::Backend::Vulkan, wgpu::Backend::Dx12] {
-            assert!(kernels(backend).eq(original));
+            assert!(kernels(backend).eq(cross_vendor));
         }
         let metal: Vec<_> = kernels(wgpu::Backend::Metal).collect();
-        assert_eq!(metal.len(), 7);
+        assert_eq!(metal.len(), KERNELS.len());
         for width in [64, 128, 256] {
             assert!(metal.contains(&Kernel::Streamed(width)));
+            assert!(metal.contains(&Kernel::Complemented(width)));
             assert!(metal.contains(&Kernel::Hybrid(width)));
         }
         assert!(metal.contains(&Kernel::Portable));
@@ -330,18 +337,27 @@ mod tests {
     }
 
     #[test]
-    fn cached_hybrid_is_reused_on_metal() {
+    fn cached_optional_kernels_match_cpu_keygen() {
         let gpu = GpuKeygen::new_allow_software().unwrap();
-        if gpu.info.backend != wgpu::Backend::Metal || gpu.is_software_adapter() {
+        if gpu.is_software_adapter() {
             return;
         }
-        let path = std::env::temp_dir().join(format!("xmss-hybrid-{:016x}.txt", rand::random::<u64>()));
-        let batch = gpu.portable.batch;
-        cache::store(&path, Kernel::Hybrid(128), batch).unwrap();
+        let path = std::env::temp_dir().join(format!("xmss-cache-{:016x}.txt", rand::random::<u64>()));
         let mut progress = BatchProgress::new(1, KeygenOptions::new()).unwrap();
-        let plan = gpu.select_plan(Some(&path), &mut progress).unwrap();
-        std::fs::remove_file(path).unwrap();
-        assert_eq!((plan.kernel, plan.batch), (Kernel::Hybrid(128), batch));
+        let seed = [0x42; 32];
+        let cpu = xmss::SecretKey::from_seed(&seed, 16).unwrap();
+        let optional = [Kernel::Complemented(128), Kernel::Hybrid(128)];
+        for kernel in kernels(gpu.info.backend).filter(|k| optional.contains(k)) {
+            cache::store(&path, kernel, 2).unwrap();
+            let plan = gpu.select_plan(Some(&path), &mut progress).unwrap();
+            std::fs::remove_file(&path).unwrap();
+            assert_eq!((plan.kernel, plan.batch), (kernel, 2));
+            // Exercise four batches with a seed distinct from the calibration fixture.
+            *gpu.selected.lock().unwrap() = Some(plan);
+            let key = xmss::SecretKey::from_seed_gpu(&gpu, &seed, 16).unwrap();
+            assert_eq!(key.public_key(), cpu.public_key());
+            assert_eq!(key.cache_to_bytes(), cpu.cache_to_bytes());
+        }
     }
 
     #[test]
@@ -357,6 +373,7 @@ mod tests {
 
         let invalid = gpu.device.limits().max_compute_workgroup_size_x + 1;
         assert!(gpu.compile_candidate(Kernel::Streamed(invalid), 2).is_none());
+        assert!(gpu.compile_candidate(Kernel::Complemented(invalid), 2).is_none());
         assert!(gpu.compile_candidate(Kernel::Hybrid(invalid), 2).is_none());
         let mut progress = BatchProgress::new(
             1,
