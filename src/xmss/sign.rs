@@ -14,13 +14,39 @@ use crate::Error;
 use crate::keccak::{OUT_LEN, hash_many, hash_parts, wipe};
 
 impl SecretKey {
+    /// Precomputes and caches the bottom `2^13` subtree (~320 KiB of public digests) containing
+    /// `leaf_index` so subsequent [`Self::sign`] calls in that subtree avoid the cold subtree
+    /// build.
+    ///
+    /// Calling this method is optional: [`Self::sign`] lazily populates the 2-slot cache on
+    /// demand. Calling `prepare_subtree(current_leaf)` on startup eliminates the first-signature
+    /// latency spike, and calling `prepare_subtree(next_subtree_leaf)` on a background thread
+    /// before crossing a `2^13` leaf boundary populates the secondary cache slot without blocking
+    /// concurrent [`Self::sign`] calls on the currently active subtree.
+    ///
+    /// Returns immediately without recomputing if the subtree containing `leaf_index` is already
+    /// cached (or if the key has `log_lifetime == 0`).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::InvalidLeafIndex`] if `leaf_index` is outside the key's range.
+    pub fn prepare_subtree(&self, leaf_index: LeafIndex) -> Result<(), Error> {
+        if !self.leaf_indices().contains(&leaf_index) {
+            return Err(Error::InvalidLeafIndex { leaf_index });
+        }
+        self.tree
+            .prepare_subtree(&self.public_key.public_param, &self.key_seed, leaf_index);
+        Ok(())
+    }
+
     /// Signs `message` deterministically at `leaf_index`. Never sign two different messages at the
     /// same leaf index.
     ///
-    /// Lazily caches the bottom `2^13` subtree (~320 KiB of public digests) containing `leaf_index`
-    /// in memory until the key is dropped or another subtree is signed. Concurrent calls targeting
-    /// the same subtree share the rebuild; concurrent calls targeting *different* subtrees on the
-    /// same key serialize and evict each other's cached subtree.
+    /// Lazily caches up to two bottom `2^13` subtrees (~320 KiB of public digests per slot) in
+    /// memory until the key is dropped or evicted by newer subtrees. Call
+    /// [`Self::prepare_subtree`] ahead of startup or a `2^13` boundary to avoid the cold subtree
+    /// build on the signing critical path. Subtree builds run outside the cache mutex so
+    /// background preparation never blocks warm signatures.
     ///
     /// # Errors
     ///
@@ -151,11 +177,70 @@ fn wots_open(
 // Merkle authentication path
 // ---------------------------------------------------------------------------
 
+fn copy_lower_path(
+    lower: &[Vec<Digest>],
+    subtree_idx: u32,
+    leaf: LeafIndex,
+    dst: &mut [Digest],
+) {
+    for (level, slot) in dst.iter_mut().enumerate() {
+        let sibling = above(leaf, level) ^ 1;
+        let first = subtree_idx << (CACHED_LEVEL - level);
+        *slot = lower[level][(sibling - first) as usize];
+    }
+}
+
 impl Tree {
+    fn lock_subtrees(&self) -> std::sync::MutexGuard<'_, [Option<ActiveSubtree>; 2]> {
+        self.subtrees.lock().unwrap_or_else(|poisoned| {
+            self.subtrees.clear_poison();
+            poisoned.into_inner()
+        })
+    }
+
+    /// Precomputes and caches the bottom `2^CACHED_LEVEL` subtree containing `leaf` outside the
+    /// cache lock so concurrent warm `path()` lookups never block.
+    fn prepare_subtree(&self, pp: &PublicParam, seed: &Seed, leaf: LeafIndex) {
+        if (self.log_lifetime as usize).min(CACHED_LEVEL) == 0 {
+            return;
+        }
+        let subtree_idx = above(leaf, CACHED_LEVEL);
+        {
+            let cache = self.lock_subtrees();
+            if cache
+                .iter()
+                .any(|slot| slot.as_ref().is_some_and(|entry| entry.index == subtree_idx))
+            {
+                return;
+            }
+        }
+        let built = ActiveSubtree {
+            index: subtree_idx,
+            levels: subtree(pp, seed, self.log_lifetime, leaf),
+        };
+        let evicted = {
+            let mut cache = self.lock_subtrees();
+            if cache
+                .iter()
+                .any(|slot| slot.as_ref().is_some_and(|entry| entry.index == subtree_idx))
+            {
+                Some(built)
+            } else if cache[0].is_none() {
+                cache[0] = Some(built);
+                None
+            } else {
+                // Keep primary active slot 0 intact; place prepared subtree in secondary slot 1.
+                cache[1].replace(built)
+            }
+        };
+        drop(evicted);
+    }
+
     /// Authentication path for `leaf` (32 siblings, bottom-up).
     ///
-    /// Lazily caches the bottom `2^CACHED_LEVEL` subtree containing `leaf` in memory so subsequent
-    /// signatures in the same subtree reuse it without recomputing `2^13` leaves.
+    /// Lazily caches up to two bottom `2^CACHED_LEVEL` subtrees in memory (`[primary, secondary]`)
+    /// so subsequent signatures in the same subtree—and boundary crossings into a prepared next
+    /// subtree—reuse cached nodes without recomputing `2^13` leaves.
     fn path(
         &self,
         pp: &PublicParam,
@@ -166,27 +251,39 @@ impl Tree {
         let lower_levels = (self.log_lifetime as usize).min(CACHED_LEVEL);
         if lower_levels > 0 {
             let subtree_idx = above(leaf, CACHED_LEVEL);
-            let mut cache = self.active_subtree.lock().unwrap_or_else(|poisoned| {
-                self.active_subtree.clear_poison();
-                poisoned.into_inner()
-            });
-            if cache
-                .as_ref()
-                .is_some_and(|entry| entry.index != subtree_idx)
-            {
-                // Drop the previous subtree before allocating the replacement to keep peak RAM at 1x.
-                *cache = None;
-            }
-            let lower = &cache
-                .get_or_insert_with(|| ActiveSubtree {
+            let hit = {
+                let mut cache = self.lock_subtrees();
+                if let Some(entry) = cache[0].as_ref().filter(|e| e.index == subtree_idx) {
+                    copy_lower_path(&entry.levels, subtree_idx, leaf, &mut path[..lower_levels]);
+                    true
+                } else if let Some(entry) = cache[1].as_ref().filter(|e| e.index == subtree_idx) {
+                    copy_lower_path(&entry.levels, subtree_idx, leaf, &mut path[..lower_levels]);
+                    // Promote secondary/prepared slot to primary (MRU) on boundary crossing.
+                    cache.swap(0, 1);
+                    true
+                } else {
+                    false
+                }
+            };
+            if !hit {
+                let built = ActiveSubtree {
                     index: subtree_idx,
                     levels: subtree(pp, seed, self.log_lifetime, leaf),
-                })
-                .levels;
-            for (level, slot) in path[..lower_levels].iter_mut().enumerate() {
-                let sibling = above(leaf, level) ^ 1;
-                let first = subtree_idx << (CACHED_LEVEL - level);
-                *slot = lower[level][(sibling - first) as usize];
+                };
+                copy_lower_path(&built.levels, subtree_idx, leaf, &mut path[..lower_levels]);
+                let evicted = {
+                    let mut cache = self.lock_subtrees();
+                    if cache[0].as_ref().is_some_and(|e| e.index == subtree_idx) {
+                        Some(built)
+                    } else if cache[1].as_ref().is_some_and(|e| e.index == subtree_idx) {
+                        cache.swap(0, 1);
+                        Some(built)
+                    } else {
+                        let prev_primary = cache[0].replace(built);
+                        core::mem::replace(&mut cache[1], prev_primary)
+                    }
+                };
+                drop(evicted);
             }
         }
         for (offset, slot) in path[lower_levels..].iter_mut().enumerate() {
@@ -666,81 +763,169 @@ mod tests {
         );
     }
 
+    fn cached_indices(sk: &SecretKey) -> [Option<u32>; 2] {
+        let guard = sk.tree.subtrees.lock().unwrap();
+        [
+            guard[0].as_ref().map(|e| e.index),
+            guard[1].as_ref().map(|e| e.index),
+        ]
+    }
+
     #[test]
     fn active_subtree_cache_reuses_and_evicts() {
         let seed = [0x42; SEED_LEN];
         let message = [0x77; MESSAGE_LEN];
-        // b = 14 spans two bottom subtrees: index 0 (0..8192) and index 1 (8192..16384).
-        let sk = SecretKey::from_seed(&seed, 14).unwrap();
+        // b = 15 spans four bottom subtrees: indices 0..4 (0..32768).
+        let sk = SecretKey::from_seed(&seed, 15).unwrap();
         let pk = sk.public_key();
         let pp = &pk.public_param;
         let cache_before = sk.cache_to_bytes();
 
-        // Lazy: unpopulated until the first signature.
-        assert!(sk.tree.active_subtree.lock().unwrap().is_none());
+        // Lazy: both slots unpopulated until the first signature.
+        assert_eq!(cached_indices(&sk), [None, None]);
 
-        // First sign in subtree 0 populates cache slot for index 0.
+        // First sign in subtree 0 populates primary slot 0.
         let sig0 = sk.sign(&message, 0).unwrap();
         pk.verify(&message, &sig0).unwrap();
-        assert_eq!(sk.tree.active_subtree.lock().unwrap().as_ref().unwrap().index, 0);
+        assert_eq!(cached_indices(&sk), [Some(0), None]);
 
-        // Subsequent signs in subtree 0 verify cleanly.
+        // Subsequent signs in subtree 0 verify cleanly without filling slot 1.
         for leaf in [1, 4096, 8191] {
             let sig = sk.sign(&message, leaf).unwrap();
             pk.verify(&message, &sig).unwrap();
-            assert_eq!(sk.tree.active_subtree.lock().unwrap().as_ref().unwrap().index, 0);
+            assert_eq!(cached_indices(&sk), [Some(0), None]);
         }
 
         // White-box sentinel proof: mutating cached leaf 2 is observed directly when computing
-        // leaf 3's path (sibling = 2), proving zero recomputation (cannot false-pass via
-        // allocator address reuse).
+        // leaf 3's path (sibling = 2), proving zero recomputation.
         let sentinel = [0xFF; N];
         {
-            let mut guard = sk.tree.active_subtree.lock().unwrap();
-            let entry = guard.as_mut().expect("subtree 0 cached");
+            let mut guard = sk.tree.subtrees.lock().unwrap();
+            let entry = guard[0].as_mut().expect("subtree 0 cached");
             assert_ne!(entry.levels[0][2], sentinel);
             entry.levels[0][2] = sentinel;
         }
         assert_eq!(sk.tree.path(pp, &seed, 3)[0], sentinel);
 
-        // Out-of-range leaf fails without evicting the cached subtree.
+        // Out-of-range leaf fails without altering cached subtrees.
         assert_eq!(
-            sk.sign(&message, 16384),
-            Err(Error::InvalidLeafIndex { leaf_index: 16384 })
+            sk.sign(&message, 32768),
+            Err(Error::InvalidLeafIndex { leaf_index: 32768 })
         );
-        assert_eq!(sk.tree.active_subtree.lock().unwrap().as_ref().unwrap().index, 0);
+        assert_eq!(cached_indices(&sk), [Some(0), None]);
 
-        // Crossing into subtree 1 evicts subtree 0 and caches index 1.
+        // Crossing into subtree 1 promotes 1 to primary slot 0 and demotes 0 to secondary slot 1.
         let sig_sub1 = sk.sign(&message, 8192).unwrap();
         pk.verify(&message, &sig_sub1).unwrap();
-        assert_eq!(sk.tree.active_subtree.lock().unwrap().as_ref().unwrap().index, 1);
+        assert_eq!(cached_indices(&sk), [Some(1), Some(0)]);
 
-        let sig_last = sk.sign(&message, 16383).unwrap();
-        pk.verify(&message, &sig_last).unwrap();
+        // Hitting secondary slot 1 (subtree 0) reuses it directly and promotes 0 back to primary.
+        assert_eq!(sk.tree.path(pp, &seed, 3)[0], sentinel);
+        assert_eq!(cached_indices(&sk), [Some(0), Some(1)]);
+
+        // Mutate subtree 1 (currently in secondary slot 1), then sign subtree 2 -> evicts LRU (1).
         {
-            let mut guard = sk.tree.active_subtree.lock().unwrap();
-            let entry = guard.as_mut().expect("subtree 1 cached");
-            assert_eq!(entry.index, 1);
-            entry.levels[0][2] = sentinel;
+            let mut guard = sk.tree.subtrees.lock().unwrap();
+            guard[1].as_mut().expect("subtree 1 cached").levels[0][2] = sentinel;
         }
-        assert_eq!(sk.tree.path(pp, &seed, 8195)[0], sentinel);
+        let sig_sub2 = sk.sign(&message, 16384).unwrap();
+        pk.verify(&message, &sig_sub2).unwrap();
+        assert_eq!(cached_indices(&sk), [Some(2), Some(0)]);
 
-        // Stepping back to subtree 0 rebuilds index 0 cleanly (discarding the earlier sentinel).
+        // Signing subtree 1 again must rebuild it cleanly (discarding the evicted sentinel).
+        let sig_sub1_leaf3 = sk.sign(&message, 8195).unwrap();
+        assert_ne!(sig_sub1_leaf3.path[0], sentinel);
+        pk.verify(&message, &sig_sub1_leaf3).unwrap();
+        assert_eq!(cached_indices(&sk), [Some(1), Some(2)]);
+
+        // Stepping back to subtree 0 rebuilds cleanly too (discarding the earlier sentinel).
         let sig0_again = sk.sign(&message, 0).unwrap();
         assert_eq!(sig0_again, sig0);
         let sig3 = sk.sign(&message, 3).unwrap();
         assert_ne!(sig3.path[0], sentinel);
         pk.verify(&message, &sig3).unwrap();
-        assert_eq!(sk.tree.active_subtree.lock().unwrap().as_ref().unwrap().index, 0);
+        assert_eq!(cached_indices(&sk), [Some(0), Some(1)]);
 
-        // Ephemeral active subtree is never serialized into `cache_to_bytes`.
+        // Ephemeral subtrees are never serialized into `cache_to_bytes`.
         assert_eq!(sk.cache_to_bytes(), cache_before);
 
         // Reloading from cache starts empty and produces identical signatures across subtrees.
         let reloaded = SecretKey::from_cache_bytes(&seed, &pk, &cache_before).unwrap();
-        assert!(reloaded.tree.active_subtree.lock().unwrap().is_none());
+        assert_eq!(cached_indices(&reloaded), [None, None]);
         assert_eq!(reloaded.sign(&message, 8192).unwrap(), sig_sub1);
         assert_eq!(reloaded.sign(&message, 0).unwrap(), sig0);
+    }
+
+    #[test]
+    fn prepare_subtree_warms_startup_and_boundary_without_blocking_sign() {
+        let seed = [0x31; SEED_LEN];
+        let message = [0x88; MESSAGE_LEN];
+        let sentinel0 = [0xAA; N];
+        let sentinel1 = [0xBB; N];
+        let sk = SecretKey::from_seed(&seed, 15).unwrap();
+        let pk = sk.public_key();
+        let pp = &pk.public_param;
+
+        // Invalid leaf fails without populating cache.
+        assert_eq!(
+            sk.prepare_subtree(32768),
+            Err(Error::InvalidLeafIndex { leaf_index: 32768 })
+        );
+        assert_eq!(cached_indices(&sk), [None, None]);
+
+        // 1. Startup warm: prepares slot 0 before any sign(); first sign hits it directly.
+        sk.prepare_subtree(0).unwrap();
+        assert_eq!(cached_indices(&sk), [Some(0), None]);
+        {
+            let mut guard = sk.tree.subtrees.lock().unwrap();
+            guard[0].as_mut().unwrap().levels[0][2] = sentinel0;
+        }
+        assert_eq!(sk.tree.path(pp, &seed, 3)[0], sentinel0);
+
+        // 2. Boundary warm: prepares subtree 1 into secondary slot 1 while keeping active slot 0.
+        sk.prepare_subtree(8192).unwrap();
+        assert_eq!(cached_indices(&sk), [Some(0), Some(1)]);
+
+        // Repeated prepare on an already-cached slot is a no-op and preserves slot ordering.
+        {
+            let mut guard = sk.tree.subtrees.lock().unwrap();
+            guard[1].as_mut().unwrap().levels[0][2] = sentinel1;
+        }
+        sk.prepare_subtree(8192 + 500).unwrap();
+        sk.prepare_subtree(100).unwrap();
+        assert_eq!(cached_indices(&sk), [Some(0), Some(1)]);
+        // Boundary crossing hits prepared slot 1 directly and promotes it to primary slot 0.
+        assert_eq!(sk.tree.path(pp, &seed, 8195)[0], sentinel1);
+        assert_eq!(cached_indices(&sk), [Some(1), Some(0)]);
+
+        // Restore real subtree 1 so subsequent real signatures verify.
+        sk.tree.subtrees.lock().unwrap()[0] = None;
+        sk.prepare_subtree(8192).unwrap();
+        assert_eq!(cached_indices(&sk), [Some(1), Some(0)]);
+
+        // 3. Concurrent background prepare of subtree 2 does not block warm signing on subtree 1.
+        let barrier = std::sync::Barrier::new(2);
+        let sigs: Vec<Signature> = std::thread::scope(|s| {
+            let prep = s.spawn(|| {
+                barrier.wait();
+                sk.prepare_subtree(16384).unwrap();
+            });
+            barrier.wait();
+            let signed: Vec<Signature> = (8192..8200)
+                .map(|leaf| sk.sign(&message, leaf).unwrap())
+                .collect();
+            prep.join().unwrap();
+            signed
+        });
+        for sig in &sigs {
+            pk.verify(&message, sig).unwrap();
+        }
+        assert_eq!(cached_indices(&sk), [Some(1), Some(2)]);
+
+        // Crossing into the background-prepared subtree 2 verifies cleanly and promotes 2 -> slot 0.
+        let sig_sub2 = sk.sign(&message, 16384).unwrap();
+        pk.verify(&message, &sig_sub2).unwrap();
+        assert_eq!(cached_indices(&sk), [Some(2), Some(1)]);
     }
 
     #[test]
@@ -749,25 +934,31 @@ mod tests {
         let message = [0x19; MESSAGE_LEN];
         let sentinel = [0xEE; N];
 
-        // b = 0: all 32 path nodes are surrogates; signing skips locking and leaves cache empty.
+        // b = 0: all 32 path nodes are surrogates; prepare & sign skip locking and leave cache empty.
         let sk0 = SecretKey::from_seed(&seed, 0).unwrap();
+        sk0.prepare_subtree(0).unwrap();
+        assert_eq!(
+            sk0.prepare_subtree(1),
+            Err(Error::InvalidLeafIndex { leaf_index: 1 })
+        );
         let sig = sk0.sign(&message, 0).unwrap();
         sk0.public_key().verify(&message, &sig).unwrap();
-        assert!(sk0.tree.active_subtree.lock().unwrap().is_none());
+        assert_eq!(cached_indices(&sk0), [None, None]);
 
         // b = 4 (< CACHED_LEVEL) and b = 13 (== CACHED_LEVEL): single subtree at index 0.
         for (b, sample_leaves) in [(4u32, &[1u32, 7, 15][..]), (13u32, &[1u32, 4096, 8191][..])] {
             let sk = SecretKey::from_seed(&seed, b).unwrap();
             let pk = sk.public_key();
-            assert!(sk.tree.active_subtree.lock().unwrap().is_none());
+            assert_eq!(cached_indices(&sk), [None, None]);
 
             let sig0 = sk.sign(&message, 0).unwrap();
             pk.verify(&message, &sig0).unwrap();
             {
-                let guard = sk.tree.active_subtree.lock().unwrap();
-                let entry = guard.as_ref().unwrap();
+                let guard = sk.tree.subtrees.lock().unwrap();
+                let entry = guard[0].as_ref().unwrap();
                 assert_eq!(entry.index, 0);
                 assert_eq!(entry.levels[0].len(), 1 << b);
+                assert!(guard[1].is_none());
             }
 
             for &leaf in sample_leaves {
@@ -777,8 +968,8 @@ mod tests {
 
             // Prove cache reuse via sentinel mutation on leaf 2 -> leaf 3's level-0 sibling.
             {
-                let mut guard = sk.tree.active_subtree.lock().unwrap();
-                guard.as_mut().unwrap().levels[0][2] = sentinel;
+                let mut guard = sk.tree.subtrees.lock().unwrap();
+                guard[0].as_mut().unwrap().levels[0][2] = sentinel;
             }
             assert_eq!(sk.tree.path(&pk.public_param, &seed, 3)[0], sentinel);
         }
@@ -812,20 +1003,17 @@ mod tests {
             tree,
         };
 
-        // Sign last leaf of subtree 0x7FFFE, then roll over into subtree 0x7FFFF up to u32::MAX.
+        // Sign last leaf of subtree 0x7FFFE, prepare final subtree 0x7FFFF, then roll over up to u32::MAX.
         let sig_pen = sk.sign(&message, sub_penultimate).unwrap();
         pk.verify(&message, &sig_pen).unwrap();
-        assert_eq!(
-            sk.tree.active_subtree.lock().unwrap().as_ref().unwrap().index,
-            0x7FFFE
-        );
+        assert_eq!(cached_indices(&sk), [Some(0x7FFFE), None]);
+
+        sk.prepare_subtree(sub_last_start).unwrap();
+        assert_eq!(cached_indices(&sk), [Some(0x7FFFE), Some(0x7FFFF)]);
 
         let sig_first_last = sk.sign(&message, sub_last_start).unwrap();
         pk.verify(&message, &sig_first_last).unwrap();
-        assert_eq!(
-            sk.tree.active_subtree.lock().unwrap().as_ref().unwrap().index,
-            0x7FFFF
-        );
+        assert_eq!(cached_indices(&sk), [Some(0x7FFFF), Some(0x7FFFE)]);
 
         let sig_max = sk.sign(&message, sub_last_end).unwrap();
         pk.verify(&message, &sig_max).unwrap();
@@ -833,8 +1021,8 @@ mod tests {
         // Sentinel on penultimate leaf (u32::MAX - 1, offset 8190) is read by u32::MAX's path.
         let sentinel = [0xDD; N];
         {
-            let mut guard = sk.tree.active_subtree.lock().unwrap();
-            guard.as_mut().unwrap().levels[0][8190] = sentinel;
+            let mut guard = sk.tree.subtrees.lock().unwrap();
+            guard[0].as_mut().unwrap().levels[0][8190] = sentinel;
         }
         assert_eq!(sk.tree.path(&pp, &seed, sub_last_end)[0], sentinel);
     }
@@ -854,32 +1042,33 @@ mod tests {
             .sign(&message, 5)
             .unwrap();
 
-        // 1. Poison while cache is `None`.
+        // 1. Poison while cache is empty.
         let _ = std::thread::scope(|s| {
             s.spawn(|| {
-                let _guard = sk.tree.active_subtree.lock().unwrap();
+                let _guard = sk.tree.subtrees.lock().unwrap();
                 panic!("simulated panic while cache is empty");
             })
             .join()
         });
-        assert!(sk.tree.active_subtree.is_poisoned());
+        assert!(sk.tree.subtrees.is_poisoned());
         assert_eq!(sk.sign(&message, 0).unwrap(), expected_leaf0);
-        assert!(!sk.tree.active_subtree.is_poisoned());
+        assert!(!sk.tree.subtrees.is_poisoned());
 
-        // 2. Poison while cache is `Some(...)`.
+        // 2. Poison while cache is populated, then recover via `prepare_subtree` + `sign`.
         let _ = std::thread::scope(|s| {
             s.spawn(|| {
-                let guard = sk.tree.active_subtree.lock().unwrap();
-                assert!(guard.is_some());
+                let guard = sk.tree.subtrees.lock().unwrap();
+                assert!(guard[0].is_some());
                 panic!("simulated panic while cache is populated");
             })
             .join()
         });
-        assert!(sk.tree.active_subtree.is_poisoned());
+        assert!(sk.tree.subtrees.is_poisoned());
+        sk.prepare_subtree(5).unwrap();
+        assert!(!sk.tree.subtrees.is_poisoned());
         let sig5 = sk.sign(&message, 5).unwrap();
         assert_eq!(sig5, expected_leaf5);
         pk.verify(&message, &sig5).unwrap();
-        assert!(!sk.tree.active_subtree.is_poisoned());
     }
 
     #[test]
@@ -889,15 +1078,15 @@ mod tests {
 
         let seed = [0x55; SEED_LEN];
         let message = [0xAA; MESSAGE_LEN];
-        let sk = SecretKey::from_seed(&seed, 14).unwrap();
+        let sk = SecretKey::from_seed(&seed, 15).unwrap();
         let pk = sk.public_key();
 
-        // Four threads race on a cold cache and sign concurrently within and across subtrees 0 & 1.
+        // Four threads race on a cold cache and sign concurrently across subtrees 0, 1, and 2.
         let batches: [&[LeafIndex]; 4] = [
             &[0, 1, 2, 8191],
             &[10, 11, 12, 8190],
-            &[8192, 8193, 8194, 16383],
-            &[8200, 8201, 5, 16000],
+            &[8192, 8193, 16384, 16385],
+            &[8200, 16400, 5, 24575],
         ];
         let barrier = std::sync::Barrier::new(batches.len());
         let results: Vec<(LeafIndex, Signature)> = std::thread::scope(|s| {
@@ -921,7 +1110,7 @@ mod tests {
                 .collect()
         });
 
-        let reference = SecretKey::from_seed(&seed, 14).unwrap();
+        let reference = SecretKey::from_seed(&seed, 15).unwrap();
         for (leaf, sig) in results {
             pk.verify(&message, &sig).unwrap();
             assert_eq!(sig, reference.sign(&message, leaf).unwrap());

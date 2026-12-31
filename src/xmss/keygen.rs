@@ -4,8 +4,9 @@
 //! A key pruned at `b` has real leaves `0..2^b`. At each level from `b` up to 31, node `1` is a
 //! deterministic surrogate derived from the seed in place of the absent subtree.
 //!
-//! [`SecretKey`] caches its Merkle tree from level 13 up and lazily keeps the most recently used
-//! bottom `2^13` subtree in memory (~320 KiB, ephemeral and never serialized).
+//! [`SecretKey`] caches its Merkle tree from level 13 up and maintains a lazy 2-slot in-memory
+//! cache of bottom `2^13` subtrees (active + optional pre-warmed next subtree, up to ~640 KiB
+//! total, ephemeral and never serialized).
 
 use core::ops::RangeInclusive;
 use std::sync::Mutex;
@@ -25,8 +26,11 @@ use crate::keygen::par_fill_vec;
 use crate::{Error, KeygenOptions};
 
 /// A stateful leanXMSS secret key holding the seed, `SK.prf`, public key, cached upper tree
-/// (from level 13 up), and a lazy ephemeral cache of the most recently signed bottom `2^13`
-/// subtree (~320 KiB once populated, kept in memory until dropped and never serialized).
+/// (from level 13 up), and a lazy 2-slot ephemeral cache of bottom `2^13` subtrees (up to
+/// ~640 KiB once both slots are populated, kept in memory until dropped and never serialized).
+///
+/// Call [`Self::prepare_subtree`] ahead of startup or a `2^13` leaf boundary to warm a slot off
+/// the signing critical path.
 ///
 /// Never sign two different messages at the same leaf index. Dropping wipes secret material, best
 /// effort.
@@ -259,18 +263,19 @@ fn leaf_range(log_lifetime: u32) -> Option<RangeInclusive<LeafIndex>> {
 /// ERC-8519's level-13 XMSS cache interchange level).
 pub(super) const CACHED_LEVEL: usize = 13;
 
-/// Cached bottom `2^CACHED_LEVEL` subtree for the most recently signed subtree index.
+/// Cached bottom `2^CACHED_LEVEL` subtree for a single subtree index (`~320 KiB` of public
+/// digests).
 pub(super) struct ActiveSubtree {
     pub(super) index: u32,
     pub(super) levels: Vec<Vec<Digest>>,
 }
 
 /// Cached upper tree (`CACHED_LEVEL..=LOG_LIFETIME`) of a key with `2^log_lifetime` leaves, plus
-/// a lazy in-memory cache of the most recently used bottom subtree.
+/// a lazy 2-slot (`[primary, secondary]`) in-memory cache of bottom subtrees.
 pub(super) struct Tree {
     pub(super) log_lifetime: u32,
     pub(super) upper: Vec<Vec<Digest>>,
-    pub(super) active_subtree: Mutex<Option<ActiveSubtree>>,
+    pub(super) subtrees: Mutex<[Option<ActiveSubtree>; 2]>,
 }
 
 impl Tree {
@@ -325,7 +330,7 @@ impl Tree {
         Self {
             log_lifetime,
             upper,
-            active_subtree: Mutex::new(None),
+            subtrees: Mutex::new([None, None]),
         }
     }
 
