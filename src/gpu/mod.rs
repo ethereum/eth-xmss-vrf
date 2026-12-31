@@ -36,6 +36,8 @@ const XMSS_STREAMED_WGSL: &str = concat!(
     "\n",
     include_str!("xmss_streamed_chain.wgsl"),
     "\n",
+    include_str!("xmss_single.wgsl"),
+    "\n",
     include_str!("xmss_streamed.wgsl")
 );
 // Streamed leaf scheduling and fold, with a lane-complemented permutation.
@@ -45,6 +47,20 @@ const XMSS_COMPLEMENTED_WGSL: &str = concat!(
     include_str!("xmss_common.wgsl"),
     "\n",
     include_str!("xmss_complemented.wgsl"),
+    "\n",
+    include_str!("xmss_single.wgsl"),
+    "\n",
+    include_str!("xmss_streamed.wgsl")
+);
+// Same permutation, with indexed lanes and two chains per iteration on DX12.
+const XMSS_PAIRED_WGSL: &str = concat!(
+    include_str!("keccak.wgsl"),
+    "\n",
+    include_str!("xmss_common.wgsl"),
+    "\n",
+    include_str!("xmss_complemented.wgsl"),
+    "\n",
+    include_str!("xmss_paired.wgsl"),
     "\n",
     include_str!("xmss_streamed.wgsl")
 );
@@ -57,6 +73,8 @@ const XMSS_HYBRID_WGSL: &str = concat!(
     include_str!("xmss_common.wgsl"),
     "\n",
     include_str!("xmss_chain.wgsl"),
+    "\n",
+    include_str!("xmss_single.wgsl"),
     "\n",
     include_str!("xmss_streamed.wgsl")
 );
@@ -231,6 +249,7 @@ enum Kernel {
     Portable,
     Streamed(u32), // First-pass workgroup width, one leaf per thread.
     Complemented(u32),
+    Paired(u32),
     Hybrid(u32),
 }
 
@@ -254,6 +273,7 @@ impl XmssPlan {
             Kernel::Portable => (XMSS_WGSL, None),
             Kernel::Streamed(width) => (XMSS_STREAMED_WGSL, Some(("LEAVES", f64::from(width)))),
             Kernel::Complemented(width) => (XMSS_COMPLEMENTED_WGSL, Some(("LEAVES", f64::from(width)))),
+            Kernel::Paired(width) => (XMSS_PAIRED_WGSL, Some(("LEAVES", f64::from(width)))),
             Kernel::Hybrid(width) => (XMSS_HYBRID_WGSL, Some(("LEAVES", f64::from(width)))),
         };
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -279,7 +299,7 @@ impl XmssPlan {
                 });
                 (shader, "fold_level8_to_13")
             }
-            Kernel::Streamed(_) | Kernel::Complemented(_) | Kernel::Hybrid(_) => (module, "fold"),
+            Kernel::Streamed(_) | Kernel::Complemented(_) | Kernel::Paired(_) | Kernel::Hybrid(_) => (module, "fold"),
         };
         let fold = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("eth-xmss-fold-pipeline"),
@@ -558,7 +578,9 @@ impl GpuKeygen {
         // Both cover 8,192 leaves and store six u32s per intermediate root.
         let (groups_per_node, roots_per_node, nodes_per_fold_group) = match plan.kernel {
             Kernel::Portable => (32, 32, 64),
-            Kernel::Streamed(width) | Kernel::Complemented(width) | Kernel::Hybrid(width) => (8_192 / width, 2_048, 1),
+            Kernel::Streamed(width) | Kernel::Complemented(width) | Kernel::Paired(width) | Kernel::Hybrid(width) => {
+                (8_192 / width, 2_048, 1)
+            }
         };
         let intermediate_bytes = (batch_cap * roots_per_node * 24) as u64;
 

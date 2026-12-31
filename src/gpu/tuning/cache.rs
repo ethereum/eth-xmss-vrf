@@ -7,7 +7,9 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use super::{Kernel, batches, kernels};
-use crate::gpu::{XMSS_COMPLEMENTED_WGSL, XMSS_FOLD_WGSL, XMSS_HYBRID_WGSL, XMSS_STREAMED_WGSL, XMSS_WGSL};
+use crate::gpu::{
+    XMSS_COMPLEMENTED_WGSL, XMSS_FOLD_WGSL, XMSS_HYBRID_WGSL, XMSS_PAIRED_WGSL, XMSS_STREAMED_WGSL, XMSS_WGSL,
+};
 
 fn directory() -> Option<PathBuf> {
     let dir = |name| env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
@@ -43,6 +45,7 @@ pub(super) fn fingerprint(info: &wgpu::AdapterInfo) -> u64 {
         XMSS_FOLD_WGSL,
         XMSS_STREAMED_WGSL,
         XMSS_COMPLEMENTED_WGSL,
+        XMSS_PAIRED_WGSL,
         XMSS_HYBRID_WGSL,
     )
         .hash(&mut hash);
@@ -54,6 +57,7 @@ fn record(kernel: Kernel, batch: u32) -> String {
         Kernel::Portable => format!("portable {batch}\n"),
         Kernel::Streamed(width) => format!("streamed {width} {batch}\n"),
         Kernel::Complemented(width) => format!("complemented {width} {batch}\n"),
+        Kernel::Paired(width) => format!("paired {width} {batch}\n"),
         Kernel::Hybrid(width) => format!("hybrid {width} {batch}\n"),
     }
 }
@@ -105,13 +109,17 @@ mod tests {
         let small = MAX_XMSS_BATCH_NODES_CONSERVATIVE;
         let large = MAX_XMSS_BATCH_NODES_DISCRETE;
         for limit in [small, large] {
-            for kernel in kernels(Metal) {
+            for kernel in crate::gpu::tuning::KERNELS {
                 for batch in batches(limit) {
                     assert!(batch != 0 && batch <= limit);
                     let data = record(kernel, batch);
-                    assert_eq!(parse(&data, limit, Metal), Some((kernel, batch)));
-                    for backend in [Vulkan, Dx12] {
-                        let expected = (!matches!(kernel, Kernel::Hybrid(_))).then_some((kernel, batch));
+                    for backend in [Vulkan, Dx12, Metal] {
+                        let supported = match kernel {
+                            Kernel::Hybrid(_) => backend == Metal,
+                            Kernel::Paired(_) => backend == Dx12,
+                            _ => true,
+                        };
+                        let expected = supported.then_some((kernel, batch));
                         assert_eq!(parse(&data, limit, backend), expected);
                     }
                 }
@@ -125,6 +133,9 @@ mod tests {
             "complemented 32 8\n",
             "complemented 128 3\n",
             "complemented 64 32\nextra",
+            "paired 32 8\n",
+            "paired 128 3\n",
+            "paired 64 32\nextra",
             "hybrid 32 64\n",
             "hybrid 128 0\n",
             "hybrid 64 64\nmore",
@@ -133,7 +144,9 @@ mod tests {
             "portable 256\nmore",
             "portable 4294967295\n",
         ] {
-            assert_eq!(parse(bad, large, Metal), None);
+            for backend in [Vulkan, Dx12, Metal] {
+                assert_eq!(parse(bad, large, backend), None);
+            }
         }
     }
 

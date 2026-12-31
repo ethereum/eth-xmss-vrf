@@ -148,8 +148,10 @@ The first hardware-backed XMSS call on a `GpuKeygen` context checks for a cached
 On a miss, it times the portable shader and two streamed WOTS+C variants at 64, 128 and 256
 threads per first-pass workgroup. One uses the original streamed chain digest. The other
 uses [Keccak lane complementing](https://keccak.team/files/Keccak-implementation-3.2.pdf#page=14)
-to reduce bitwise negations while computing the same 24 rounds. Metal also tries a hybrid
-at each width, combining the portable chain digest with streamed leaf generation and reduction.
+to reduce bitwise negations while computing the same 24 rounds. DX12 also tries the
+lane-complemented shader with indexed state access and two chains per iteration. Metal
+also tries a hybrid combining the portable chain digest with streamed leaf generation and
+reduction. Both extra variants are tested at all three widths on their respective backends.
 Software adapters keep the portable path. Opening a context and running leanVRF skip calibration.
 
 Calibration starts with one public subtree and estimates a batch cap before running the

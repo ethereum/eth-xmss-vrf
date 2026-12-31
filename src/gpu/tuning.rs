@@ -16,25 +16,30 @@ const END: u32 = 1 << 19; // Last probe leaf is u32::MAX.
 const WARMUP: u32 = 4;
 const MAX_TRIAL: Duration = Duration::from_millis(500);
 // For equal batch sizes, break near-ties in order of increasing workgroups per node.
-const KERNELS: [Kernel; 10] = [
+const KERNELS: [Kernel; 13] = [
     Kernel::Portable,
     Kernel::Streamed(256),
     Kernel::Complemented(256),
+    Kernel::Paired(256),
     Kernel::Hybrid(256),
     Kernel::Streamed(128),
     Kernel::Complemented(128),
+    Kernel::Paired(128),
     Kernel::Hybrid(128),
     Kernel::Streamed(64),
     Kernel::Complemented(64),
+    Kernel::Paired(64),
     Kernel::Hybrid(64),
 ];
 
-// Keep the hybrid pipeline compilations and probes on Metal. Apply the same
-// restriction to cached settings so copying a record cannot bypass it.
+// Only compile the additional schedules on backends where they have helped.
+// Use the same filter when reading a cached plan.
 fn kernels(backend: wgpu::Backend) -> impl Iterator<Item = Kernel> {
-    KERNELS
-        .into_iter()
-        .filter(move |kernel| backend == wgpu::Backend::Metal || !matches!(kernel, Kernel::Hybrid(_)))
+    KERNELS.into_iter().filter(move |kernel| match kernel {
+        Kernel::Hybrid(_) => backend == wgpu::Backend::Metal,
+        Kernel::Paired(_) => backend == wgpu::Backend::Dx12,
+        _ => true,
+    })
 }
 
 // A batch of 42 also covers devices where power-of-two dispatches leave many
@@ -282,7 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn hybrid_is_additional_only_on_metal() {
+    fn backend_specific_schedules_keep_all_common_choices() {
         let cross_vendor = [
             Kernel::Portable,
             Kernel::Streamed(256),
@@ -292,17 +297,19 @@ mod tests {
             Kernel::Streamed(64),
             Kernel::Complemented(64),
         ];
-        for backend in [wgpu::Backend::Vulkan, wgpu::Backend::Dx12] {
-            assert!(kernels(backend).eq(cross_vendor));
+        assert!(kernels(wgpu::Backend::Vulkan).eq(cross_vendor));
+        for backend in [wgpu::Backend::Dx12, wgpu::Backend::Metal] {
+            let choices: Vec<_> = kernels(backend).collect();
+            assert_eq!(choices.len(), cross_vendor.len() + 3);
+            assert!(cross_vendor.iter().all(|kernel| choices.contains(kernel)));
+            for width in [64, 128, 256] {
+                assert_eq!(choices.contains(&Kernel::Paired(width)), backend == wgpu::Backend::Dx12);
+                assert_eq!(
+                    choices.contains(&Kernel::Hybrid(width)),
+                    backend == wgpu::Backend::Metal
+                );
+            }
         }
-        let metal: Vec<_> = kernels(wgpu::Backend::Metal).collect();
-        assert_eq!(metal.len(), KERNELS.len());
-        for width in [64, 128, 256] {
-            assert!(metal.contains(&Kernel::Streamed(width)));
-            assert!(metal.contains(&Kernel::Complemented(width)));
-            assert!(metal.contains(&Kernel::Hybrid(width)));
-        }
-        assert!(metal.contains(&Kernel::Portable));
     }
 
     #[test]
@@ -346,7 +353,7 @@ mod tests {
         let mut progress = BatchProgress::new(1, KeygenOptions::new()).unwrap();
         let seed = [0x42; 32];
         let cpu = xmss::SecretKey::from_seed(&seed, 16).unwrap();
-        let optional = [Kernel::Complemented(128), Kernel::Hybrid(128)];
+        let optional = [Kernel::Complemented(128), Kernel::Paired(128), Kernel::Hybrid(128)];
         for kernel in kernels(gpu.info.backend).filter(|k| optional.contains(k)) {
             cache::store(&path, kernel, 2).unwrap();
             let plan = gpu.select_plan(Some(&path), &mut progress).unwrap();
@@ -374,6 +381,7 @@ mod tests {
         let invalid = gpu.device.limits().max_compute_workgroup_size_x + 1;
         assert!(gpu.compile_candidate(Kernel::Streamed(invalid), 2).is_none());
         assert!(gpu.compile_candidate(Kernel::Complemented(invalid), 2).is_none());
+        assert!(gpu.compile_candidate(Kernel::Paired(invalid), 2).is_none());
         assert!(gpu.compile_candidate(Kernel::Hybrid(invalid), 2).is_none());
         let mut progress = BatchProgress::new(
             1,
