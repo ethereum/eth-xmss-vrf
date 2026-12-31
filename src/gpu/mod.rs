@@ -406,6 +406,10 @@ impl GpuKeygen {
         self.software_adapter
     }
 
+    pub(crate) fn is_discrete_gpu(&self) -> bool {
+        self.discrete_gpu
+    }
+
     fn xmss_batch_cap(&self) -> u32 {
         if self.discrete_gpu {
             MAX_XMSS_BATCH_NODES_DISCRETE
@@ -1152,5 +1156,168 @@ mod tests {
             .unwrap_err(),
             Error::Cancelled
         );
+    }
+
+    #[test]
+    fn multi_batch_checker_overlaps_fails_fast_and_recovers_context() {
+        let gpu = test_gpu();
+        let seed: [u8; SEED_LEN] =
+            core::array::from_fn(|i| (i as u8).wrapping_mul(61).wrapping_add(17));
+        let pp: [u8; 20] = core::array::from_fn(|i| (i as u8).wrapping_mul(31).wrapping_add(9));
+
+        // 1. Real multi-batch XMSS (5 nodes across 3 batches of cap 2) with real BatchChecker.
+        let mut p_ok = BatchProgress::new(5, KeygenOptions::new()).unwrap();
+        let mut checked_xmss = Vec::new();
+        let mut xmss_checker = BatchChecker::new("leanXMSS", 5, &seed, |idx| {
+            checked_xmss.push(idx);
+            xmss::keygen::cached_subtree_root(&pp, &seed, 16, (idx as u32) << 13)
+        });
+        let xmss_ok = gpu
+            .compute_xmss_cached_level_with_batch_cap(
+                &pp,
+                &seed,
+                0,
+                5,
+                2,
+                &mut p_ok,
+                &mut xmss_checker,
+            )
+            .unwrap();
+        assert_eq!(xmss_ok.len(), 5);
+        assert!(checked_xmss.contains(&0) && checked_xmss.contains(&4));
+        assert!(
+            checked_xmss.iter().any(|&i| (2..4).contains(&i)),
+            "middle batch must be checked: {checked_xmss:?}"
+        );
+
+        // 2. Forced mismatch in batch 0 fails inside `verify_pending` *while batch 1 is in-flight*
+        // on the GPU, exercising `GpuBufWipe::drop` drain and leaving `gpu` clean for reuse.
+        let mut p_bad = BatchProgress::new(5, KeygenOptions::new()).unwrap();
+        let mut bad_checker = BatchChecker::new("leanXMSS", 5, &seed, |idx| {
+            let mut node = xmss::keygen::cached_subtree_root(&pp, &seed, 16, (idx as u32) << 13);
+            if idx == 0 {
+                node[0] ^= 0xff;
+            }
+            node
+        });
+        let err = gpu
+            .compute_xmss_cached_level_with_batch_cap(
+                &pp,
+                &seed,
+                0,
+                5,
+                2,
+                &mut p_bad,
+                &mut bad_checker,
+            )
+            .unwrap_err();
+        assert!(
+            matches!(err, Error::Gpu(ref msg) if msg.contains("node 0 of 5")),
+            "expected fail-fast Error::Gpu at node 0, got {err:?}"
+        );
+
+        // Context remains clean after mid-flight Error::Gpu drain.
+        let mut p_after_err = BatchProgress::new(5, KeygenOptions::new()).unwrap();
+        let xmss_after_err = gpu
+            .compute_xmss_cached_level_with_batch_cap(
+                &pp,
+                &seed,
+                0,
+                5,
+                2,
+                &mut p_after_err,
+                &mut BatchChecker::noop(),
+            )
+            .unwrap();
+        assert_eq!(xmss_after_err, xmss_ok);
+
+        // 3. Cancellation inside `verify_pending` while batch 1 is in-flight drains cleanly and
+        // leaves `gpu` reusable.
+        let token = CancelToken::new();
+        let token_chk = token.clone();
+        let mut p_cancel =
+            BatchProgress::new(5, KeygenOptions::new().with_cancel(token)).unwrap();
+        let mut cancel_checker = BatchChecker::new("leanXMSS", 5, &seed, |idx| {
+            token_chk.cancel();
+            xmss::keygen::cached_subtree_root(&pp, &seed, 16, (idx as u32) << 13)
+        });
+        let cerr = gpu
+            .compute_xmss_cached_level_with_batch_cap(
+                &pp,
+                &seed,
+                0,
+                5,
+                2,
+                &mut p_cancel,
+                &mut cancel_checker,
+            )
+            .unwrap_err();
+        assert_eq!(cerr, Error::Cancelled);
+
+        // 4. Real multi-batch VRF (10 nodes across 4 batches) with mid-flight mismatch + reuse.
+        let cpu_vrf = vrf::SecretKey::from_seed(&seed, 0..=(1 << 20) - 1).unwrap();
+        let cache = cpu_vrf.cache_to_bytes();
+        let cpu_nodes: Vec<[u8; 40]> = cache[8..].as_chunks::<40>().0.to_vec();
+
+        let mut vp_ok = BatchProgress::new(10, KeygenOptions::new()).unwrap();
+        let mut checked_vrf = Vec::new();
+        let mut vrf_checker = BatchChecker::new("leanVRF", 10, &seed, |idx| {
+            checked_vrf.push(idx);
+            cpu_nodes[idx]
+        });
+        let vrf_ok = gpu
+            .compute_vrf_cached_level_with_batch_cap(
+                &seed,
+                0,
+                10,
+                0,
+                3,
+                &mut vp_ok,
+                0,
+                &mut vrf_checker,
+            )
+            .unwrap();
+        assert_eq!(vrf_ok, cpu_nodes[..10]);
+        assert!(checked_vrf.contains(&0) && checked_vrf.contains(&9));
+
+        let mut vp_bad = BatchProgress::new(10, KeygenOptions::new()).unwrap();
+        let mut vrf_bad_checker = BatchChecker::new("leanVRF", 10, &seed, |idx| {
+            let mut n = cpu_nodes[idx];
+            if idx == 0 {
+                n[0] ^= 0xff;
+            }
+            n
+        });
+        let verr = gpu
+            .compute_vrf_cached_level_with_batch_cap(
+                &seed,
+                0,
+                10,
+                0,
+                3,
+                &mut vp_bad,
+                0,
+                &mut vrf_bad_checker,
+            )
+            .unwrap_err();
+        assert!(
+            matches!(verr, Error::Gpu(ref msg) if msg.contains("node 0 of 10")),
+            "expected fail-fast VRF Error::Gpu at node 0, got {verr:?}"
+        );
+
+        let mut vp_reuse = BatchProgress::new(10, KeygenOptions::new()).unwrap();
+        let vrf_reuse = gpu
+            .compute_vrf_cached_level_with_batch_cap(
+                &seed,
+                0,
+                10,
+                0,
+                3,
+                &mut vp_reuse,
+                0,
+                &mut BatchChecker::noop(),
+            )
+            .unwrap();
+        assert_eq!(vrf_reuse, cpu_nodes[..10]);
     }
 }

@@ -392,10 +392,15 @@ impl FinalProgress<'_> {
     }
 }
 
-/// Default cap on CPU threads used to recompute a single checked XMSS subtree while the GPU
-/// executes the next batch.
+/// Default cap on CPU threads used to recompute a single checked XMSS subtree while a discrete
+/// GPU executes the next batch.
 #[cfg(feature = "gpu")]
-const DEFAULT_GPU_VERIFY_MAX_THREADS: usize = 8;
+const DEFAULT_GPU_VERIFY_MAX_THREADS_DISCRETE: usize = 8;
+
+/// Lower default cap for integrated/non-discrete GPUs (which share CPU TDP/memory bandwidth and
+/// have longer per-batch GPU times).
+#[cfg(feature = "gpu")]
+const DEFAULT_GPU_VERIFY_MAX_THREADS_CONSERVATIVE: usize = 2;
 
 /// Calling-thread progress & cancellation driver for sequential batch loops (such as GPU
 /// submissions), sharing the exact throttling, monotonicity, and cancellation semantics of
@@ -418,10 +423,17 @@ impl<'a> BatchProgress<'a> {
         Ok(Self { threads, driver })
     }
 
-    pub(crate) fn verify_threads(&self) -> usize {
+    pub(crate) fn verify_threads(&self, discrete_gpu: bool) -> usize {
         match self.threads {
             Some(n) => n.get(),
-            None => effective_threads(None, DEFAULT_GPU_VERIFY_MAX_THREADS),
+            None => {
+                let cap = if discrete_gpu {
+                    DEFAULT_GPU_VERIFY_MAX_THREADS_DISCRETE
+                } else {
+                    DEFAULT_GPU_VERIFY_MAX_THREADS_CONSERVATIVE
+                };
+                effective_threads(None, cap)
+            }
         }
     }
 
@@ -457,15 +469,13 @@ impl<'a> BatchProgress<'a> {
     }
 }
 
-/// Mixes all 32 bytes of `seed` into a 64-bit selector used to vary checked offsets across GPU
-/// batches (never logged or exposed).
+/// Derives a one-way 64-bit domain-separated PRF selector from `seed` via SHAKE256 so that
+/// exposing a failed node index in [`Error::Gpu`] reveals zero information about `seed`.
 #[cfg(feature = "gpu")]
 fn seed_mix(seed: &[u8; 32]) -> u64 {
-    let chunks = seed.as_chunks::<8>().0;
-    u64::from_le_bytes(chunks[0])
-        ^ u64::from_le_bytes(chunks[1]).rotate_left(17)
-        ^ u64::from_le_bytes(chunks[2]).rotate_left(33)
-        ^ u64::from_le_bytes(chunks[3]).rotate_left(49)
+    let mut out = [0u8; 8];
+    crate::keccak::shake256(&[b"eth-xmss-vrf-gpu-check", seed], &mut out);
+    u64::from_le_bytes(out)
 }
 
 /// Deterministic, batch-varying offset in `0..batch_len` via SplitMix64 finalizer so fixed-offset
@@ -490,7 +500,10 @@ fn batch_check_indices(
     batch_start: usize,
     batch_len: usize,
 ) -> ([usize; 3], usize) {
-    debug_assert!(batch_len > 0 && batch_start + batch_len <= total_count);
+    assert!(
+        batch_len > 0 && batch_start + batch_len <= total_count,
+        "GPU batch {batch_start}..+{batch_len} out of bounds for {total_count} nodes"
+    );
     let mut out = [0usize; 3];
     let mut len = 0usize;
     let mut push = |idx: usize| {
@@ -568,8 +581,9 @@ impl<T: Copy + PartialEq, F: FnMut(usize) -> T> BatchChecker<T, F> {
     /// Verifies any staged node(s) from the previous batch against CPU recomputation.
     pub(crate) fn verify_pending(&mut self, progress: &mut BatchProgress<'_>) -> Result<(), Error> {
         let len = core::mem::replace(&mut self.pending_len, 0);
-        for slot in &mut self.pending[..len] {
-            let (idx, gpu_node) = slot.take().expect("staged entry");
+        let pending = core::mem::take(&mut self.pending);
+        for slot in &pending[..len] {
+            let (idx, gpu_node) = slot.expect("staged entry");
             progress.check_cancelled()?;
             if gpu_node != (self.compute_cpu)(idx) {
                 return Err(Error::Gpu(format!(
