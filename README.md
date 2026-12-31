@@ -49,7 +49,7 @@ Or in `Cargo.toml`:
 
 <!-- x-release-please-start-version -->
 ```toml
-eth-xmss-vrf = "0.7.0"
+eth-xmss-vrf = "0.8.0"
 ```
 <!-- x-release-please-end -->
 
@@ -72,7 +72,7 @@ npm install @kevaundray/eth-xmss-vrf
 
 <!-- x-release-please-start-version -->
 ```sh
-go get ethereum.github.io/eth-xmss-vrf/go@v0.7.0
+go get ethereum.github.io/eth-xmss-vrf/go@v0.8.0
 ```
 <!-- x-release-please-end -->
 
@@ -84,7 +84,7 @@ repositories {
     maven("https://ethereum.github.io/eth-xmss-vrf/maven")
 }
 dependencies {
-    implementation("org.ethereum:eth-xmss-vrf:0.7.0")
+    implementation("org.ethereum:eth-xmss-vrf:0.8.0")
 }
 ```
 <!-- x-release-please-end -->
@@ -93,7 +93,7 @@ dependencies {
 
 <!-- x-release-please-start-version -->
 ```nim
-requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#nim-v0.7.0"
+requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#nim-v0.8.0"
 ```
 <!-- x-release-please-end -->
 
@@ -103,7 +103,7 @@ requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#nim-v0.7.
 
 <!-- x-release-please-start-version -->
 ```sh
-VERSION=0.7.0
+VERSION=0.8.0
 zig fetch --save=eth_xmss_vrf "https://github.com/ethereum/eth-xmss-vrf/releases/download/v${VERSION}/eth-xmss-vrf-zig-${VERSION}.tar.gz"
 ```
 <!-- x-release-please-end -->
