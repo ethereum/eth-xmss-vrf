@@ -119,7 +119,7 @@ fn main() {
 
     let sk15 = xmss::SecretKey::from_seed(&seed, 15).unwrap();
     let mut subtree_cycle = 0u32;
-    bench("xmss sign cold (b=15, subtree miss)", 1, 30, || {
+    bench("xmss sign cold (b=15, subtree miss)", 2, 30, || {
         let leaf = ((subtree_cycle % 3) << 13) | ((subtree_cycle / 3) & 8191);
         let sig = black_box(&sk15)
             .sign(black_box(&message), leaf)

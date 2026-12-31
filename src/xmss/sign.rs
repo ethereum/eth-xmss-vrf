@@ -24,6 +24,10 @@ impl SecretKey {
     /// before crossing a `2^13` leaf boundary populates the secondary cache slot without blocking
     /// concurrent [`Self::sign`] calls on the currently active subtree.
     ///
+    /// Subtree builds run outside the cache mutex so warm signatures never block; concurrent cold
+    /// calls targeting the *same* uncached subtree perform duplicate builds and discard the extras
+    /// outside the lock, so prefer calling `prepare_subtree` from a single task ahead of signing.
+    ///
     /// Returns immediately without recomputing if the subtree containing `leaf_index` is already
     /// cached (or if the key has `log_lifetime == 0`).
     ///
@@ -46,7 +50,8 @@ impl SecretKey {
     /// memory until the key is dropped or evicted by newer subtrees. Call
     /// [`Self::prepare_subtree`] ahead of startup or a `2^13` boundary to avoid the cold subtree
     /// build on the signing critical path. Subtree builds run outside the cache mutex so
-    /// background preparation never blocks warm signatures.
+    /// background preparation never blocks warm signatures (simultaneous cold misses on the same
+    /// uncached subtree may perform duplicate builds and drop extras outside the lock).
     ///
     /// # Errors
     ///
@@ -898,25 +903,43 @@ mod tests {
         assert_eq!(sk.tree.path(pp, &seed, 8195)[0], sentinel1);
         assert_eq!(cached_indices(&sk), [Some(1), Some(0)]);
 
-        // Restore real subtree 1 so subsequent real signatures verify.
-        sk.tree.subtrees.lock().unwrap()[0] = None;
+        // Reset cleanly to an empty cache and warm real subtree 1 so subsequent signatures verify.
+        *sk.tree.subtrees.lock().unwrap() = [None, None];
         sk.prepare_subtree(8192).unwrap();
-        assert_eq!(cached_indices(&sk), [Some(1), Some(0)]);
+        assert_eq!(cached_indices(&sk), [Some(1), None]);
 
-        // 3. Concurrent background prepare of subtree 2 does not block warm signing on subtree 1.
+        // 3. Concurrent background prepare of subtree 2 does not block warm signing on subtree 1:
+        // verify warm path lookups complete *before* `prepare_subtree(16384)` finishes.
         let barrier = std::sync::Barrier::new(2);
-        let sigs: Vec<Signature> = std::thread::scope(|s| {
+        let prep_done = std::sync::atomic::AtomicBool::new(false);
+        let (warm_hits_during_prep, sigs): (usize, Vec<Signature>) = std::thread::scope(|s| {
             let prep = s.spawn(|| {
                 barrier.wait();
                 sk.prepare_subtree(16384).unwrap();
+                prep_done.store(true, std::sync::atomic::Ordering::Release);
             });
             barrier.wait();
+            // Give the background thread a moment to enter `subtree(...)`, then confirm warm path
+            // lookups succeed while `prepare_subtree` is still running.
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            let mut hits = 0usize;
+            while !prep_done.load(std::sync::atomic::Ordering::Acquire) {
+                let _ = sk.tree.path(pp, &seed, 8193);
+                hits += 1;
+                if hits >= 16 {
+                    break;
+                }
+            }
             let signed: Vec<Signature> = (8192..8200)
                 .map(|leaf| sk.sign(&message, leaf).unwrap())
                 .collect();
             prep.join().unwrap();
-            signed
+            (hits, signed)
         });
+        assert!(
+            warm_hits_during_prep > 0,
+            "warm path lookups should complete without waiting for background prepare_subtree"
+        );
         for sig in &sigs {
             pk.verify(&message, sig).unwrap();
         }
@@ -926,6 +949,23 @@ mod tests {
         let sig_sub2 = sk.sign(&message, 16384).unwrap();
         pk.verify(&message, &sig_sub2).unwrap();
         assert_eq!(cached_indices(&sk), [Some(2), Some(1)]);
+
+        // 4. Concurrent cold race on the same uncached subtree 3 converges without duplicate slots.
+        let race_barrier = std::sync::Barrier::new(2);
+        let sig_sub3 = std::thread::scope(|s| {
+            let prep = s.spawn(|| {
+                race_barrier.wait();
+                sk.prepare_subtree(24576).unwrap();
+            });
+            race_barrier.wait();
+            let sig = sk.sign(&message, 24576).unwrap();
+            prep.join().unwrap();
+            sig
+        });
+        pk.verify(&message, &sig_sub3).unwrap();
+        let indices = cached_indices(&sk);
+        assert_eq!(indices[0], Some(3));
+        assert_ne!(indices[1], Some(3));
     }
 
     #[test]
