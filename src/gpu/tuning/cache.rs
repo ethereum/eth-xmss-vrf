@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 
 use super::{Kernel, batches, kernels};
 use crate::gpu::{
-    XMSS_COMPLEMENTED_WGSL, XMSS_FOLD_WGSL, XMSS_HYBRID_WGSL, XMSS_PAIRED_WGSL, XMSS_STREAMED_WGSL, XMSS_WGSL,
+    XMSS_COMPLEMENTED_WGSL, XMSS_FOLD_WGSL, XMSS_HYBRID_WGSL, XMSS_MUL_ADD_WGSL, XMSS_PAIRED_WGSL, XMSS_STREAMED_WGSL,
+    XMSS_WGSL,
 };
 
 fn directory() -> Option<PathBuf> {
@@ -27,16 +28,16 @@ fn directory() -> Option<PathBuf> {
     Some(base.join("eth-xmss-vrf"))
 }
 
-pub(super) fn path(info: &wgpu::AdapterInfo) -> Option<PathBuf> {
-    Some(directory()?.join(format!("xmss-{:016x}.txt", fingerprint(info))))
+pub(super) fn path(info: &wgpu::AdapterInfo, threads: usize) -> Option<PathBuf> {
+    Some(directory()?.join(format!("xmss-{:016x}.txt", fingerprint(info, threads))))
 }
 
-pub(super) fn fingerprint(info: &wgpu::AdapterInfo) -> u64 {
+pub(super) fn fingerprint(info: &wgpu::AdapterInfo, threads: usize) -> u64 {
     // Includes backend, driver, PCI identity where available, and shader sources.
     // Bump the schema for policy changes. Hash changes across Rust versions only cause a miss.
     let mut hash = DefaultHasher::new();
     (
-        "xmss-v3",
+        ("xmss-v4", threads),
         env!("CARGO_PKG_VERSION"),
         env::consts::OS,
         env::consts::ARCH,
@@ -45,6 +46,7 @@ pub(super) fn fingerprint(info: &wgpu::AdapterInfo) -> u64 {
         XMSS_FOLD_WGSL,
         XMSS_STREAMED_WGSL,
         XMSS_COMPLEMENTED_WGSL,
+        XMSS_MUL_ADD_WGSL,
         XMSS_PAIRED_WGSL,
         XMSS_HYBRID_WGSL,
     )
@@ -57,6 +59,7 @@ fn record(kernel: Kernel, batch: u32) -> String {
         Kernel::Portable => format!("portable {batch}\n"),
         Kernel::Streamed(width) => format!("streamed {width} {batch}\n"),
         Kernel::Complemented(width) => format!("complemented {width} {batch}\n"),
+        Kernel::MulAdd(width) => format!("mul-add {width} {batch}\n"),
         Kernel::Paired(width) => format!("paired {width} {batch}\n"),
         Kernel::Hybrid(width) => format!("hybrid {width} {batch}\n"),
     }
@@ -117,6 +120,7 @@ mod tests {
                         let supported = match kernel {
                             Kernel::Hybrid(_) => backend == Metal,
                             Kernel::Paired(_) => backend == Dx12,
+                            Kernel::MulAdd(_) => backend == Vulkan,
                             _ => true,
                         };
                         let expected = supported.then_some((kernel, batch));
@@ -133,6 +137,8 @@ mod tests {
             "complemented 32 8\n",
             "complemented 128 3\n",
             "complemented 64 32\nextra",
+            "mul-add 32 85\n",
+            "mul-add 256 84\n",
             "paired 32 8\n",
             "paired 128 3\n",
             "paired 64 32\nextra",

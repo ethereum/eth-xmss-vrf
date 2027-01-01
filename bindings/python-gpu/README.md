@@ -27,9 +27,10 @@ pip install "eth-xmss-vrf[gpu]"
 ## GPU tuning
 
 The first hardware-backed `xmss_keygen` call can take a few extra seconds to compare shaders
-and batch sizes. The Rust library caches the verified settings per adapter and driver. Calibration
-uses fixed public inputs and excludes them from progress callbacks. The cache holds only tuning
-settings. Software adapters and `vrf_keygen` skip calibration.
+and batch sizes. Calibration uses fixed public inputs, accounts for the time to verify a
+subtree on the CPU and excludes calibration work from progress callbacks. The Rust library
+caches only tuning settings, keyed by adapter, driver and verification thread count.
+Software adapters and `vrf_keygen` skip calibration.
 
 Set `ETH_XMSS_VRF_GPU_CACHE_DIR` to an absolute directory for an isolated cache, or to an empty
 string for memory-only selection. Set `ETH_XMSS_VRF_GPU_AUTOTUNE=0` to keep the portable defaults.
@@ -67,7 +68,7 @@ assert exv.vrf_verify(vrf_pk, 0, proof)
 
 ## Building from source
 
-Requires Rust 1.89 or newer for the locked `keccak` dependency and `uv`.
+Install `uv` and Rust 1.89 or newer. The locked `keccak` dependency requires Rust 1.89.
 
 ```sh
 cd bindings/python-gpu

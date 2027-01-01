@@ -15,19 +15,22 @@ const SEED: Seed = *b"Public XMSS GPU calibration seed";
 const END: u32 = 1 << 19; // Last probe leaf is u32::MAX.
 const WARMUP: u32 = 4;
 const MAX_TRIAL: Duration = Duration::from_millis(500);
-// For equal batch sizes, break near-ties in order of increasing workgroups per node.
-const KERNELS: [Kernel; 13] = [
+// Break near-ties in order of increasing workgroups per node.
+const KERNELS: [Kernel; 16] = [
     Kernel::Portable,
     Kernel::Streamed(256),
     Kernel::Complemented(256),
+    Kernel::MulAdd(256),
     Kernel::Paired(256),
     Kernel::Hybrid(256),
     Kernel::Streamed(128),
     Kernel::Complemented(128),
+    Kernel::MulAdd(128),
     Kernel::Paired(128),
     Kernel::Hybrid(128),
     Kernel::Streamed(64),
     Kernel::Complemented(64),
+    Kernel::MulAdd(64),
     Kernel::Paired(64),
     Kernel::Hybrid(64),
 ];
@@ -38,12 +41,13 @@ fn kernels(backend: wgpu::Backend) -> impl Iterator<Item = Kernel> {
     KERNELS.into_iter().filter(move |kernel| match kernel {
         Kernel::Hybrid(_) => backend == wgpu::Backend::Metal,
         Kernel::Paired(_) => backend == wgpu::Backend::Dx12,
+        Kernel::MulAdd(_) => backend == wgpu::Backend::Vulkan,
         _ => true,
     })
 }
 
-// A batch of 42 also covers devices where power-of-two dispatches leave many
-// compute units idle in the last wave. Small batches let slow adapters participate.
+// Non-power-of-two batches can fill the last wave more evenly. For example,
+// 85 subtrees at 256 leaves per group distribute 2,720 groups over 170 SMs.
 fn batches(limit: u32) -> impl DoubleEndedIterator<Item = u32> {
     [
         1,
@@ -54,6 +58,7 @@ fn batches(limit: u32) -> impl DoubleEndedIterator<Item = u32> {
         MAX_XMSS_BATCH_NODES_CONSERVATIVE,
         42,
         64,
+        85,
         MAX_XMSS_BATCH_NODES_DISCRETE,
     ]
     .into_iter()
@@ -70,7 +75,7 @@ fn trial_limit(limit: u32, elapsed: Duration, count: u32) -> u32 {
 
 // Keep the original sweep on fast GPUs. With a low measured limit, compare
 // kernels at that size only to bound the number of long trials.
-fn trial_batches(limit: u32, max: u32) -> impl Iterator<Item = u32> {
+fn trial_batches(limit: u32, max: u32) -> impl DoubleEndedIterator<Item = u32> {
     batches(max)
         .filter(move |&batch| batch == limit || (limit >= MAX_XMSS_BATCH_NODES_CONSERVATIVE && batch * 4 >= limit))
 }
@@ -80,20 +85,50 @@ struct Trial {
     ns_per_node: [u128; 3],
 }
 
-fn winner(scores: &[(u32, u128)], baseline: u128) -> Option<usize> {
-    // Require a clear gain over the existing path. Prefer shorter dispatches within
-    // 2% of the best time to limit stalls under sustained load.
-    let fastest = scores.iter().map(|&(_, time)| time).filter(|&time| time > 0).min()?;
+// Time the reference checks with the same worker pool as real key generation.
+// The first and last nodes are checked only once per key, so measure each
+// subtree separately to estimate the one varying check per steady-state batch.
+fn check_reference(
+    reference: &[[u8; 20]],
+    threads: usize,
+    progress: &mut BatchProgress<'_>,
+) -> Result<Duration, Error> {
+    let first = END - reference.len() as u32;
+    xmss::keygen::with_xmss_verify_pool(&PP, &SEED, 32, threads, |compute| {
+        let mut times = Vec::with_capacity(3);
+        let mut checker = BatchChecker::new("leanXMSS calibration", reference.len(), &SEED, |idx| {
+            let start = Instant::now();
+            let node = compute((first + idx as u32) << 13);
+            times.push(start.elapsed());
+            node
+        });
+        checker.stage_batch(0, reference);
+        checker.verify_pending(progress)?;
+        times.sort_unstable();
+        Ok(times[times.len() / 2])
+    })
+}
+
+fn ns_per_node(batch: u32, gpu: Duration, check: Duration) -> u128 {
+    // The CPU verifies the previous batch while the GPU runs the next one.
+    // The slower stage limits throughput. A zero GPU timer is never a win.
+    if gpu.is_zero() {
+        return 0;
+    }
+    gpu.max(check).as_nanos() / u128::from(batch)
+}
+
+fn winner(scores: &[u128], baseline: u128) -> Option<usize> {
+    // Trials are ordered by kernel preference, then by decreasing batch size.
+    // Near ties favor fewer workgroups per node, then fewer CPU checks per key.
+    let fastest = scores.iter().copied().filter(|&time| time > 0).min()?;
     scores
         .iter()
-        .enumerate()
-        .filter(|(_, (_, time))| *time > 0 && time * 100 <= baseline * 95 && time * 100 <= fastest * 102)
-        .min_by_key(|(_, (batch, _))| *batch)
-        .map(|(index, _)| index)
+        .position(|&time| time > 0 && time * 100 <= baseline * 95 && time * 100 <= fastest * 102)
 }
 
 impl GpuKeygen {
-    pub(super) fn xmss_plan(&self, progress: &mut BatchProgress<'_>) -> Result<XmssPlan, Error> {
+    pub(crate) fn xmss_plan(&self, threads: usize, progress: &mut BatchProgress<'_>) -> Result<XmssPlan, Error> {
         // A cancellation callback can re-enter keygen. Never wait for calibration or
         // hold this lock while running a caller's real key generation.
         let mut selected = match self.selected.try_lock() {
@@ -101,20 +136,27 @@ impl GpuKeygen {
             Err(TryLockError::WouldBlock) => return Ok(self.portable.clone()),
             Err(TryLockError::Poisoned(err)) => err.into_inner(),
         };
-        if let Some(plan) = &*selected {
+        if let Some((cached_threads, plan)) = &*selected
+            && *cached_threads == threads
+        {
             return Ok(plan.clone());
         }
         let plan =
             if self.is_software_adapter() || std::env::var_os("ETH_XMSS_VRF_GPU_AUTOTUNE").is_some_and(|v| v == "0") {
                 self.portable.clone()
             } else {
-                self.select_plan(cache::path(&self.info).as_deref(), progress)?
+                self.select_plan(cache::path(&self.info, threads).as_deref(), threads, progress)?
             };
-        *selected = Some(plan.clone());
+        *selected = Some((threads, plan.clone()));
         Ok(plan)
     }
 
-    fn select_plan(&self, path: Option<&Path>, progress: &mut BatchProgress<'_>) -> Result<XmssPlan, Error> {
+    fn select_plan(
+        &self,
+        path: Option<&Path>,
+        threads: usize,
+        progress: &mut BatchProgress<'_>,
+    ) -> Result<XmssPlan, Error> {
         progress.check_cancelled()?;
         if let Some((kernel, batch)) = path.and_then(|path| cache::load(path, self.portable.batch, self.info.backend)) {
             // The on-disk choice is only a hint. Recheck a full high-index subtree
@@ -133,7 +175,7 @@ impl GpuKeygen {
         }
 
         let portable = self.bounded_portable(progress)?;
-        let plan = self.calibrate(portable, progress)?;
+        let plan = self.calibrate(portable, threads, progress)?;
         progress.check_cancelled()?;
         if let Some(path) = path {
             let _ = cache::store(path, plan.kernel, plan.batch);
@@ -197,14 +239,17 @@ impl GpuKeygen {
         })
     }
 
-    fn calibrate(&self, portable: XmssPlan, progress: &mut BatchProgress<'_>) -> Result<XmssPlan, Error> {
+    fn calibrate(
+        &self,
+        portable: XmssPlan,
+        threads: usize,
+        progress: &mut BatchProgress<'_>,
+    ) -> Result<XmssPlan, Error> {
         let limit = portable.batch;
         let (reference, _) = self.probe(&portable, limit, progress)?;
-        let mut checker = BatchChecker::new("leanXMSS calibration", reference.len(), &SEED, |idx| {
-            xmss::keygen::cached_subtree_root(&PP, &SEED, 32, (END - limit + idx as u32) << 13)
-        });
-        checker.stage_batch(0, &reference);
-        checker.verify_pending(progress)?;
+        let check = check_reference(&reference, threads, progress)?;
+        #[cfg(test)]
+        eprintln!("CPU check with {threads} threads: {check:?}");
 
         let count = WARMUP.min(limit);
         let mut trials = Vec::new();
@@ -223,7 +268,7 @@ impl GpuKeygen {
             } else {
                 trial_limit(limit, elapsed, count)
             };
-            for batch in trial_batches(limit, max) {
+            for batch in trial_batches(limit, max).rev() {
                 trials.push(Trial {
                     plan: XmssPlan { batch, ..plan.clone() },
                     ns_per_node: [0; 3],
@@ -245,7 +290,7 @@ impl GpuKeygen {
                 if nodes != reference[reference.len() - batch as usize..] {
                     invalid.push(trial.plan.kernel);
                 } else {
-                    trial.ns_per_node[round] = duration.as_nanos() / u128::from(batch);
+                    trial.ns_per_node[round] = ns_per_node(batch, duration, check);
                 }
             }
         }
@@ -258,7 +303,7 @@ impl GpuKeygen {
         for trial in &mut trials {
             trial.ns_per_node.sort_unstable();
             let time = trial.ns_per_node[1];
-            scores.push((trial.plan.batch, time));
+            scores.push(time);
             if trial.plan.kernel == Kernel::Portable && trial.plan.batch == limit {
                 baseline = Some(time);
             }
@@ -288,7 +333,8 @@ mod tests {
         assert_eq!(trial_limit(WARMUP, Duration::from_millis(250), 1), 2);
         assert_eq!(trial_limit(WARMUP, Duration::from_millis(251), 1), 1);
         assert_eq!(trial_limit(small, MAX_TRIAL * 2, 1), 1);
-        assert!(trial_batches(large, large).eq([32, 42, 64, 128]));
+        assert!(trial_batches(large, large).eq([32, 42, 64, 85, 128]));
+        assert!(trial_batches(large, 85).eq([32, 42, 64, 85]));
         assert!(trial_batches(large, 42).eq([32, 42]));
         assert!(trial_batches(small, small).eq([8, 16, 32]));
         assert!(trial_batches(8, 8).eq([8]));
@@ -307,12 +353,15 @@ mod tests {
             Kernel::Streamed(64),
             Kernel::Complemented(64),
         ];
-        assert!(kernels(wgpu::Backend::Vulkan).eq(cross_vendor));
-        for backend in [wgpu::Backend::Dx12, wgpu::Backend::Metal] {
+        for backend in [wgpu::Backend::Vulkan, wgpu::Backend::Dx12, wgpu::Backend::Metal] {
             let choices: Vec<_> = kernels(backend).collect();
             assert_eq!(choices.len(), cross_vendor.len() + 3);
             assert!(cross_vendor.iter().all(|kernel| choices.contains(kernel)));
             for width in [64, 128, 256] {
+                assert_eq!(
+                    choices.contains(&Kernel::MulAdd(width)),
+                    backend == wgpu::Backend::Vulkan
+                );
                 assert_eq!(choices.contains(&Kernel::Paired(width)), backend == wgpu::Backend::Dx12);
                 assert_eq!(
                     choices.contains(&Kernel::Hybrid(width)),
@@ -323,15 +372,41 @@ mod tests {
     }
 
     #[test]
-    fn small_gains_keep_the_baseline_and_close_results_favor_short_batches() {
+    fn small_gains_keep_the_baseline_and_close_results_follow_trial_order() {
         assert_eq!(winner(&[], 100), None);
-        assert_eq!(winner(&[(256, 0), (512, 75)], 100), Some(1));
-        assert_eq!(winner(&[(256, 97), (1024, 100)], 100), None);
-        assert_eq!(winner(&[(256, 95), (1024, 100)], 100), Some(0));
-        assert_eq!(winner(&[(512, 81), (1024, 80)], 100), Some(0));
-        assert_eq!(winner(&[(512, 82), (1024, 80)], 100), Some(1));
-        assert_eq!(winner(&[(512, 81), (512, 80)], 100), Some(0));
-        assert_eq!(winner(&[(512, 82), (512, 80)], 100), Some(1));
+        assert_eq!(winner(&[0, 75], 100), Some(1));
+        assert_eq!(winner(&[97, 100], 100), None);
+        assert_eq!(winner(&[95, 100], 100), Some(0));
+        assert_eq!(winner(&[96, 95], 100), Some(1));
+        assert_eq!(winner(&[81, 80], 100), Some(0));
+        assert_eq!(winner(&[82, 80], 100), Some(1));
+    }
+
+    #[test]
+    fn verification_cost_can_change_the_best_batch_or_keep_the_portable_plan() {
+        let pick = |ms| {
+            let score = |batch, gpu| ns_per_node(batch, Duration::from_millis(gpu), Duration::from_millis(ms));
+            winner(&[score(85, 26), score(42, 12)], score(128, 56))
+        };
+        assert_eq!(pick(8), Some(1));
+        assert_eq!(pick(15), Some(0));
+        assert_eq!(pick(60), None);
+        assert_eq!(ns_per_node(85, Duration::ZERO, Duration::from_millis(12)), 0);
+    }
+
+    #[test]
+    fn timed_reference_checks_reject_corruption_and_respect_cancellation() {
+        let token = crate::CancelToken::new();
+        let options = KeygenOptions::new()
+            .with_cancel(token.clone())
+            .with_progress(|_, _| panic!("calibration produced a progress event"));
+        let mut progress = BatchProgress::new(1, options).unwrap();
+        let mut node = xmss::keygen::cached_subtree_root(&PP, &SEED, 32, (END - 1) << 13);
+        check_reference(&[node], 2, &mut progress).unwrap();
+        node[0] ^= 1;
+        assert!(matches!(check_reference(&[node], 2, &mut progress), Err(Error::Gpu(_))));
+        token.cancel();
+        assert_eq!(check_reference(&[node], 2, &mut progress), Err(Error::Cancelled));
     }
 
     #[test]
@@ -343,13 +418,13 @@ mod tests {
             .with_progress(|_, _| panic!("calibration produced a progress event"));
         let mut progress = BatchProgress::new(1, options).unwrap();
         token.cancel();
-        assert!(matches!(gpu.select_plan(None, &mut progress), Err(Error::Cancelled)));
+        assert!(matches!(gpu.select_plan(None, 1, &mut progress), Err(Error::Cancelled)));
         assert!(gpu.selected.lock().unwrap().is_none());
 
         // Reentrant calls during calibration must never block on their own lock.
         let busy = gpu.selected.lock().unwrap();
         let mut fresh = BatchProgress::new(1, KeygenOptions::new()).unwrap();
-        assert_eq!(gpu.xmss_plan(&mut fresh).unwrap().kernel, Kernel::Portable);
+        assert_eq!(gpu.xmss_plan(1, &mut fresh).unwrap().kernel, Kernel::Portable);
         assert!(busy.is_none());
     }
 
@@ -363,13 +438,19 @@ mod tests {
         let mut progress = BatchProgress::new(1, KeygenOptions::new()).unwrap();
         let seed = [0x42; 32];
         let cpu = xmss::SecretKey::from_seed(&seed, 16).unwrap();
-        let optional = [Kernel::Complemented(128), Kernel::Paired(128), Kernel::Hybrid(128)];
+        let optional = [
+            Kernel::Complemented(128),
+            Kernel::MulAdd(128),
+            Kernel::Paired(128),
+            Kernel::Hybrid(128),
+        ];
         for kernel in kernels(gpu.info.backend).filter(|k| optional.contains(k)) {
             cache::store(&path, kernel, 2).unwrap();
-            let plan = gpu.select_plan(Some(&path), &mut progress).unwrap();
+            let threads = progress.verify_threads(gpu.is_discrete_gpu());
+            let plan = gpu.select_plan(Some(&path), threads, &mut progress).unwrap();
             std::fs::remove_file(&path).unwrap();
             assert_eq!((plan.kernel, plan.batch), (kernel, 2));
-            *gpu.selected.lock().unwrap() = Some(plan);
+            *gpu.selected.lock().unwrap() = Some((threads, plan.clone()));
 
             // A cached shader must verify even the one-node tail of a 2 + 2 + 1 dispatch.
             let mut chunks = BatchProgress::new(5, KeygenOptions::new()).unwrap();
@@ -381,7 +462,7 @@ mod tests {
                 node
             });
             let err = gpu
-                .compute_xmss_cached_level(&PP, &seed, 5, &mut chunks, &mut checker)
+                .compute_xmss_cached_level(&plan, &PP, &seed, 5, &mut chunks, &mut checker)
                 .unwrap_err();
             assert!(matches!(err, Error::Gpu(msg) if msg.contains("node 4 of 5")));
 
@@ -396,16 +477,20 @@ mod tests {
     fn all_kernel_widths_match_the_cpu_and_invalid_pipelines_are_isolated() {
         let gpu = GpuKeygen::new_allow_software().unwrap();
         let mut info = gpu.info.clone();
-        let id = cache::fingerprint(&info);
+        let id = cache::fingerprint(&info, 8);
+        assert_ne!(cache::fingerprint(&info, 1), id);
         info.driver_info.push_str("test");
-        assert_ne!(cache::fingerprint(&info), id);
+        assert_ne!(cache::fingerprint(&info, 8), id);
         info = gpu.info.clone();
         info.device_pci_bus_id.push_str("other");
-        assert_ne!(cache::fingerprint(&info), id);
+        assert_ne!(cache::fingerprint(&info, 8), id);
 
         let invalid = gpu.device.limits().max_compute_workgroup_size_x + 1;
         assert!(gpu.compile_candidate(Kernel::Streamed(invalid), 2).is_none());
         assert!(gpu.compile_candidate(Kernel::Complemented(invalid), 2).is_none());
+        if gpu.info.backend == wgpu::Backend::Vulkan {
+            assert!(gpu.compile_candidate(Kernel::MulAdd(invalid), 2).is_none());
+        }
         assert!(gpu.compile_candidate(Kernel::Paired(invalid), 2).is_none());
         assert!(gpu.compile_candidate(Kernel::Hybrid(invalid), 2).is_none());
         let mut progress = BatchProgress::new(
@@ -417,6 +502,9 @@ mod tests {
             .map(|idx| xmss::keygen::cached_subtree_root(&PP, &SEED, 32, idx << 13))
             .collect();
         for kernel in KERNELS {
+            if matches!(kernel, Kernel::MulAdd(_)) && gpu.info.backend != wgpu::Backend::Vulkan {
+                continue;
+            }
             let plan = gpu.compile_candidate(kernel, 2).expect("XMSS shader");
             // Two batches, including a partial dispatch that reaches leaf u32::MAX.
             let (nodes, _) = gpu.probe(&plan, 3, &mut progress).unwrap();
@@ -431,7 +519,8 @@ mod tests {
         let mut progress = BatchProgress::new(1, KeygenOptions::new()).unwrap();
         let start = Instant::now();
         let portable = gpu.bounded_portable(&mut progress).unwrap();
-        let plan = gpu.calibrate(portable.clone(), &mut progress).unwrap();
+        let threads = progress.verify_threads(gpu.is_discrete_gpu());
+        let plan = gpu.calibrate(portable.clone(), threads, &mut progress).unwrap();
         println!(
             "{} ({}): {:?} x {}, calibration {:.3} s",
             gpu.adapter_name(),
@@ -475,7 +564,8 @@ mod tests {
     fn bench_xmss_sustained() {
         let gpu = GpuKeygen::new().unwrap();
         let mut progress = BatchProgress::new(1, KeygenOptions::new()).unwrap();
-        let plan = gpu.xmss_plan(&mut progress).unwrap();
+        let threads = progress.verify_threads(gpu.is_discrete_gpu());
+        let plan = gpu.xmss_plan(threads, &mut progress).unwrap();
         const B: u32 = 29;
         let start = Instant::now();
         let key = xmss::SecretKey::from_seed_gpu(&gpu, &SEED, B).unwrap();

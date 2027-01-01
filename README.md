@@ -148,10 +148,10 @@ The first hardware-backed XMSS call on a `GpuKeygen` context checks for a cached
 On a miss, it times the portable shader and two streamed WOTS+C variants at 64, 128 and 256
 threads per first-pass workgroup. One uses the original streamed chain digest. The other
 uses [Keccak lane complementing](https://keccak.team/files/Keccak-implementation-3.2.pdf#page=14)
-to reduce bitwise negations while computing the same 24 rounds. DX12 also tries the
-lane-complemented shader with indexed state access and two chains per iteration. Metal
-also tries a hybrid combining the portable chain digest with streamed leaf generation and
-reduction. Both extra variants are tested at all three widths on their respective backends.
+to reduce bitwise negations while computing the same 24 rounds. Each backend also tries
+one extra variant at all three widths. Vulkan pairs round constants and uses integer
+multiply-adds for bitwise inversion. DX12 uses indexed state access and two chains per
+iteration. Metal combines the portable chain digest with streamed leaf generation and reduction.
 Software adapters keep the portable path. Opening a context and running leanVRF skip calibration.
 
 Calibration starts with one public subtree and estimates a batch cap before running the
@@ -159,17 +159,23 @@ full reference. It targets submissions of at most 500 ms, down to one subtree, a
 exceeds the device's existing batch limit. On slow adapters it compares kernels at the
 reduced cap to limit calibration time.
 
-Calibration checks sampled reference nodes against the CPU and every candidate node against
-the reference. It checks cancellation between submissions without reporting artificial progress.
-The portable shader at the measured cap wins unless a candidate cuts median time per node by
-at least 5%. Among qualifying results within 2% of the fastest, prefer shorter batches to limit
-stalls, then fewer workgroups per node. Heavy GPU load can affect the decision.
+Calibration checks sampled reference nodes on the CPU using the caller's verification thread
+count. It checks every candidate node against the reference and polls for cancellation without
+reporting artificial progress. During key generation the CPU verifies the previous batch while
+the GPU runs the next one. To estimate steady-state time per node, the tuner divides the slower
+of a GPU batch and a CPU subtree check by the number of nodes in the batch.
+
+The portable shader at the measured cap wins unless a candidate reduces the median time per
+node by at least 5%. Among qualifying results within 2% of the fastest, the tuner prefers fewer
+workgroups per node, then larger batches for the same shader. Heavy CPU or GPU load can affect
+the decision.
 
 Each cache file stores only the kernel, workgroup width when applicable, and batch size. The
 filename depends on adapter and driver information reported by wgpu, backend, platform, crate
-version and shader sources. Each cached optional kernel must pass a CPU check before processing
-a caller's seed. During key generation the CPU cross-checks every GPU batch, including
-the final partial batch, for both portable and tuned shaders.
+version, shader sources and verification thread count. Each cached optional kernel must pass a
+CPU check before processing a caller's seed. For both portable and tuned shaders, the CPU
+cross-checks a varying node in every batch, including a final partial batch, plus the first
+and last nodes when distinct.
 
 - The cache lives in `eth-xmss-vrf` under `%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS
   or `$XDG_CACHE_HOME` (default `~/.cache`) on Linux. Delete the matching `xmss-*.txt` file and
@@ -180,9 +186,10 @@ the final partial batch, for both portable and tuned shaders.
   the portable shader and original batch size.
 
 Run these release tests separately on an idle hardware GPU. The first bypasses the tuning
-cache, alternates seven comparisons over the last `2^21` leaves and checks every output. The
-second uses normal selection for a `b=29` key, times key generation after calibration and
-verifies a signature at the last leaf.
+cache, alternates seven comparisons over the last `2^21` leaves and checks every output.
+It times GPU dispatch and readback alone. The second uses normal selection for a `b=29`
+key, times key generation including per-batch CPU checks after calibration and verifies a
+signature at the last leaf.
 
 ```sh
 cargo test --release --locked --features gpu --lib bench_xmss_autotune -- --ignored --nocapture

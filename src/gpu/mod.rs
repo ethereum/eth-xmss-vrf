@@ -48,17 +48,35 @@ const XMSS_COMPLEMENTED_WGSL: &str = concat!(
     "\n",
     include_str!("xmss_complemented.wgsl"),
     "\n",
+    include_str!("xmss_complemented_chain.wgsl"),
+    "\n",
     include_str!("xmss_single.wgsl"),
     "\n",
     include_str!("xmss_streamed.wgsl")
 );
-// Same permutation, with indexed lanes and two chains per iteration on DX12.
+// Vulkan can schedule integer multiply-adds alongside bitwise operations.
+const XMSS_MUL_ADD_WGSL: &str = concat!(
+    include_str!("keccak.wgsl"),
+    "\n",
+    include_str!("xmss_common.wgsl"),
+    "\n",
+    include_str!("xmss_mul_add.wgsl"),
+    "\n",
+    include_str!("xmss_complemented_chain.wgsl"),
+    "\n",
+    include_str!("xmss_single.wgsl"),
+    "\n",
+    include_str!("xmss_streamed.wgsl")
+);
+// Original complemented permutation with two chains per iteration on DX12.
 const XMSS_PAIRED_WGSL: &str = concat!(
     include_str!("keccak.wgsl"),
     "\n",
     include_str!("xmss_common.wgsl"),
     "\n",
     include_str!("xmss_complemented.wgsl"),
+    "\n",
+    include_str!("xmss_complemented_chain.wgsl"),
     "\n",
     include_str!("xmss_paired.wgsl"),
     "\n",
@@ -138,7 +156,7 @@ impl XmssParams {
         out[0..20].copy_from_slice(&self.pp);
         out[20..24].copy_from_slice(&self.base_node.to_le_bytes());
         out[24..28].copy_from_slice(&self.node_count.to_le_bytes());
-        // bytes 28..32: `_pad: u32 = 0`
+        // Keep bytes 28..32 zero. The multiply-add shader uses ~_pad for wrapping negation.
         out[32..64].copy_from_slice(&*self.seed);
         out
     }
@@ -249,12 +267,13 @@ enum Kernel {
     Portable,
     Streamed(u32), // First-pass workgroup width, one leaf per thread.
     Complemented(u32),
+    MulAdd(u32),
     Paired(u32),
     Hybrid(u32),
 }
 
 #[derive(Clone)]
-struct XmssPlan {
+pub(crate) struct XmssPlan {
     kernel: Kernel,
     batch: u32,
     first: wgpu::ComputePipeline,
@@ -273,6 +292,7 @@ impl XmssPlan {
             Kernel::Portable => (XMSS_WGSL, None),
             Kernel::Streamed(width) => (XMSS_STREAMED_WGSL, Some(("LEAVES", f64::from(width)))),
             Kernel::Complemented(width) => (XMSS_COMPLEMENTED_WGSL, Some(("LEAVES", f64::from(width)))),
+            Kernel::MulAdd(width) => (XMSS_MUL_ADD_WGSL, Some(("LEAVES", f64::from(width)))),
             Kernel::Paired(width) => (XMSS_PAIRED_WGSL, Some(("LEAVES", f64::from(width)))),
             Kernel::Hybrid(width) => (XMSS_HYBRID_WGSL, Some(("LEAVES", f64::from(width)))),
         };
@@ -299,7 +319,7 @@ impl XmssPlan {
                 });
                 (shader, "fold_level8_to_13")
             }
-            Kernel::Streamed(_) | Kernel::Complemented(_) | Kernel::Paired(_) | Kernel::Hybrid(_) => (module, "fold"),
+            _ => (module, "fold"),
         };
         let fold = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("eth-xmss-fold-pipeline"),
@@ -334,7 +354,8 @@ pub struct GpuKeygen {
     pipeline_layout: wgpu::PipelineLayout,
     xmss_fold_layout: wgpu::PipelineLayout,
     portable: XmssPlan,
-    selected: Mutex<Option<XmssPlan>>,
+    // Keep at most one plan, keyed by the CPU verification thread count.
+    selected: Mutex<Option<(usize, XmssPlan)>>,
     vrf_pipeline: wgpu::ComputePipeline,
     device_error: Arc<Mutex<Option<String>>>,
     device_lost: Arc<AtomicBool>,
@@ -547,6 +568,7 @@ impl GpuKeygen {
     /// overlapping each previous batch's CPU cross-check with the next GPU dispatch.
     pub(crate) fn compute_xmss_cached_level<const N: usize, F>(
         &self,
+        plan: &XmssPlan,
         pp: &[u8; N],
         seed: &Seed,
         count: usize,
@@ -556,8 +578,7 @@ impl GpuKeygen {
     where
         F: FnMut(usize) -> [u8; N],
     {
-        let plan = self.xmss_plan(progress)?;
-        self.dispatch_xmss(&plan, pp, seed, 0, count, progress, Some(checker))
+        self.dispatch_xmss(plan, pp, seed, 0, count, progress, Some(checker))
     }
 
     // Only public tuning probes check their output separately, outside the timed dispatch.
@@ -593,9 +614,11 @@ impl GpuKeygen {
         // Both cover 8,192 leaves and store six u32s per intermediate root.
         let (groups_per_node, roots_per_node, nodes_per_fold_group) = match plan.kernel {
             Kernel::Portable => (32, 32, 64),
-            Kernel::Streamed(width) | Kernel::Complemented(width) | Kernel::Paired(width) | Kernel::Hybrid(width) => {
-                (8_192 / width, 2_048, 1)
-            }
+            Kernel::Streamed(width)
+            | Kernel::Complemented(width)
+            | Kernel::MulAdd(width)
+            | Kernel::Paired(width)
+            | Kernel::Hybrid(width) => (8_192 / width, 2_048, 1),
         };
         let intermediate_bytes = (batch_cap * roots_per_node * 24) as u64;
 
@@ -936,10 +959,23 @@ mod tests {
     use crate::keygen::{BatchChecker, BatchProgress};
     use crate::{CancelToken, Error, KeygenOptions, SEED_LEN, vrf, xmss};
 
+    #[test]
+    fn xmss_uniform_keeps_reserved_word_zero() {
+        let params = super::XmssParams {
+            pp: [0xa5; 20],
+            base_node: (1 << 19) - 85,
+            node_count: 85,
+            seed: super::Zeroizing::new([0x5a; SEED_LEN]),
+        };
+        assert_eq!(&params.to_le_bytes()[28..32], &[0; 4]);
+    }
+
     fn test_gpu() -> GpuKeygen {
         let gpu = GpuKeygen::new_allow_software().expect("GPU or software Vulkan adapter");
         // Exercise the reference implementation without publishing test timings to a user cache.
-        *gpu.selected.lock().unwrap() = Some(gpu.portable.clone());
+        let progress = BatchProgress::new(1, KeygenOptions::new()).unwrap();
+        let threads = progress.verify_threads(gpu.is_discrete_gpu());
+        *gpu.selected.lock().unwrap() = Some((threads, gpu.portable.clone()));
         gpu
     }
 
@@ -1136,7 +1172,7 @@ mod tests {
         // XMSS: 5 level-13 nodes split across 3 batches (2 + 2 + 1).
         let mut p1 = BatchProgress::new(5, KeygenOptions::new()).unwrap();
         let xmss_single = gpu
-            .compute_xmss_cached_level(&pp, &seed, 5, &mut p1, &mut BatchChecker::noop())
+            .compute_xmss_cached_level(&gpu.portable, &pp, &seed, 5, &mut p1, &mut BatchChecker::noop())
             .unwrap();
         let mut xmss_events = Vec::new();
         let mut p2 = BatchProgress::new(
@@ -1144,12 +1180,12 @@ mod tests {
             KeygenOptions::new().with_progress(|done, total| xmss_events.push((done, total))),
         )
         .unwrap();
-        *gpu.selected.lock().unwrap() = Some(XmssPlan {
+        let plan = XmssPlan {
             batch: 2,
             ..gpu.portable.clone()
-        });
+        };
         let xmss_multi = gpu
-            .compute_xmss_cached_level(&pp, &seed, 5, &mut p2, &mut BatchChecker::noop())
+            .compute_xmss_cached_level(&plan, &pp, &seed, 5, &mut p2, &mut BatchChecker::noop())
             .unwrap();
         p2.into_final().finish().unwrap();
         assert_eq!(xmss_multi, xmss_single);
@@ -1170,7 +1206,7 @@ mod tests {
         )
         .unwrap();
         let err = gpu
-            .compute_xmss_cached_level(&pp, &seed, 5, &mut p_cancel, &mut BatchChecker::noop())
+            .compute_xmss_cached_level(&plan, &pp, &seed, 5, &mut p_cancel, &mut BatchChecker::noop())
             .unwrap_err();
         assert_eq!(err, Error::Cancelled);
 
@@ -1280,10 +1316,10 @@ mod tests {
         let pp: [u8; 20] = core::array::from_fn(|i| (i as u8).wrapping_mul(31).wrapping_add(9));
 
         // 1. Real multi-batch XMSS (5 nodes across 3 batches of cap 2) with real BatchChecker.
-        *gpu.selected.lock().unwrap() = Some(XmssPlan {
+        let plan = XmssPlan {
             batch: 2,
             ..gpu.portable.clone()
-        });
+        };
         let mut p_ok = BatchProgress::new(5, KeygenOptions::new()).unwrap();
         let mut checked_xmss = Vec::new();
         let mut xmss_checker = BatchChecker::new("leanXMSS", 5, &seed, |idx| {
@@ -1291,7 +1327,7 @@ mod tests {
             xmss::keygen::cached_subtree_root(&pp, &seed, 16, (idx as u32) << 13)
         });
         let xmss_ok = gpu
-            .compute_xmss_cached_level(&pp, &seed, 5, &mut p_ok, &mut xmss_checker)
+            .compute_xmss_cached_level(&plan, &pp, &seed, 5, &mut p_ok, &mut xmss_checker)
             .unwrap();
         assert_eq!(xmss_ok.len(), 5);
         assert!(checked_xmss.contains(&0) && checked_xmss.contains(&4));
@@ -1311,7 +1347,7 @@ mod tests {
             node
         });
         let err = gpu
-            .compute_xmss_cached_level(&pp, &seed, 5, &mut p_bad, &mut bad_checker)
+            .compute_xmss_cached_level(&plan, &pp, &seed, 5, &mut p_bad, &mut bad_checker)
             .unwrap_err();
         assert!(
             matches!(err, Error::Gpu(ref msg) if msg.contains("node 0 of 5")),
@@ -1321,7 +1357,7 @@ mod tests {
         // Context remains clean after mid-flight Error::Gpu drain.
         let mut p_after_err = BatchProgress::new(5, KeygenOptions::new()).unwrap();
         let xmss_after_err = gpu
-            .compute_xmss_cached_level(&pp, &seed, 5, &mut p_after_err, &mut BatchChecker::noop())
+            .compute_xmss_cached_level(&plan, &pp, &seed, 5, &mut p_after_err, &mut BatchChecker::noop())
             .unwrap();
         assert_eq!(xmss_after_err, xmss_ok);
 
@@ -1336,7 +1372,7 @@ mod tests {
             xmss::keygen::cached_subtree_root(&pp, &seed, 16, (idx as u32) << 13)
         });
         let cerr = gpu
-            .compute_xmss_cached_level(&pp, &seed, 5, &mut p_cancel, &mut cancel_checker)
+            .compute_xmss_cached_level(&plan, &pp, &seed, 5, &mut p_cancel, &mut cancel_checker)
             .unwrap_err();
         assert_eq!(cerr, Error::Cancelled);
 
