@@ -67,7 +67,7 @@ assert exv.vrf_verify(vrf_pk, 0, proof)
 
 ## Building from source
 
-Requires Rust (1.88+) and `uv`:
+Requires Rust 1.89 or newer for the locked `keccak` dependency and `uv`.
 
 ```sh
 cd bindings/python-gpu
