@@ -10,7 +10,7 @@ use super::{
 };
 use crate::keccak::{shake256_many, wipe};
 #[cfg(feature = "gpu")]
-use crate::keygen::{BatchProgress, verify_gpu_nodes};
+use crate::keygen::{BatchChecker, BatchProgress};
 use crate::keygen::par_fill_vec;
 use crate::{Error, KeygenOptions};
 
@@ -203,6 +203,9 @@ impl SecretKey {
             let fold_steps = level - SECRET_BATCH_LOG;
             debug_assert!(fold_steps <= 6);
             let dst_start = (full_first - first) as usize;
+            let mut checker = BatchChecker::new("leanVRF", full_count, seed, |idx| {
+                compute_cpu_node(full_first + idx as u64)
+            });
             let gpu_nodes = gpu.compute_vrf_cached_level(
                 seed,
                 full_first,
@@ -210,10 +213,8 @@ impl SecretKey {
                 fold_steps,
                 &mut progress,
                 dst_start as u64,
+                &mut checker,
             )?;
-            verify_gpu_nodes("leanVRF", &gpu_nodes, &mut progress, |idx| {
-                compute_cpu_node(full_first + idx as u64)
-            })?;
             cache[dst_start..dst_start + full_count].copy_from_slice(&gpu_nodes);
         }
 
@@ -306,7 +307,9 @@ impl SecretKey {
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::InvalidVrfSlot`] if `slot` is outside the key's range.
+    /// Fails with [`Error::InvalidVrfSlot`] if `slot` is outside the key's range, or
+    /// [`Error::InvalidCache`] if the recomputed subtree root does not match the key's cached node
+    /// at that index.
     pub fn prove(&self, slot: Slot) -> Result<Proof, Error> {
         if !self.slots.contains(&u64::from(slot)) {
             return Err(Error::InvalidVrfSlot { slot });
@@ -314,6 +317,9 @@ impl SecretKey {
         let (slot_u64, level) = (u64::from(slot), self.level);
         let below = (slot_u64 >> level) << level..((slot_u64 >> level) + 1) << level;
         let (secs, levels) = subtrees(&self.seed, &self.slots, below.clone(), level);
+        if levels[level][0] != self.node(level, slot_u64 >> level) {
+            return Err(Error::InvalidCache);
+        }
         let secret = secs[(slot_u64 - below.start) as usize];
         drop(secs);
         let mut path = [[0u8; VALUE_LEN]; TREE_DEPTH];
@@ -645,5 +651,29 @@ mod tests {
         assert_eq!(err, Error::Cancelled);
         assert_eq!(checks, 2);
         assert!(!saw_final);
+    }
+
+    #[test]
+    fn prove_rejects_corrupted_cached_node() {
+        // 0..=15 has cached level 2 (4 cached nodes of 4 slots each). Corrupt inner node 1
+        // (slots 4..=7), recompute matching root so `from_cache_bytes` accepts boundary slots
+        // 0 and 15, then verify `prove` rejects slots under node 1 with `InvalidCache`.
+        let good = SecretKey::from_seed(&seed(), 0..=15).unwrap();
+        let mut cache = good.cache_to_bytes();
+        cache[8 + super::VALUE_LEN] ^= 1;
+        let nodes: Vec<Value> = cache[8..]
+            .as_chunks::<{ super::VALUE_LEN }>()
+            .0
+            .to_vec();
+        let forged_pk = SecretKey::cached(seed(), 0..16, 2, nodes).public_key();
+        let sk = SecretKey::from_cache_bytes(&seed(), &forged_pk, &cache).unwrap();
+
+        for slot in 4..=7 {
+            assert_eq!(sk.prove(slot), Err(Error::InvalidCache));
+        }
+        for slot in [0u32, 3, 8, 15] {
+            let proof = sk.prove(slot).unwrap();
+            forged_pk.verify(slot.into(), &proof).unwrap();
+        }
     }
 }

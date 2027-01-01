@@ -5,7 +5,7 @@ use std::sync::TryLockError;
 use std::time::{Duration, Instant};
 
 use super::{GpuKeygen, Kernel, MAX_XMSS_BATCH_NODES_CONSERVATIVE, MAX_XMSS_BATCH_NODES_DISCRETE, XmssPlan};
-use crate::keygen::{BatchProgress, verify_gpu_nodes};
+use crate::keygen::{BatchChecker, BatchProgress};
 use crate::{Error, KeygenOptions, Seed, xmss};
 
 mod cache;
@@ -173,7 +173,15 @@ impl GpuKeygen {
         // Never charge these nodes to the caller's progress or time their callbacks.
         let mut silent = BatchProgress::new(u64::from(count), KeygenOptions::new())?;
         let start = Instant::now();
-        let nodes = self.dispatch_xmss(plan, &PP, &SEED, END - count, count as usize, &mut silent)?;
+        let nodes = self.dispatch_xmss(
+            plan,
+            &PP,
+            &SEED,
+            END - count,
+            count as usize,
+            &mut silent,
+            None::<&mut BatchChecker<_, fn(usize) -> _>>,
+        )?;
         Ok((nodes, start.elapsed()))
     }
 
@@ -192,9 +200,11 @@ impl GpuKeygen {
     fn calibrate(&self, portable: XmssPlan, progress: &mut BatchProgress<'_>) -> Result<XmssPlan, Error> {
         let limit = portable.batch;
         let (reference, _) = self.probe(&portable, limit, progress)?;
-        verify_gpu_nodes("leanXMSS calibration", &reference, progress, |idx| {
+        let mut checker = BatchChecker::new("leanXMSS calibration", reference.len(), &SEED, |idx| {
             xmss::keygen::cached_subtree_root(&PP, &SEED, 32, (END - limit + idx as u32) << 13)
-        })?;
+        });
+        checker.stage_batch(0, &reference);
+        checker.verify_pending(progress)?;
 
         let count = WARMUP.min(limit);
         let mut trials = Vec::new();
@@ -359,8 +369,23 @@ mod tests {
             let plan = gpu.select_plan(Some(&path), &mut progress).unwrap();
             std::fs::remove_file(&path).unwrap();
             assert_eq!((plan.kernel, plan.batch), (kernel, 2));
-            // Exercise four batches with a seed distinct from the calibration fixture.
             *gpu.selected.lock().unwrap() = Some(plan);
+
+            // A cached shader must verify even the one-node tail of a 2 + 2 + 1 dispatch.
+            let mut chunks = BatchProgress::new(5, KeygenOptions::new()).unwrap();
+            let mut checker = BatchChecker::new("leanXMSS", 5, &seed, |idx| {
+                let mut node = xmss::keygen::cached_subtree_root(&PP, &seed, 16, (idx as u32) << 13);
+                if idx == 4 {
+                    node[0] ^= 1;
+                }
+                node
+            });
+            let err = gpu
+                .compute_xmss_cached_level(&PP, &seed, 5, &mut chunks, &mut checker)
+                .unwrap_err();
+            assert!(matches!(err, Error::Gpu(msg) if msg.contains("node 4 of 5")));
+
+            // Reuse the same context after the mismatch and check all four batches.
             let key = xmss::SecretKey::from_seed_gpu(&gpu, &seed, 16).unwrap();
             assert_eq!(key.public_key(), cpu.public_key());
             assert_eq!(key.cache_to_bytes(), cpu.cache_to_bytes());

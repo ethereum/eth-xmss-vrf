@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0](https://github.com/ethereum/eth-xmss-vrf/compare/v0.7.0...v0.8.0) (2026-12-31)
+
+
+### Features
+
+* **gpu:** cross-check one varying node per GPU batch during submit-poll overlap ([#110](https://github.com/ethereum/eth-xmss-vrf/issues/110)) ([b9b4ca1](https://github.com/ethereum/eth-xmss-vrf/commit/b9b4ca14c76cfde1d9d3e732fb3506b58c7c36dc))
+
+
+### Bug Fixes
+
+* **gpu:** harden per-batch cross-check pool, seed derivation, and tests ([#112](https://github.com/ethereum/eth-xmss-vrf/issues/112)) ([32270b8](https://github.com/ethereum/eth-xmss-vrf/commit/32270b8a9e66332132dd9605a601fb45b2b3a1bb))
+* **xmss,vrf:** verify rebuilt subtree root against cached node on sign/prepare/prove ([#109](https://github.com/ethereum/eth-xmss-vrf/issues/109)) ([b9127bf](https://github.com/ethereum/eth-xmss-vrf/commit/b9127bf9a47048bf33aca325bb998c6fefeef27a))
+
 ## [0.7.0](https://github.com/ethereum/eth-xmss-vrf/compare/v0.6.1...v0.7.0) (2026-12-31)
 
 

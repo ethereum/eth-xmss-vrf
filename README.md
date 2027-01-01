@@ -49,7 +49,7 @@ Or in `Cargo.toml`:
 
 <!-- x-release-please-start-version -->
 ```toml
-eth-xmss-vrf = "0.7.0"
+eth-xmss-vrf = "0.8.0"
 ```
 <!-- x-release-please-end -->
 
@@ -72,7 +72,7 @@ npm install @kevaundray/eth-xmss-vrf
 
 <!-- x-release-please-start-version -->
 ```sh
-go get ethereum.github.io/eth-xmss-vrf/go@v0.7.0
+go get ethereum.github.io/eth-xmss-vrf/go@v0.8.0
 ```
 <!-- x-release-please-end -->
 
@@ -84,7 +84,7 @@ repositories {
     maven("https://ethereum.github.io/eth-xmss-vrf/maven")
 }
 dependencies {
-    implementation("org.ethereum:eth-xmss-vrf:0.7.0")
+    implementation("org.ethereum:eth-xmss-vrf:0.8.0")
 }
 ```
 <!-- x-release-please-end -->
@@ -93,7 +93,7 @@ dependencies {
 
 <!-- x-release-please-start-version -->
 ```nim
-requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#nim-v0.7.0"
+requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#nim-v0.8.0"
 ```
 <!-- x-release-please-end -->
 
@@ -103,7 +103,7 @@ requires "https://github.com/ethereum/eth-xmss-vrf?subdir=bindings/nim#nim-v0.7.
 
 <!-- x-release-please-start-version -->
 ```sh
-VERSION=0.7.0
+VERSION=0.8.0
 zig fetch --save=eth_xmss_vrf "https://github.com/ethereum/eth-xmss-vrf/releases/download/v${VERSION}/eth-xmss-vrf-zig-${VERSION}.tar.gz"
 ```
 <!-- x-release-please-end -->
@@ -168,7 +168,8 @@ stalls, then fewer workgroups per node. Heavy GPU load can affect the decision.
 Each cache file stores only the kernel, workgroup width when applicable, and batch size. The
 filename depends on adapter and driver information reported by wgpu, backend, platform, crate
 version and shader sources. Each cached optional kernel must pass a CPU check before processing
-a caller's seed. Normal key generation retains its existing CPU checks.
+a caller's seed. During key generation the CPU cross-checks every GPU batch, including
+the final partial batch, for both portable and tuned shaders.
 
 - The cache lives in `eth-xmss-vrf` under `%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS
   or `$XDG_CACHE_HOME` (default `~/.cache`) on Linux. Delete the matching `xmss-*.txt` file and

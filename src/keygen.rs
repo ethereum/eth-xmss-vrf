@@ -392,24 +392,49 @@ impl FinalProgress<'_> {
     }
 }
 
+/// Default cap on CPU threads used to recompute a single checked XMSS subtree while a discrete
+/// GPU executes the next batch.
+#[cfg(feature = "gpu")]
+const DEFAULT_GPU_VERIFY_MAX_THREADS_DISCRETE: usize = 8;
+
+/// Lower default cap for integrated/non-discrete GPUs (which share CPU TDP/memory bandwidth and
+/// have longer per-batch GPU times).
+#[cfg(feature = "gpu")]
+const DEFAULT_GPU_VERIFY_MAX_THREADS_CONSERVATIVE: usize = 2;
+
 /// Calling-thread progress & cancellation driver for sequential batch loops (such as GPU
 /// submissions), sharing the exact throttling, monotonicity, and cancellation semantics of
 /// [`par_fill_chunks`].
 #[cfg(feature = "gpu")]
 pub(crate) struct BatchProgress<'a> {
+    threads: Option<NonZeroUsize>,
     driver: ProgressDriver<'a>,
 }
 
 #[cfg(feature = "gpu")]
 impl<'a> BatchProgress<'a> {
     pub(crate) fn new(total: u64, options: KeygenOptions<'a>) -> Result<Self, Error> {
-        let (_, driver) = ProgressDriver::start(
+        let (threads, driver) = ProgressDriver::start(
             total,
             options,
             DEFAULT_PROGRESS_INTERVAL,
             DEFAULT_PROGRESS_INTERVAL,
         )?;
-        Ok(Self { driver })
+        Ok(Self { threads, driver })
+    }
+
+    pub(crate) fn verify_threads(&self, discrete_gpu: bool) -> usize {
+        match self.threads {
+            Some(n) => n.get(),
+            None => {
+                let cap = if discrete_gpu {
+                    DEFAULT_GPU_VERIFY_MAX_THREADS_DISCRETE
+                } else {
+                    DEFAULT_GPU_VERIFY_MAX_THREADS_CONSERVATIVE
+                };
+                effective_threads(None, cap)
+            }
+        }
     }
 
     pub(crate) fn check_cancelled(&mut self) -> Result<(), Error> {
@@ -444,38 +469,148 @@ impl<'a> BatchProgress<'a> {
     }
 }
 
-/// Spot-checks up to three deterministic GPU-computed cached nodes (`0`, `count / 2`,
-/// `count - 1`) against CPU recomputation so broken GPU drivers, shader miscompilations, or
-/// batch-offset bugs fail with [`Error::Gpu`] before returning a corrupt key.
+/// Derives a one-way 64-bit domain-separated PRF selector from `seed` via SHAKE256 so that
+/// exposing a failed node index in [`Error::Gpu`] reveals zero information about `seed`.
 #[cfg(feature = "gpu")]
-pub(crate) fn verify_gpu_nodes<T: PartialEq>(
-    scheme: &str,
-    gpu_nodes: &[T],
-    progress: &mut BatchProgress<'_>,
-    mut compute_cpu: impl FnMut(usize) -> T,
-) -> Result<(), Error> {
-    let count = gpu_nodes.len();
-    if count == 0 {
-        return Ok(());
-    }
-    let mut indices = [0usize; 3];
+fn seed_mix(seed: &[u8; 32]) -> u64 {
+    let mut out = [0u8; 8];
+    crate::keccak::shake256(&[b"eth-xmss-vrf-gpu-check", seed], &mut out);
+    u64::from_le_bytes(out)
+}
+
+/// Deterministic, batch-varying offset in `0..batch_len` via SplitMix64 finalizer so fixed-offset
+/// GPU shader or driver faults cannot evade cross-checking across batches.
+#[cfg(feature = "gpu")]
+fn batch_check_offset(mix: u64, batch_idx: u64, batch_len: usize) -> usize {
+    let mut x = mix ^ batch_idx.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+    (x as usize) % batch_len
+}
+
+/// Selects the unique node indices to cross-check for a GPU batch covering
+/// `batch_start..batch_start + batch_len`: always includes one varying node in every batch, plus
+/// node `0` in the first batch and `total_count - 1` in the last batch.
+#[cfg(feature = "gpu")]
+fn batch_check_indices(
+    mix: u64,
+    total_count: usize,
+    batch_idx: u64,
+    batch_start: usize,
+    batch_len: usize,
+) -> ([usize; 3], usize) {
+    assert!(
+        batch_len > 0 && batch_start + batch_len <= total_count,
+        "GPU batch {batch_start}..+{batch_len} out of bounds for {total_count} nodes"
+    );
+    let mut out = [0usize; 3];
     let mut len = 0usize;
-    for idx in [0, count / 2, count - 1] {
-        if !indices[..len].contains(&idx) {
-            indices[len] = idx;
+    let mut push = |idx: usize| {
+        if !out[..len].contains(&idx) {
+            out[len] = idx;
             len += 1;
         }
+    };
+    if batch_start == 0 {
+        push(0);
     }
-    for &idx in &indices[..len] {
-        progress.check_cancelled()?;
-        if gpu_nodes[idx] != compute_cpu(idx) {
-            return Err(Error::Gpu(format!(
-                "{scheme} GPU/CPU cross-check failed at cached node {idx} of {count}: \
-                 GPU output disagrees with CPU reference (possible GPU driver or hardware fault)"
-            )));
+    push(batch_start + batch_check_offset(mix, batch_idx, batch_len));
+    if batch_start + batch_len == total_count {
+        push(total_count - 1);
+    }
+    (out, len)
+}
+
+/// Deferred per-batch GPU/CPU cross-checker.
+///
+/// After each GPU batch readback, [`Self::stage_batch`] records one varying node from that batch
+/// (plus node `0` on the first batch and `total_count - 1` on the last). Immediately after the
+/// next GPU batch is submitted (`queue.submit`), [`Self::verify_pending`] recomputes the staged
+/// node(s) on CPU while the GPU executes the new batch, then runs once more after the final batch.
+#[cfg(feature = "gpu")]
+pub(crate) struct BatchChecker<T, F> {
+    scheme: &'static str,
+    total_count: usize,
+    seed_mix: u64,
+    batch_idx: u64,
+    pending: [Option<(usize, T)>; 3],
+    pending_len: usize,
+    compute_cpu: F,
+}
+
+#[cfg(feature = "gpu")]
+impl<T: Copy + PartialEq, F: FnMut(usize) -> T> BatchChecker<T, F> {
+    pub(crate) fn new(
+        scheme: &'static str,
+        total_count: usize,
+        seed: &[u8; 32],
+        compute_cpu: F,
+    ) -> Self {
+        Self {
+            scheme,
+            total_count,
+            seed_mix: seed_mix(seed),
+            batch_idx: 0,
+            pending: [None, None, None],
+            pending_len: 0,
+            compute_cpu,
         }
     }
-    Ok(())
+
+    /// Stages the checked node(s) from the completed batch `batch_start..batch_start + batch.len()`.
+    pub(crate) fn stage_batch(&mut self, batch_start: usize, batch: &[T]) {
+        if self.total_count == 0 || batch.is_empty() {
+            return;
+        }
+        debug_assert_eq!(self.pending_len, 0, "previous batch was not verified");
+        let (indices, len) = batch_check_indices(
+            self.seed_mix,
+            self.total_count,
+            self.batch_idx,
+            batch_start,
+            batch.len(),
+        );
+        self.batch_idx += 1;
+        for (slot, &idx) in self.pending[..len].iter_mut().zip(&indices[..len]) {
+            *slot = Some((idx, batch[idx - batch_start]));
+        }
+        self.pending_len = len;
+    }
+
+    /// Verifies any staged node(s) from the previous batch against CPU recomputation.
+    pub(crate) fn verify_pending(&mut self, progress: &mut BatchProgress<'_>) -> Result<(), Error> {
+        let len = core::mem::replace(&mut self.pending_len, 0);
+        let pending = core::mem::take(&mut self.pending);
+        for slot in &pending[..len] {
+            let (idx, gpu_node) = slot.expect("staged entry");
+            progress.check_cancelled()?;
+            if gpu_node != (self.compute_cpu)(idx) {
+                return Err(Error::Gpu(format!(
+                    "{} GPU/CPU cross-check failed at cached node {idx} of {}: \
+                     GPU output disagrees with CPU reference (possible GPU driver or hardware \
+                     fault)",
+                    self.scheme, self.total_count
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(all(test, feature = "gpu"))]
+impl<T: Copy + PartialEq> BatchChecker<T, fn(usize) -> T> {
+    pub(crate) fn noop() -> Self {
+        Self {
+            scheme: "",
+            total_count: 0,
+            seed_mix: 0,
+            batch_idx: 0,
+            pending: [None, None, None],
+            pending_len: 0,
+            compute_cpu: |_| unreachable!("noop batch checker must not invoke compute_cpu"),
+        }
+    }
 }
 
 fn run_inline<T, F>(
@@ -1423,58 +1558,103 @@ mod tests {
 
     #[cfg(feature = "gpu")]
     #[test]
-    fn verify_gpu_nodes_checks_first_mid_last_detects_corruption_and_respects_cancel() {
-        for (count, expected) in [
-            (0usize, &[][..]),
-            (1, &[0][..]),
-            (2, &[0, 1][..]),
-            (3, &[0, 1, 2][..]),
-            (16, &[0, 8, 15][..]),
-        ] {
-            let gpu_nodes: Vec<usize> = (0..count).map(|i| i * 10 + 1).collect();
-            let mut visited = Vec::new();
-            let mut progress = BatchProgress::new(count as u64, KeygenOptions::new()).unwrap();
-            verify_gpu_nodes("test", &gpu_nodes, &mut progress, |idx| {
-                visited.push(idx);
-                idx * 10 + 1
-            })
-            .unwrap();
-            assert_eq!(visited, expected);
-        }
+    fn batch_checker_checks_every_batch_with_varying_offsets_fails_fast_and_respects_cancel() {
+        use std::collections::BTreeSet;
 
-        // Corruption at any checked position (first, mid, last) must fail with Error::Gpu.
-        for bad_idx in [0usize, 8, 15] {
-            let mut gpu_nodes: Vec<usize> = (0..16).collect();
-            gpu_nodes[bad_idx] ^= 0xff;
-            let mut progress = BatchProgress::new(16, KeygenOptions::new()).unwrap();
-            let err = verify_gpu_nodes("leanXMSS", &gpu_nodes, &mut progress, |idx| idx)
-                .unwrap_err();
-            match err {
-                Error::Gpu(msg) => {
-                    assert!(msg.contains("leanXMSS"), "missing scheme: {msg}");
-                    assert!(
-                        msg.contains(&format!("node {bad_idx} of 16")),
-                        "missing node index: {msg}"
-                    );
-                }
-                other => panic!("expected Error::Gpu, got {other:?}"),
+        let seed = [0x42u8; 32];
+
+        // 1. 16 batches of 32 nodes (512 total): every single batch gets a checked node,
+        // edge nodes 0 and 511 are checked, and offsets within batches vary (not stuck on edges).
+        let total = 512usize;
+        let batch_len = 32usize;
+        let mut visited = BTreeSet::new();
+        let mut progress = BatchProgress::new(total as u64, KeygenOptions::new()).unwrap();
+        let mut checker = BatchChecker::new("leanXMSS", total, &seed, |idx| {
+            visited.insert(idx);
+            idx * 10 + 1
+        });
+        for b in 0..(total / batch_len) {
+            checker.verify_pending(&mut progress).unwrap();
+            let start = b * batch_len;
+            let batch: Vec<usize> = (start..start + batch_len).map(|i| i * 10 + 1).collect();
+            checker.stage_batch(start, &batch);
+        }
+        checker.verify_pending(&mut progress).unwrap();
+
+        assert!(visited.contains(&0), "first node must be checked");
+        assert!(visited.contains(&(total - 1)), "last node must be checked");
+        let mut offsets = BTreeSet::new();
+        for b in 0..(total / batch_len) {
+            let start = b * batch_len;
+            let in_batch: Vec<usize> = visited.range(start..start + batch_len).copied().collect();
+            assert!(!in_batch.is_empty(), "batch {b} had no checked node");
+            for idx in in_batch {
+                offsets.insert(idx - start);
             }
         }
+        assert!(
+            offsets.len() > 4,
+            "checked batch offsets should vary across batches, got {offsets:?}"
+        );
 
-        // Cancellation between spot-check nodes aborts with Error::Cancelled.
+        // 2. Single-node and zero-node edge cases.
+        let mut p0 = BatchProgress::new(0, KeygenOptions::new()).unwrap();
+        let mut c0: BatchChecker<usize, _> = BatchChecker::new("test", 0, &seed, |_| unreachable!());
+        c0.stage_batch(0, &[]);
+        c0.verify_pending(&mut p0).unwrap();
+
+        let mut p1 = BatchProgress::new(1, KeygenOptions::new()).unwrap();
+        let mut checked_one = 0usize;
+        let mut c1 = BatchChecker::new("test", 1, &seed, |idx| {
+            assert_eq!(idx, 0);
+            checked_one += 1;
+            77
+        });
+        c1.stage_batch(0, &[77]);
+        c1.verify_pending(&mut p1).unwrap();
+        assert_eq!(checked_one, 1);
+
+        // 3. Corruption of an entire inner batch (batch 3 of 16) fails immediately on batch 4
+        // (fail-fast) with Error::Gpu naming the scheme and node index.
+        let mut p_bad = BatchProgress::new(total as u64, KeygenOptions::new()).unwrap();
+        let mut c_bad = BatchChecker::new("leanXMSS", total, &seed, |idx| idx);
+        let mut batches_run = 0usize;
+        let mut err = None;
+        for b in 0..(total / batch_len) {
+            if let Err(e) = c_bad.verify_pending(&mut p_bad) {
+                err = Some(e);
+                break;
+            }
+            batches_run += 1;
+            let start = b * batch_len;
+            let batch: Vec<usize> = (start..start + batch_len)
+                .map(|i| if b == 3 { i ^ 0xff } else { i })
+                .collect();
+            c_bad.stage_batch(start, &batch);
+        }
+        match err.expect("corrupted batch 3 must fail") {
+            Error::Gpu(msg) => {
+                assert!(msg.contains("leanXMSS"), "missing scheme: {msg}");
+                assert!(msg.contains("of 512"), "missing total count: {msg}");
+            }
+            other => panic!("expected Error::Gpu, got {other:?}"),
+        }
+        assert_eq!(batches_run, 4, "must fail right after batch 3 is staged");
+
+        // 4. Cancellation between checked nodes aborts with Error::Cancelled.
         let token = CancelToken::new();
         let token_chk = token.clone();
-        let gpu_nodes: Vec<usize> = (0..16).collect();
-        let mut progress =
+        let mut p_cancel =
             BatchProgress::new(16, KeygenOptions::new().with_cancel(token)).unwrap();
         let mut checks = 0usize;
-        let err = verify_gpu_nodes("leanVRF", &gpu_nodes, &mut progress, |idx| {
+        let mut c_cancel = BatchChecker::new("leanVRF", 16, &seed, |idx| {
             checks += 1;
             token_chk.cancel();
             idx
-        })
-        .unwrap_err();
-        assert_eq!(err, Error::Cancelled);
+        });
+        let batch: Vec<usize> = (0..16).collect();
+        c_cancel.stage_batch(0, &batch);
+        assert_eq!(c_cancel.verify_pending(&mut p_cancel), Err(Error::Cancelled));
         assert_eq!(checks, 1);
     }
 }
