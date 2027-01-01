@@ -87,12 +87,6 @@ fn array<const N: usize>(bytes: &[u8], what: &str) -> Result<[u8; N]> {
         .map_err(|_| invalid_arg(format!("{what} must be {N} bytes, got {}", bytes.len())))
 }
 
-fn array_ref<'a, const N: usize>(bytes: &'a [u8], what: &str) -> Result<&'a [u8; N]> {
-    bytes
-        .try_into()
-        .map_err(|_| invalid_arg(format!("{what} must be {N} bytes, got {}", bytes.len())))
-}
-
 fn parse_seed(bytes: &[u8]) -> Result<Zeroizing<Seed>> {
     array(bytes, "seed").map(Zeroizing::new)
 }
@@ -366,10 +360,16 @@ pub fn xmss_verify(
     signature: Uint8Array,
 ) -> Result<bool> {
     native_work(|| {
-        let public_key = array_ref::<{ xmss::PUBLIC_KEY_LEN }>(&public_key, "leanXMSS public key")?;
-        let message = array_ref::<{ xmss::MESSAGE_LEN }>(&message, "message")?;
-        let signature = array_ref::<{ xmss::SIGNATURE_LEN }>(&signature, "leanXMSS signature")?;
-        Ok(proved::xmss::verify_bytes(public_key, message, signature))
+        // Copy inputs onto Rust-owned stack arrays so concurrent SharedArrayBuffer writes
+        // cannot mutate memory behind references passed into the proved verifier.
+        let public_key = array::<{ xmss::PUBLIC_KEY_LEN }>(&public_key, "leanXMSS public key")?;
+        let message = array::<{ xmss::MESSAGE_LEN }>(&message, "message")?;
+        let signature = array::<{ xmss::SIGNATURE_LEN }>(&signature, "leanXMSS signature")?;
+        Ok(proved::xmss::verify_bytes(
+            &public_key,
+            &message,
+            &signature,
+        ))
     })
 }
 
@@ -508,9 +508,11 @@ pub fn vrf_verify(
     proof: Uint8Array,
 ) -> Result<bool> {
     native_work(|| {
-        let public_key = array_ref::<{ vrf::PUBLIC_KEY_LEN }>(&public_key, "VRF public key")?;
+        // Copy inputs onto Rust-owned stack arrays so concurrent SharedArrayBuffer writes
+        // cannot mutate memory behind references passed into the proved verifier.
+        let public_key = array::<{ vrf::PUBLIC_KEY_LEN }>(&public_key, "VRF public key")?;
         let slot = uint64(slot, "slot")?;
-        let proof = array_ref::<{ vrf::PROOF_LEN }>(&proof, "VRF proof")?;
-        Ok(proved::vrf::verify_bytes(public_key, slot, proof))
+        let proof = array::<{ vrf::PROOF_LEN }>(&proof, "VRF proof")?;
+        Ok(proved::vrf::verify_bytes(&public_key, slot, &proof))
     })
 }

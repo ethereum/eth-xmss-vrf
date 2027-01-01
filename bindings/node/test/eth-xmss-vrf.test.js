@@ -6,6 +6,16 @@ const test = require('node:test')
 const exv = require('../index.js')
 
 const seed = (byte) => new Uint8Array(exv.SEED_LEN).fill(byte)
+const toSabViews = (...bufs) => {
+  const sab = new SharedArrayBuffer(bufs.reduce((n, b) => n + b.length, 0))
+  let offset = 0
+  return bufs.map((b) => {
+    const view = new Uint8Array(sab, offset, b.length)
+    view.set(b)
+    offset += b.length
+    return view
+  })
+}
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..')
 const KNOWN_ANSWER = path.join(REPO_ROOT, 'tests', 'lean_xmss', 'known_answer.hex')
 const REJECTS = path.join(REPO_ROOT, 'tests', 'lean_xmss', 'known_answer_rejects.hex')
@@ -94,6 +104,10 @@ test('VRF reproduces pinned root, proves, verifies, and reloads cache', async ()
   assert.equal(exv.vrfVerify(VRF_ROOT, 151, proof), false)
   assert.equal(exv.vrfVerify(VRF_ROOT, 150n + (1n << 32n), proof), false)
 
+  const [sabVrfPk, sabProof] = toSabViews(VRF_ROOT, proof)
+  assert.equal(exv.vrfVerify(sabVrfPk, 150, sabProof), true)
+  assert.throws(() => exv.vrfVerify(sabVrfPk, 150, sabProof.subarray(1)))
+
   const cache = key.cacheToBytes()
   const loaded = await exv.VrfSecretKey.fromCacheBytes(seed(9), VRF_ROOT, cache)
   assert.deepEqual(loaded.cacheToBytes(), cache)
@@ -118,6 +132,10 @@ test('XMSS known answer verifies and all reject vectors fail', () => {
   const sig = Buffer.from(sigHex, 'hex')
   const msg = Buffer.from(Array.from({ length: 40 }, (_, i) => (7 * i + 3) % 256))
   assert.equal(exv.xmssVerify(pk, msg, sig), true)
+
+  const [sabPk, sabMsg, sabSig] = toSabViews(pk, msg, sig)
+  assert.equal(exv.xmssVerify(sabPk, sabMsg, sabSig), true)
+  assert.throws(() => exv.xmssVerify(sabPk, sabMsg, sabSig.subarray(1)))
 
   const moved = Buffer.from(sig)
   moved.writeUInt32BE((sig.readUInt32BE(0) + 1) >>> 0, 0)
