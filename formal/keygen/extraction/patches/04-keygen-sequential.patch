@@ -1,0 +1,350 @@
+Builds the tree on one thread, without options, and passes the width down.
+
+The published `from_seed` calls `from_seed_with_options` with the default options, which computes
+the nodes of level 13 on a work queue, each from its own index. The extracted `from_seed` computes
+them in order. Cancellation, progress, the subtree cache of the signer, the wiping of secrets,
+`Drop` and `Debug` go away: they change no value of a key.
+The secret of the randomizer becomes public, for the differential test alone.
+
+diff --git a/src/xmss/keygen.rs b/src/xmss/keygen.rs
+index 2b6780f1f6..d8ae35f5cc 100644
+--- a/src/xmss/keygen.rs
++++ b/src/xmss/keygen.rs
+@@ -11,9 +11,6 @@
+ use core::ops::RangeInclusive;
+ #[cfg(feature = "gpu")]
+ use std::sync::{Condvar, PoisonError};
+-use std::sync::Mutex;
+-
+-use zeroize::Zeroizing;
+ 
+ use super::fused::{wots_leaves_fused, xmss_merkle_nodes};
+ use super::primitives::{ADRS_KEYS, ADRS_SURROGATE, ADRS_WOTS_PRF, adrs, node};
+@@ -21,11 +18,10 @@ use super::verify::PublicKey;
+ use super::{
+     Adrs, Digest, LOG_LIFETIME, LeafIndex, N, PUBLIC_PARAM_LEN, PublicParam, SEED_TAG, Seed, V,
+ };
+-use crate::keccak::{shake256, wipe};
++use crate::keccak::shake3;
+ #[cfg(feature = "gpu")]
+ use crate::keygen::{BatchChecker, BatchProgress};
+-use crate::keygen::par_fill_vec;
+-use crate::{Error, KeygenOptions};
++use crate::Error;
+ 
+ /// A stateful leanXMSS secret key holding the seed, `SK.prf`, public key, cached upper tree
+ /// (from level 13 up), and a lazy 2-slot ephemeral cache of bottom `2^13` subtrees (up to
+@@ -38,36 +34,21 @@ use crate::{Error, KeygenOptions};
+ /// effort.
+ pub struct SecretKey {
+     pub(super) key_seed: Seed,
+-    pub(super) sk_prf: SkPrf,
++    pub sk_prf: SkPrf,
+     pub(super) public_key: PublicKey,
+     pub(super) tree: Tree,
+ }
+ 
+-impl Drop for SecretKey {
+-    fn drop(&mut self) {
+-        wipe(&mut self.key_seed);
+-        wipe(&mut self.sk_prf);
+-    }
+-}
+-
+-impl core::fmt::Debug for SecretKey {
+-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+-        f.debug_struct("SecretKey")
+-            .field("public_key", &self.public_key)
+-            .finish_non_exhaustive()
+-    }
+-}
+-
+ impl SecretKey {
+     fn from_tree(
+         key_seed: &Seed,
+         public_param: PublicParam,
+-        sk_prf: Zeroizing<SkPrf>,
++        sk_prf: SkPrf,
+         tree: Tree,
+     ) -> Self {
+         Self {
+             key_seed: *key_seed,
+-            sk_prf: *sk_prf,
++            sk_prf,
+             public_key: PublicKey {
+                 public_param,
+                 merkle_root: tree.root(),
+@@ -76,7 +57,7 @@ impl SecretKey {
+         }
+     }
+ 
+-    pub(super) fn from_cache(
++    pub(super) fn from_cache<const W: usize>(
+         key_seed: &Seed,
+         log_lifetime: u32,
+         public_key: &PublicKey,
+@@ -86,7 +67,7 @@ impl SecretKey {
+         if public_key.public_param != public_param {
+             return None;
+         }
+-        let tree = Tree::load(&public_param, key_seed, log_lifetime, cached)?;
++        let tree = Tree::load::<W>(&public_param, key_seed, log_lifetime, cached)?;
+         Some(Self::from_tree(key_seed, public_param, sk_prf, tree))
+     }
+ 
+@@ -104,35 +85,12 @@ impl SecretKey {
+     /// # Errors
+     ///
+     /// Fails with [`Error::InvalidLogLifetime`] when `log_lifetime > 32`.
+-    pub fn from_seed(seed: &Seed, log_lifetime: u32) -> Result<Self, Error> {
+-        Self::from_seed_with_options(seed, log_lifetime, KeygenOptions::new())
+-    }
+-
+-    /// Derives a key over leaf indices `0..2^log_lifetime` (`log_lifetime <= 32`) deterministically
+-    /// from its 32-byte seed using custom [`KeygenOptions`] (thread count, cooperative
+-    /// cancellation, and/or calling-thread progress callback).
+-    ///
+-    /// Pass `32` ([`LOG_LIFETIME`]) for the full `2^32`-leaf tree; smaller values build a pruned
+-    /// key with a distinct public key. Never reuse one seed with two different values of
+-    /// `log_lifetime`.
+-    ///
+-    /// The caller retains ownership of `seed` and is responsible for zeroizing it when no longer
+-    /// needed.
+-    ///
+-    /// # Errors
+-    ///
+-    /// Fails with [`Error::InvalidLogLifetime`] when `log_lifetime > 32`, or [`Error::Cancelled`]
+-    /// if cancelled via [`KeygenOptions::with_cancel`] or [`KeygenOptions::with_cancel_check`].
+-    pub fn from_seed_with_options(
+-        seed: &Seed,
+-        log_lifetime: u32,
+-        options: KeygenOptions<'_>,
+-    ) -> Result<Self, Error> {
++    pub fn from_seed<const W: usize>(seed: &Seed, log_lifetime: u32) -> Result<Self, Error> {
+         let Some(leaves) = leaf_range(log_lifetime) else {
+             return Err(Error::InvalidLogLifetime { log_lifetime });
+         };
+         let (public_param, sk_prf) = key_values(seed, &leaves);
+-        let tree = Tree::build(&public_param, seed, log_lifetime, options)?;
++        let tree = Tree::build::<W>(&public_param, seed, log_lifetime);
+         Ok(Self::from_tree(seed, public_param, sk_prf, tree))
+     }
+ 
+@@ -216,7 +174,7 @@ impl SecretKey {
+     /// # Errors
+     ///
+     /// Fails with [`Error::InvalidCache`] when the bytes are not this key's tree cache.
+-    pub fn from_cache_bytes(
++    pub fn from_cache_bytes<const W: usize>(
+         seed: &Seed,
+         public_key: &PublicKey,
+         bytes: &[u8],
+@@ -234,7 +192,7 @@ impl SecretKey {
+             return Err(Error::InvalidCache);
+         }
+         let log_lifetime = count.trailing_zeros();
+-        Self::from_cache(seed, log_lifetime, public_key, cached)
++        Self::from_cache::<W>(seed, log_lifetime, public_key, cached)
+             .filter(|sk| sk.public_key == *public_key)
+             .ok_or(Error::InvalidCache)
+     }
+@@ -265,36 +223,22 @@ fn leaf_range(log_lifetime: u32) -> Option<RangeInclusive<LeafIndex>> {
+ /// ERC-8519's level-13 XMSS cache interchange level).
+ pub(super) const CACHED_LEVEL: usize = 13;
+ 
+-/// Cached bottom `2^CACHED_LEVEL` subtree for a single subtree index (`~320 KiB` of public
+-/// digests).
+-pub(super) struct ActiveSubtree {
+-    pub(super) index: u32,
+-    pub(super) levels: Vec<Vec<Digest>>,
+-}
+-
+ /// Cached upper tree (`CACHED_LEVEL..=LOG_LIFETIME`) of a key with `2^log_lifetime` leaves, plus
+ /// a lazy 2-slot (`[primary, secondary]`) in-memory cache of bottom subtrees.
+ pub(super) struct Tree {
+     pub(super) log_lifetime: u32,
+     pub(super) upper: Vec<Vec<Digest>>,
+-    pub(super) subtrees: Mutex<[Option<ActiveSubtree>; 2]>,
+ }
+ 
+ impl Tree {
+-    fn build(
+-        pp: &PublicParam,
+-        seed: &Seed,
+-        log_lifetime: u32,
+-        options: KeygenOptions<'_>,
+-    ) -> Result<Self, Error> {
+-        let (cached, mut progress) =
+-            par_fill_vec(cached_nodes(log_lifetime), 1, [0u8; N], options, |chunk_idx, dst| {
+-                dst[0] = cached_subtree_root(pp, seed, log_lifetime, (chunk_idx as u32) << CACHED_LEVEL);
+-            })?;
+-        progress.check_cancelled()?;
+-        let tree = Self::from_cached_level(pp, seed, log_lifetime, cached);
+-        progress.finish()?;
+-        Ok(tree)
++    fn build<const W: usize>(pp: &PublicParam, seed: &Seed, log_lifetime: u32) -> Self {
++        let count = cached_nodes(log_lifetime);
++        let mut cached = vec![[0u8; N]; count];
++        for chunk_idx in 0..count {
++            cached[chunk_idx] =
++                cached_subtree_root::<W>(pp, seed, log_lifetime, (chunk_idx as u32) << CACHED_LEVEL);
++        }
++        Self::from_cached_level::<W>(pp, seed, log_lifetime, cached)
+     }
+ 
+     #[cfg(feature = "gpu")]
+@@ -323,23 +267,22 @@ impl Tree {
+         Ok(tree)
+     }
+ 
+-    fn from_cached_level(
++    fn from_cached_level<const W: usize>(
+         pp: &PublicParam,
+         seed: &Seed,
+         log_lifetime: u32,
+         cached: Vec<Digest>,
+     ) -> Self {
+         let real_top = (log_lifetime as usize).max(CACHED_LEVEL);
+-        let mut upper = build_merkle(pp, 0, CACHED_LEVEL, real_top, cached);
++        let mut upper = build_merkle::<W>(pp, 0, CACHED_LEVEL, real_top, cached);
+         extend_spine(pp, seed, real_top, LOG_LIFETIME, &mut upper);
+         Self {
+             log_lifetime,
+             upper,
+-            subtrees: Mutex::new([None, None]),
+         }
+     }
+ 
+-    pub(super) fn load(
++    pub(super) fn load<const W: usize>(
+         pp: &PublicParam,
+         seed: &Seed,
+         log_lifetime: u32,
+@@ -349,7 +292,7 @@ impl Tree {
+             return None;
+         };
+         (cached.len() == cached_nodes(log_lifetime))
+-            .then(|| Self::from_cached_level(pp, seed, log_lifetime, cached.to_vec()))
++            .then(|| Self::from_cached_level::<W>(pp, seed, log_lifetime, cached.to_vec()))
+     }
+ 
+     fn cached(&self) -> &[Digest] {
+@@ -375,7 +318,7 @@ pub(super) fn above(leaf: LeafIndex, level: usize) -> u32 {
+ // ---------------------------------------------------------------------------
+ 
+ /// Recomputes levels `0..=CACHED_LEVEL` for the bottom subtree containing `leaf`.
+-pub(super) fn subtree(
++pub(super) fn subtree<const W: usize>(
+     pp: &PublicParam,
+     seed: &Seed,
+     log_lifetime: u32,
+@@ -383,8 +326,8 @@ pub(super) fn subtree(
+ ) -> Vec<Vec<Digest>> {
+     let first = above(leaf, CACHED_LEVEL) << CACHED_LEVEL;
+     let real_top = (log_lifetime as usize).min(CACHED_LEVEL);
+-    let base = wots_public_leaves(pp, seed, first, 1 << real_top);
+-    let mut levels = build_merkle(pp, first, 0, real_top, base);
++    let base = wots_public_leaves::<W>(pp, seed, first, 1 << real_top);
++    let mut levels = build_merkle::<W>(pp, first, 0, real_top, base);
+     extend_spine(pp, seed, real_top, CACHED_LEVEL, &mut levels);
+     levels
+ }
+@@ -396,7 +339,7 @@ const MIN_VERIFY_LEAVES_PER_THREAD: usize = 256;
+ 
+ /// Folds `2^CACHED_LEVEL` leaf digests in `nodes` up to the level-`CACHED_LEVEL` root using
+ /// `parents` as a scratch buffer without mutating either buffer's length.
+-fn fold_cached_subtree(
++fn fold_cached_subtree<const W: usize>(
+     pp: &PublicParam,
+     first: LeafIndex,
+     nodes: &mut [Digest],
+@@ -407,7 +350,7 @@ fn fold_cached_subtree(
+     let mut count = src.len();
+     for level in 1..=CACHED_LEVEL {
+         let parent_count = count / 2;
+-        xmss_merkle_nodes(
++        xmss_merkle_nodes::<W>(
+             pp,
+             level as u32,
+             first >> level,
+@@ -422,20 +365,20 @@ fn fold_cached_subtree(
+ 
+ /// Computes the level-`CACHED_LEVEL` root for the subtree starting at `first` without retaining
+ /// intermediate levels for full subtrees (`log_lifetime >= CACHED_LEVEL`).
+-pub(crate) fn cached_subtree_root(
++pub(crate) fn cached_subtree_root<const W: usize>(
+     pp: &PublicParam,
+     seed: &Seed,
+     log_lifetime: u32,
+     first: LeafIndex,
+ ) -> Digest {
+     if (log_lifetime as usize) < CACHED_LEVEL {
+-        return subtree(pp, seed, log_lifetime, first)[CACHED_LEVEL][0];
++        return subtree::<W>(pp, seed, log_lifetime, first)[CACHED_LEVEL][0];
+     }
+     let leaf_count = 1usize << CACHED_LEVEL;
+     let mut nodes = vec![[0u8; N]; leaf_count];
+     let mut parents = vec![[0u8; N]; leaf_count / 2];
+-    wots_leaves_fused(pp, seed, first, &mut nodes);
+-    fold_cached_subtree(pp, first, &mut nodes, &mut parents)
++    wots_leaves_fused::<W>(pp, seed, first, &mut nodes);
++    fold_cached_subtree::<W>(pp, first, &mut nodes, &mut parents)
+ }
+ 
+ /// Runs `run` with a reusable scoped CPU worker pool for parallel level-13 subtree verification.
+@@ -622,7 +565,7 @@ fn with_xmss_verify_pool<R>(
+ }
+ 
+ /// Builds real Merkle levels `from..=to` upward from `base` (nodes at `from`, starting at `first`).
+-fn build_merkle(
++fn build_merkle<const W: usize>(
+     pp: &PublicParam,
+     first: u32,
+     from: usize,
+@@ -636,7 +579,7 @@ fn build_merkle(
+         let below = levels.last().unwrap();
+         let first_here = first >> (level - from);
+         let mut parents = vec![[0u8; N]; below.len() / 2];
+-        xmss_merkle_nodes(pp, level as u32, first_here, below, &mut parents);
++        xmss_merkle_nodes::<W>(pp, level as u32, first_here, below, &mut parents);
+         levels.push(parents);
+     }
+     levels
+@@ -672,14 +615,14 @@ pub(super) fn surrogate(pp: &PublicParam, seed: &Seed, level: usize) -> Digest {
+ 
+ /// Computes `n` consecutive WOTS Merkle leaves starting at `first`, fusing secret derivation,
+ /// chain steps, and public key compression in L1 cache.
+-fn wots_public_leaves(
++fn wots_public_leaves<const W: usize>(
+     pp: &PublicParam,
+     seed: &Seed,
+     first: LeafIndex,
+     n: usize,
+ ) -> Vec<Digest> {
+     let mut leaves = vec![[0u8; N]; n];
+-    wots_leaves_fused(pp, seed, first, &mut leaves);
++    wots_leaves_fused::<W>(pp, seed, first, &mut leaves);
+     leaves
+ }
+ 
+@@ -700,16 +643,16 @@ pub(super) type SkPrf = [u8; 32];
+ pub(super) fn key_values(
+     seed: &Seed,
+     leaves: &RangeInclusive<LeafIndex>,
+-) -> (PublicParam, Zeroizing<SkPrf>) {
++) -> (PublicParam, SkPrf) {
+     let mut prefix = [0u8; PUBLIC_PARAM_LEN];
+     prefix[..SEED_TAG.len()].copy_from_slice(SEED_TAG);
+     prefix[12..16].copy_from_slice(&leaves.start().to_be_bytes());
+     prefix[16..].copy_from_slice(&leaves.end().to_be_bytes());
+ 
+-    let mut out = Zeroizing::new([0u8; PUBLIC_PARAM_LEN + 32]);
+-    shake256(&[&prefix, &adrs(ADRS_KEYS, 0, 0, 0), seed], &mut *out);
++    let mut out = [0u8; PUBLIC_PARAM_LEN + 32];
++    shake256(&[&prefix, &adrs(ADRS_KEYS, 0, 0, 0), seed], &mut out);
+     let (pp, sk_prf) = out.split_first_chunk().unwrap();
+-    (*pp, Zeroizing::new(sk_prf.try_into().unwrap()))
++    (*pp, sk_prf.try_into().unwrap())
+ }
+ const _: () = assert!(SEED_TAG.len() + 4 == 12 && PUBLIC_PARAM_LEN == 20);
+ 

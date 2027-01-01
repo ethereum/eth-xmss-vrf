@@ -1,0 +1,78 @@
+Runs every Keccak computation on the crate's own scalar code.
+
+The published crate permutes `W` states at once with the `keccak` crate, and hashes single inputs
+with the `sha3` crate. It keeps `src/keccak/scalar.rs` for builds without `std`.
+The extracted crate uses that scalar code for both, and permutes the `W` states one after the other.
+The values are the same if `keccak` computes Keccak-f[1600] on each lane, and `sha3` computes
+Keccak-256 and SHAKE256. Both are trusted.
+
+diff --git a/src/keccak/lanes.rs b/src/keccak/lanes.rs
+new file mode 100644
+index 0000000000..ad2fa11b95
+--- /dev/null
++++ b/src/keccak/lanes.rs
+@@ -0,0 +1,28 @@
++//! Parallel Keccak-f\[1600\] over `W` states, one after the other, on the scalar permutation.
++
++use super::{RATE, scalar};
++
++pub(crate) type State1600 = [u64; 25];
++pub(crate) type ParState1600<const W: usize> = [State1600; W];
++
++/// Sponge rate in 64-bit little-endian Keccak lanes (`136 / 8 = 17`).
++pub(crate) const RATE_LANES: usize = RATE / 8;
++
++/// Domain separation byte for Ethereum's original Keccak-256 (not NIST SHA3-256's `0x06`).
++pub(crate) const KECCAK_PAD: u8 = 0x01;
++/// Domain separation byte for FIPS 202 SHAKE256.
++pub(crate) const SHAKE_PAD: u8 = 0x1F;
++/// Closing padding bit of both Keccak-256 and SHAKE256.
++pub(crate) const PAD_LAST: u8 = 0x80;
++/// `PAD_LAST` placed in byte 135 (high byte of lane 16).
++pub(crate) const PAD_LAST_LANE: u64 = (PAD_LAST as u64) << 56;
++
++/// Upper bound on active parallel lanes for fixed-size stack scratch arrays in fused kernels.
++pub(crate) const MAX_PAR_WIDTH: usize = 8;
++
++/// Keccak-f\[1600\] on each of the `W` states.
++pub(crate) fn par_f1600<const W: usize>(states: &mut ParState1600<W>) {
++    for lane in 0..W {
++        scalar::keccak_f(&mut states[lane]);
++    }
++}
+diff --git a/src/keccak/mod.rs b/src/keccak/mod.rs
+index 01eae70cdb..f8cd3bd395 100644
+--- a/src/keccak/mod.rs
++++ b/src/keccak/mod.rs
+@@ -5,9 +5,8 @@
+ //! Under `no_std` (`--no-default-features`), backed by the zero-dependency scalar implementation
+ //! in `scalar`.
+ 
+-#[cfg(any(not(feature = "std"), test))]
+ mod scalar;
+-#[cfg(feature = "std")]
++#[path = "lanes.rs"]
+ pub(crate) mod simd;
+ 
+ /// Full Keccak-256 digest length in bytes.
+@@ -17,7 +16,4 @@ pub(crate) type Hash = [u8; OUT_LEN];
+ /// Sponge rate in bytes for both Keccak-256 and SHAKE256: `(1600 - 2 * 256) / 8`.
+ pub(crate) const RATE: usize = 136;
+ 
+-#[cfg(not(feature = "std"))]
+ pub(crate) use scalar::{hash, hash_parts, shake256};
+-#[cfg(feature = "std")]
+-pub(crate) use simd::{hash, hash_many, hash_parts, shake256, shake256_many, wipe};
+diff --git a/src/keccak/scalar.rs b/src/keccak/scalar.rs
+index 36b3456712..44a89edc5d 100644
+--- a/src/keccak/scalar.rs
++++ b/src/keccak/scalar.rs
+@@ -42,7 +42,7 @@ const PI: [usize; 24] = [
+ 
+ /// Keccak-f\[1600\] permutation over 25 little-endian 64-bit lanes.
+ #[inline(never)]
+-fn keccak_f(a: &mut [u64; 25]) {
++pub(super) fn keccak_f(a: &mut [u64; 25]) {
+     for &rc in &RC {
+         let mut c = [0u64; 5];
+         for x in 0..5 {

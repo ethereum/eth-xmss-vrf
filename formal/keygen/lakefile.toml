@@ -1,0 +1,32 @@
+name = "eth-xmss-keygen"
+version = "0.1.0"
+defaultTargets = ["EthXmssKeygen"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+pp.unicode.fun = true
+
+# Aeneas's Lean library: the model of Rust (`Result`, machine integers, the `step` tactic).
+# Pinned to the build that generated `EthXmssKeygen/Code/`.
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas"
+subDir = "backends/lean"
+rev = "b89ab1eb38812ae8d668fae9974bbb92ca3eb37f"
+
+# The specification of leanXMSS, key generation included.
+[[require]]
+name = "leanxmss"
+git = "https://github.com/ethereum/lean-xmss-specs.git"
+subDir = "formal"
+rev = "v0.2"
+
+[[lean_lib]]
+name = "EthXmssKeygen"
+globs = ["EthXmssKeygen.Code.+", "EthXmssKeygen.Statements.+", "EthXmssKeygen.Proofs.+"]
+
+# The headline theorems with `sorry` in place of their proofs, for the comparator alone.
+[[lean_lib]]
+name = "EthXmssKeygenChallenge"
+roots = ["EthXmssKeygen.Challenge"]
