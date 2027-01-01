@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/ethereum/eth-xmss-vrf/compare/v0.8.0...v0.8.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **node:** copy verification inputs before calling proved verifiers ([#117](https://github.com/ethereum/eth-xmss-vrf/issues/117)) ([c19ed7f](https://github.com/ethereum/eth-xmss-vrf/commit/c19ed7f60c605b209287f5a61f4b2705d1863f64))
+
 ## [0.8.0](https://github.com/ethereum/eth-xmss-vrf/compare/v0.7.0...v0.8.0) (2026-12-31)
 
 
