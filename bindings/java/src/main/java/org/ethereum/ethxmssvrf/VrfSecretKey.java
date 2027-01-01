@@ -29,6 +29,10 @@ public final class VrfSecretKey implements AutoCloseable {
             Native.requireLength(seed, Native.SEED_LENGTH, "seed"), first, last));
     }
 
+    /**
+     * Loads a key from its seed, authentic public key, and cache. {@code publicKey} must come from
+     * a trusted source: a forged public key with a matching cache is not detected.
+     */
     public static VrfSecretKey fromCacheBytes(byte[] seed, byte[] publicKey, byte[] cache) {
         Native.requireLength(seed, Native.SEED_LENGTH, "seed");
         Native.requireLength(publicKey, Native.VRF_PUBLIC_KEY_LENGTH, "publicKey");

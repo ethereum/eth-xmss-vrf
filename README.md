@@ -132,6 +132,8 @@ cargo run --release --features cli -- xmss keygen --out ./xmss-key --b 20 --thre
 cargo run --release --features cli -- xmss keygen --out ./xmss-key --b 20 --progress
 ```
 
+> **Warning: authenticate the public key before loading a cache.** `from_cache_bytes` checks that the cache matches the public key it is given, not that its Merkle root is the one generated from the seed. If both files are replaced together, they still match, and a leanXMSS key loaded from them can be made to reuse a one-time key. The CLI output files carry no integrity protection. Use a public key from a trusted source, such as an [ERC-8519](https://eips.ethereum.org/EIPS/eip-8519) keystore: its checksum covers the leanXMSS public key and the VRF root, and cannot be recomputed without the password.
+
 ## Benchmarks
 
 To run the benchmarks:

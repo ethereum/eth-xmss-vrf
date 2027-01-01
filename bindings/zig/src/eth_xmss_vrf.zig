@@ -55,6 +55,9 @@ pub const XmssSecretKey = struct {
         return .{ .handle = output orelse return error.InvalidNativeEncoding };
     }
 
+    /// Loads a key from its seed, authentic public key, and cache. `public_key` must come from a
+    /// trusted source: a forged public key with a matching cache could make the key
+    /// reuse a one-time key.
     pub fn fromCacheBytes(seed: Seed, public_key: XmssPublicKey, cache: []const u8) Error!XmssSecretKey {
         var output: ?*c.exv_xmss_secret_key = null;
         try checkStatus(c.exv_xmss_secret_key_from_cache_bytes(&seed, seed.len, &public_key, public_key.len, bytesPtr(cache), cache.len, &output));
@@ -119,6 +122,8 @@ pub const VrfSecretKey = struct {
         return .{ .handle = output orelse return error.InvalidNativeEncoding };
     }
 
+    /// Loads a key from its seed, authentic public key, and cache. `public_key` must come from a
+    /// trusted source: a forged public key with a matching cache is not detected.
     pub fn fromCacheBytes(seed: Seed, public_key: VrfPublicKey, cache: []const u8) Error!VrfSecretKey {
         var output: ?*c.exv_vrf_secret_key = null;
         try checkStatus(c.exv_vrf_secret_key_from_cache_bytes(&seed, seed.len, &public_key, public_key.len, bytesPtr(cache), cache.len, &output));
