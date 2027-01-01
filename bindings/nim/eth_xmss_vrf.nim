@@ -204,7 +204,7 @@ proc fromSeed*(_: type XmssSecretKey, seed: Seed, logLifetime: uint32): Result[X
 proc fromCacheBytes*(
     _: type XmssSecretKey, seed: Seed, publicKey: XmssPublicKey, cache: openArray[byte]
 ): Result[XmssSecretKey, string] =
-  ## Loads a key from its seed, authentic public key, and cache. `publicKey` must come from a
+  ## Loads a key from its seed, authenticated public key, and cache. `publicKey` must come from a
   ## trusted source: a forged public key with a matching cache could make the key reuse
   ## a one-time key.
   var h: ptr ExvXmssSecretKey
@@ -282,7 +282,7 @@ proc fromSeed*(_: type VrfSecretKey, seed: Seed, first, last: uint32): Result[Vr
 proc fromCacheBytes*(
     _: type VrfSecretKey, seed: Seed, publicKey: VrfPublicKey, cache: openArray[byte]
 ): Result[VrfSecretKey, string] =
-  ## Loads a key from its seed, authentic public key, and cache. `publicKey` must come from a
+  ## Loads a key from its seed, authenticated public key, and cache. `publicKey` must come from a
   ## trusted source: a forged public key with a matching cache is not detected.
   var h: ptr ExvVrfSecretKey
   ?checkStatus(exvVrfSecretKeyFromCacheBytes(

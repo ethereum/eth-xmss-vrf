@@ -30,7 +30,7 @@ public final class XmssSecretKey implements AutoCloseable {
     }
 
     /**
-     * Loads a key from its seed, authentic public key, and cache. {@code publicKey} must come from
+     * Loads a key from its seed, authenticated public key, and cache. {@code publicKey} must come from
      * a trusted source: a forged public key with a matching cache could make the key reuse a
      * one-time key.
      */
