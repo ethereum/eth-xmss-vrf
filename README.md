@@ -144,6 +144,62 @@ cargo bench --locked --features gpu --bench gpu_keygen  # XMSS + VRF GPU keygen 
 (cd bindings && cargo bench --locked -p proved --bench verify)  # Pure Rust vs. proved Linux asm verify
 ```
 
+### GPU tuning for leanXMSS
+
+The first hardware-backed XMSS call on a `GpuKeygen` context checks for a cached configuration.
+On a miss, it times the portable shader and two streamed WOTS+C variants at 64, 128 and 256
+threads per first-pass workgroup. One uses the original streamed chain digest. The other
+uses [Keccak lane complementing](https://keccak.team/files/Keccak-implementation-3.2.pdf#page=14)
+to reduce bitwise negations while computing the same 24 rounds. Each backend also tries
+a specialized variant at all three widths. Vulkan pairs round constants and uses integer
+multiply-adds for bitwise inversion. DX12 uses indexed state access and two chains per
+iteration. Metal combines the portable chain digest with streamed leaf generation and reduction.
+Metal also tries a 64-thread variant that processes one chain at a time with indexed state
+access, lane complementing and paired round constants.
+Software adapters keep the portable path. Opening a context and running leanVRF skip calibration.
+
+Calibration starts with one public subtree and estimates a batch cap before running the
+full reference. It targets submissions of at most 500 ms, down to one subtree, and never
+exceeds the device's existing batch limit. On slow adapters it compares kernels at the
+reduced cap to limit calibration time.
+
+Calibration checks sampled reference nodes on the CPU using the caller's verification thread
+count. It checks every candidate node against the reference and polls for cancellation without
+reporting artificial progress. During key generation the CPU verifies the previous batch while
+the GPU runs the next one. To estimate steady-state time per node, the tuner divides the slower
+of a GPU batch and a CPU subtree check by the number of nodes in the batch.
+
+The portable shader at the measured cap wins unless a candidate reduces the median time per
+node by at least 5%. Among qualifying results within 2% of the fastest, the tuner prefers fewer
+workgroups per node, then larger batches for the same shader. Heavy CPU or GPU load can affect
+the decision.
+
+Each cache file stores only the kernel, workgroup width when applicable, and batch size. The
+filename depends on adapter and driver information reported by wgpu, backend, platform, crate
+version, shader sources and verification thread count. Each cached optional kernel must pass a
+CPU check before processing a caller's seed. For both portable and tuned shaders, the CPU
+cross-checks a varying node in every batch, including a final partial batch, plus the first
+and last nodes when distinct.
+
+- The cache lives in `eth-xmss-vrf` under `%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS
+  or `$XDG_CACHE_HOME` (default `~/.cache`) on Linux. Delete the matching `xmss-*.txt` file and
+  reopen the context to calibrate again.
+- Set `ETH_XMSS_VRF_GPU_CACHE_DIR` to an absolute directory to override the location. An empty
+  value or an unavailable directory leaves the selection in memory for the life of the context.
+- Set `ETH_XMSS_VRF_GPU_AUTOTUNE=0` before first use to skip calibration and the cache and keep
+  the portable shader and original batch size.
+
+Run these release tests separately on an idle hardware GPU. The first bypasses the tuning
+cache, alternates seven comparisons over the last `2^21` leaves and checks every output.
+It times GPU dispatch and readback alone. The second uses normal selection for a `b=29`
+key, times key generation including per-batch CPU checks after calibration and verifies a
+signature at the last leaf.
+
+```sh
+cargo test --release --locked --features gpu --lib bench_xmss_autotune -- --ignored --nocapture
+cargo test --release --locked --features gpu --lib bench_xmss_sustained -- --ignored --nocapture
+```
+
 ### NUC 14 (XMSS)
 
 NUC14 satisfies the requirements of EIP-7870.

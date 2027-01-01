@@ -311,11 +311,13 @@ impl Tree {
         let count = cached_nodes(log_lifetime);
         let mut progress = BatchProgress::new(count as u64, options)?;
         let verify_threads = progress.verify_threads(gpu.is_discrete_gpu());
+        // Finish calibration with the public fixture before starting the caller's worker pool.
+        let plan = gpu.xmss_plan(verify_threads, &mut progress)?;
         let cached = with_xmss_verify_pool(pp, seed, log_lifetime, verify_threads, |compute| {
             let mut checker = BatchChecker::new("leanXMSS", count, seed, |idx| {
                 compute((idx as u32) << CACHED_LEVEL)
             });
-            gpu.compute_xmss_cached_level(pp, seed, count, &mut progress, &mut checker)
+            gpu.compute_xmss_cached_level(&plan, pp, seed, count, &mut progress, &mut checker)
         })?;
         progress.check_cancelled()?;
         let tree = Self::from_cached_level(pp, seed, log_lifetime, cached);
@@ -444,7 +446,7 @@ pub(crate) fn cached_subtree_root(
 /// run (avoiding thousands of per-batch thread create/join cycles), and falls back gracefully via
 /// `Builder::spawn_scoped` if the OS refuses additional threads (`EAGAIN` / `RLIMIT_NPROC`).
 #[cfg(feature = "gpu")]
-fn with_xmss_verify_pool<R>(
+pub(crate) fn with_xmss_verify_pool<R>(
     pp: &PublicParam,
     seed: &Seed,
     log_lifetime: u32,

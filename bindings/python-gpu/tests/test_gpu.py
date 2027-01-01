@@ -58,7 +58,13 @@ def _gpu_or_skip() -> exv_gpu.GpuKeygen:
         pytest.skip(f"no usable GPU adapter: {exc}")
 
 
-def test_gpu_keygen_and_validation():
+@pytest.fixture(autouse=True)
+def _isolated_gpu_cache(tmp_path, monkeypatch):
+    monkeypatch.setenv("ETH_XMSS_VRF_GPU_CACHE_DIR", str(tmp_path))
+    monkeypatch.delenv("ETH_XMSS_VRF_GPU_AUTOTUNE", raising=False)
+
+
+def test_gpu_keygen_and_validation(tmp_path):
     gpu = _gpu_or_skip()
 
     assert isinstance(gpu.adapter_name, str) and len(gpu.adapter_name) > 0
@@ -75,11 +81,22 @@ def test_gpu_keygen_and_validation():
 
     seed = b"\x3a" * exv_gpu.SEED_LEN
 
+    assert not list(tmp_path.iterdir())
+
     # XMSS keygen + argument validation
     for log_lifetime in (0, 4, 13):
         pk, cache = gpu.xmss_keygen(seed, log_lifetime)
         assert isinstance(pk, bytes) and len(pk) == exv_gpu.XMSS_PUBLIC_KEY_LEN
         assert isinstance(cache, bytes) and len(cache) > 0
+
+    if gpu.is_software_adapter:
+        assert not list(tmp_path.iterdir())
+    else:
+        (tuning_file,) = tmp_path.glob("xmss-*.txt")
+        stamp = tuning_file.stat().st_mtime_ns
+        # A new context should reuse the record without rewriting it.
+        assert exv_gpu.GpuKeygen().xmss_keygen(seed, 13) == (pk, cache)
+        assert tuning_file.stat().st_mtime_ns == stamp
 
     with pytest.raises(ValueError, match="seed must be exactly 32 bytes"):
         gpu.xmss_keygen(seed[:-1], 4)

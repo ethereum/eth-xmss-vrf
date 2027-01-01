@@ -1,8 +1,10 @@
 //! Cross-platform GPU key generation via `wgpu` (Vulkan, Metal, DX12) for both leanXMSS and
 //! leanVRF.
 //!
-//! One reusable [`GpuKeygen`] context compiles all compute pipelines once and executes bounded GPU
+//! A [`GpuKeygen`] context reuses compiled compute pipelines and executes bounded GPU
 //! submissions so individual dispatches stay well below OS GPU watchdog timeouts.
+
+mod tuning;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,31 +19,131 @@ use crate::{Error, Seed};
 const XMSS_WGSL: &str = concat!(
     include_str!("keccak.wgsl"),
     "\n",
+    include_str!("keccak_f1600.wgsl"),
+    "\n",
     include_str!("xmss_common.wgsl"),
+    "\n",
+    include_str!("xmss_chain.wgsl"),
     "\n",
     include_str!("xmss.wgsl")
 );
+// Keep the separator at the start of xmss_single.wgsl. This preserves the
+// original shader bytes and cache keys in both LF and CRLF checkouts.
+const XMSS_STREAMED_WGSL: &str = concat!(
+    include_str!("keccak.wgsl"),
+    "\n",
+    include_str!("keccak_f1600.wgsl"),
+    "\n",
+    include_str!("xmss_common.wgsl"),
+    "\n",
+    include_str!("xmss_streamed_chain.wgsl"),
+    "\n",
+    include_str!("xmss_rate.wgsl"),
+    include_str!("xmss_single.wgsl"),
+    "\n",
+    include_str!("xmss_streamed.wgsl")
+);
+// Streamed leaf scheduling and fold, with a lane-complemented permutation.
+const XMSS_COMPLEMENTED_WGSL: &str = concat!(
+    include_str!("keccak.wgsl"),
+    "\n",
+    include_str!("xmss_common.wgsl"),
+    "\n",
+    include_str!("xmss_complemented.wgsl"),
+    "\n",
+    include_str!("xmss_complemented_chain.wgsl"),
+    "\n",
+    include_str!("xmss_rate.wgsl"),
+    include_str!("xmss_single.wgsl"),
+    "\n",
+    include_str!("xmss_streamed.wgsl")
+);
+// Vulkan can schedule integer multiply-adds alongside bitwise operations.
+const XMSS_MUL_ADD_WGSL: &str = concat!(
+    include_str!("keccak.wgsl"),
+    "\n",
+    include_str!("xmss_common.wgsl"),
+    "\n",
+    include_str!("xmss_mul_add.wgsl"),
+    "\n",
+    include_str!("xmss_complemented_chain.wgsl"),
+    "\n",
+    include_str!("xmss_rate.wgsl"),
+    include_str!("xmss_single.wgsl"),
+    "\n",
+    include_str!("xmss_streamed.wgsl")
+);
+// Metal uses one chain per iteration with indexed lanes and paired round constants.
+const XMSS_INDEXED_WGSL: &str = concat!(
+    include_str!("keccak.wgsl"),
+    "\n",
+    include_str!("xmss_common.wgsl"),
+    "\n",
+    include_str!("xmss_indexed.wgsl"),
+    "\n",
+    include_str!("xmss_complemented_chain.wgsl"),
+    include_str!("xmss_single.wgsl"),
+    "\n",
+    include_str!("xmss_streamed.wgsl")
+);
+// Original complemented permutation with two chains per iteration on DX12.
+const XMSS_PAIRED_WGSL: &str = concat!(
+    include_str!("keccak.wgsl"),
+    "\n",
+    include_str!("xmss_common.wgsl"),
+    "\n",
+    include_str!("xmss_complemented.wgsl"),
+    "\n",
+    include_str!("xmss_complemented_chain.wgsl"),
+    "\n",
+    include_str!("xmss_paired.wgsl"),
+    "\n",
+    include_str!("xmss_streamed.wgsl")
+);
+// Same leaf scheduling and fold as Streamed, with the portable chain digest.
+const XMSS_HYBRID_WGSL: &str = concat!(
+    include_str!("keccak.wgsl"),
+    "\n",
+    include_str!("keccak_f1600.wgsl"),
+    "\n",
+    include_str!("xmss_common.wgsl"),
+    "\n",
+    include_str!("xmss_chain.wgsl"),
+    "\n",
+    include_str!("xmss_rate.wgsl"),
+    include_str!("xmss_single.wgsl"),
+    "\n",
+    include_str!("xmss_streamed.wgsl")
+);
 const XMSS_FOLD_WGSL: &str = concat!(
     include_str!("keccak.wgsl"),
+    "\n",
+    include_str!("keccak_f1600.wgsl"),
     "\n",
     include_str!("xmss_common.wgsl"),
     "\n",
     include_str!("xmss_fold.wgsl")
 );
-const VRF_WGSL: &str = concat!(include_str!("keccak.wgsl"), "\n", include_str!("vrf.wgsl"));
+const VRF_WGSL: &str = concat!(
+    include_str!("keccak.wgsl"),
+    "\n",
+    include_str!("keccak_f1600.wgsl"),
+    "\n",
+    include_str!("vrf.wgsl")
+);
 
 fn lock_unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Conservative XMSS batch cap for integrated/virtual/software GPUs (`32 * 8,192 = 2^18` leaves,
-/// `1,024` level-8 workgroups, ~70M Keccak permutations) to stay well below Windows' 2 s TDR
-/// watchdog even on low-power display GPUs.
+/// `1,024` level-8 workgroups, ~70M Keccak permutations). Calibration can lower this on
+/// slow display GPUs to reduce the risk of exceeding the OS watchdog timeout.
 const MAX_XMSS_BATCH_NODES_CONSERVATIVE: u32 = 32;
 
 /// XMSS batch cap for discrete GPUs (`128 * 8,192 = 2^20` leaves, `4,096` level-8 workgroups,
-/// ~279M Keccak permutations) to amortize per-dispatch wave tails on high-SM cards while remaining
-/// well below 2 s TDR even on entry-level discrete GPUs and WebGPU's 65,535 workgroup limit.
+/// ~279M Keccak permutations) to amortize per-dispatch wave tails on high-SM cards while
+/// remaining below WebGPU's 65,535 workgroup limit.
 const MAX_XMSS_BATCH_NODES_DISCRETE: u32 = 128;
 
 /// Conservative VRF batch cap for integrated/virtual/software GPUs (`16,384 * 1,024 = 2^24` slots,
@@ -73,7 +175,7 @@ impl XmssParams {
         out[0..20].copy_from_slice(&self.pp);
         out[20..24].copy_from_slice(&self.base_node.to_le_bytes());
         out[24..28].copy_from_slice(&self.node_count.to_le_bytes());
-        // bytes 28..32: `_pad: u32 = 0`
+        // Keep bytes 28..32 zero. The multiply-add shader uses ~_pad for wrapping negation.
         out[32..64].copy_from_slice(&*self.seed);
         out
     }
@@ -179,18 +281,102 @@ fn write_staging_buffer(
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kernel {
+    Portable,
+    Streamed(u32), // First-pass workgroup width, one leaf per thread.
+    Complemented(u32),
+    MulAdd(u32),
+    Paired(u32),
+    Hybrid(u32),
+    Indexed(u32),
+}
+
+#[derive(Clone)]
+pub(crate) struct XmssPlan {
+    kernel: Kernel,
+    batch: u32,
+    first: wgpu::ComputePipeline,
+    fold: wgpu::ComputePipeline,
+}
+
+impl XmssPlan {
+    fn new(
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        fold_layout: &wgpu::PipelineLayout,
+        kernel: Kernel,
+        batch: u32,
+    ) -> Self {
+        let (source, width) = match kernel {
+            Kernel::Portable => (XMSS_WGSL, None),
+            Kernel::Streamed(width) => (XMSS_STREAMED_WGSL, Some(("LEAVES", f64::from(width)))),
+            Kernel::Complemented(width) => (XMSS_COMPLEMENTED_WGSL, Some(("LEAVES", f64::from(width)))),
+            Kernel::MulAdd(width) => (XMSS_MUL_ADD_WGSL, Some(("LEAVES", f64::from(width)))),
+            Kernel::Paired(width) => (XMSS_PAIRED_WGSL, Some(("LEAVES", f64::from(width)))),
+            Kernel::Hybrid(width) => (XMSS_HYBRID_WGSL, Some(("LEAVES", f64::from(width)))),
+            Kernel::Indexed(width) => (XMSS_INDEXED_WGSL, Some(("LEAVES", f64::from(width)))),
+        };
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("eth-xmss-keygen-shader"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let first = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("eth-xmss-keygen-pipeline"),
+            layout: Some(layout),
+            module: &module,
+            entry_point: Some("main"),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: width.as_slice(),
+                ..Default::default()
+            },
+            cache: None,
+        });
+        let (fold_module, entry) = match kernel {
+            Kernel::Portable => {
+                let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("eth-xmss-fold-shader"),
+                    source: wgpu::ShaderSource::Wgsl(XMSS_FOLD_WGSL.into()),
+                });
+                (shader, "fold_level8_to_13")
+            }
+            _ => (module, "fold"),
+        };
+        let fold = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("eth-xmss-fold-pipeline"),
+            layout: Some(fold_layout),
+            module: &fold_module,
+            entry_point: Some(entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            cache: None,
+        });
+        Self {
+            kernel,
+            batch,
+            first,
+            fold,
+        }
+    }
+}
+
 /// Reusable `wgpu` compute context for leanXMSS and leanVRF key generation.
+///
+/// The first hardware-backed XMSS call compares shader and batch configurations on public
+/// test data unless a cached selection exists. `ETH_XMSS_VRF_GPU_AUTOTUNE=0` retains the
+/// portable defaults. `ETH_XMSS_VRF_GPU_CACHE_DIR` overrides the per-user cache directory
+/// with an absolute path, or disables disk caching when empty.
 pub struct GpuKeygen {
-    adapter_name: String,
+    info: wgpu::AdapterInfo,
     backend_name: String,
-    software_adapter: bool,
-    discrete_gpu: bool,
     device: wgpu::Device,
     queue: wgpu::Queue,
     bind_group_layout: wgpu::BindGroupLayout,
-    xmss_level8_bgl: wgpu::BindGroupLayout,
-    xmss_pipeline: wgpu::ComputePipeline,
-    xmss_fold_pipeline: wgpu::ComputePipeline,
+    xmss_fold_bgl: wgpu::BindGroupLayout,
+    pipeline_layout: wgpu::PipelineLayout,
+    xmss_fold_layout: wgpu::PipelineLayout,
+    portable: XmssPlan,
+    // Keep at most one plan, keyed by the CPU verification thread count.
+    selected: Mutex<Option<(usize, XmssPlan)>>,
     vrf_pipeline: wgpu::ComputePipeline,
     device_error: Arc<Mutex<Option<String>>>,
     device_lost: Arc<AtomicBool>,
@@ -300,8 +486,8 @@ impl GpuKeygen {
             ],
         });
 
-        let xmss_level8_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("eth-xmss-level8-bgl"),
+        let xmss_fold_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("eth-xmss-fold-bgl"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::COMPUTE,
@@ -322,35 +508,16 @@ impl GpuKeygen {
 
         let xmss_fold_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("eth-xmss-fold-layout"),
-            bind_group_layouts: &[Some(&bind_group_layout), Some(&xmss_level8_bgl)],
+            bind_group_layouts: &[Some(&bind_group_layout), Some(&xmss_fold_bgl)],
             immediate_size: 0,
         });
 
-        let xmss_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("eth-xmss-keygen-shader"),
-            source: wgpu::ShaderSource::Wgsl(XMSS_WGSL.into()),
-        });
-        let xmss_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("eth-xmss-keygen-pipeline"),
-            layout: Some(&pipeline_layout),
-            module: &xmss_shader,
-            entry_point: Some("main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            cache: None,
-        });
-
-        let xmss_fold_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("eth-xmss-fold-shader"),
-            source: wgpu::ShaderSource::Wgsl(XMSS_FOLD_WGSL.into()),
-        });
-        let xmss_fold_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("eth-xmss-fold-pipeline"),
-            layout: Some(&xmss_fold_layout),
-            module: &xmss_fold_shader,
-            entry_point: Some("fold_level8_to_13"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            cache: None,
-        });
+        let batch = if discrete_gpu {
+            MAX_XMSS_BATCH_NODES_DISCRETE
+        } else {
+            MAX_XMSS_BATCH_NODES_CONSERVATIVE
+        };
+        let portable = XmssPlan::new(&device, &pipeline_layout, &xmss_fold_layout, Kernel::Portable, batch);
 
         let vrf_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("eth-vrf-keygen-shader"),
@@ -366,16 +533,16 @@ impl GpuKeygen {
         });
 
         let gpu = Self {
-            adapter_name: info.name,
             backend_name: format!("{:?}", info.backend),
-            software_adapter,
-            discrete_gpu,
+            info,
             device,
             queue,
             bind_group_layout,
-            xmss_level8_bgl,
-            xmss_pipeline,
-            xmss_fold_pipeline,
+            xmss_fold_bgl,
+            pipeline_layout,
+            xmss_fold_layout,
+            portable,
+            selected: Mutex::new(None),
             vrf_pipeline,
             device_error,
             device_lost,
@@ -393,7 +560,7 @@ impl GpuKeygen {
 
     /// Name of the active GPU device (e.g. `"NVIDIA GeForce RTX 5090"`).
     pub fn adapter_name(&self) -> &str {
-        &self.adapter_name
+        &self.info.name
     }
 
     /// Active `wgpu` backend name (e.g. `"Vulkan"`, `"Metal"`, `"Dx12"`).
@@ -403,23 +570,15 @@ impl GpuKeygen {
 
     /// Returns `true` if the active adapter is a CPU software emulator (e.g. `llvmpipe` or WARP).
     pub fn is_software_adapter(&self) -> bool {
-        self.software_adapter
+        self.info.device_type == wgpu::DeviceType::Cpu
     }
 
     pub(crate) fn is_discrete_gpu(&self) -> bool {
-        self.discrete_gpu
-    }
-
-    fn xmss_batch_cap(&self) -> u32 {
-        if self.discrete_gpu {
-            MAX_XMSS_BATCH_NODES_DISCRETE
-        } else {
-            MAX_XMSS_BATCH_NODES_CONSERVATIVE
-        }
+        self.info.device_type == wgpu::DeviceType::DiscreteGpu
     }
 
     fn vrf_batch_cap(&self) -> u32 {
-        if self.discrete_gpu {
+        if self.is_discrete_gpu() {
             MAX_VRF_BATCH_SUBTREES_DISCRETE
         } else {
             MAX_VRF_BATCH_SUBTREES_CONSERVATIVE
@@ -430,6 +589,7 @@ impl GpuKeygen {
     /// overlapping each previous batch's CPU cross-check with the next GPU dispatch.
     pub(crate) fn compute_xmss_cached_level<const N: usize, F>(
         &self,
+        plan: &XmssPlan,
         pp: &[u8; N],
         seed: &Seed,
         count: usize,
@@ -439,33 +599,26 @@ impl GpuKeygen {
     where
         F: FnMut(usize) -> [u8; N],
     {
-        self.compute_xmss_cached_level_with_batch_cap(
-            pp,
-            seed,
-            0,
-            count,
-            self.xmss_batch_cap(),
-            progress,
-            checker,
-        )
+        self.dispatch_xmss(plan, pp, seed, 0, count, progress, Some(checker))
     }
 
+    // Only public tuning probes check their output separately, outside the timed dispatch.
     #[allow(clippy::too_many_arguments)]
-    fn compute_xmss_cached_level_with_batch_cap<const N: usize, F>(
+    fn dispatch_xmss<const N: usize, F>(
         &self,
+        plan: &XmssPlan,
         pp: &[u8; N],
         seed: &Seed,
         first_node: u32,
         count: usize,
-        max_batch_nodes: u32,
         progress: &mut BatchProgress<'_>,
-        checker: &mut BatchChecker<[u8; N], F>,
+        mut checker: Option<&mut BatchChecker<[u8; N], F>>,
     ) -> Result<Vec<[u8; N]>, Error>
     where
         F: FnMut(usize) -> [u8; N],
     {
         assert_eq!(N, 20);
-        assert!(max_batch_nodes > 0 && max_batch_nodes <= 2_047);
+        assert!((1..=self.portable.batch).contains(&plan.batch));
         let end_node = u64::from(first_node).checked_add(count as u64);
         assert!(
             end_node.is_some_and(|e| e <= (1u64 << 19)),
@@ -476,26 +629,35 @@ impl GpuKeygen {
         }
         progress.check_cancelled()?;
         self.check_device_error()?;
-        let batch_cap = count.min(max_batch_nodes as usize);
+        let batch_cap = count.min(plan.batch as usize);
         let out_buf_bytes = (batch_cap * N) as u64;
-        // 32 level-8 nodes per level-13 node, each stored bit-interleaved as 6 u32s (24 B).
-        let level8_buf_bytes = (batch_cap * 32 * 24) as u64;
+        // The portable pass writes 32 level-8 roots per cached node, the streamed pass 2,048 level-2 roots.
+        // Both cover 8,192 leaves and store six u32s per intermediate root.
+        let (groups_per_node, roots_per_node, nodes_per_fold_group) = match plan.kernel {
+            Kernel::Portable => (32, 32, 64),
+            Kernel::Streamed(width)
+            | Kernel::Complemented(width)
+            | Kernel::MulAdd(width)
+            | Kernel::Paired(width)
+            | Kernel::Indexed(width)
+            | Kernel::Hybrid(width) => (8_192 / width, 2_048, 1),
+        };
+        let intermediate_bytes = (batch_cap * roots_per_node * 24) as u64;
 
         let bufs = self.create_batch_buffers(XmssParams::BYTES, out_buf_bytes);
-        let level8_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("eth-xmss-level8"),
-            size: level8_buf_bytes,
+        let intermediate = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("eth-xmss-intermediate"),
+            size: intermediate_bytes,
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
-        let pass1_bg =
-            self.create_params_storage_bg("eth-xmss-pass1-bg", &bufs.params_buf, &level8_buf);
+        let pass1_bg = self.create_params_storage_bg("eth-xmss-pass1-bg", &bufs.params_buf, &intermediate);
         let pass2_bg1 = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("eth-xmss-pass2-bg1"),
-            layout: &self.xmss_level8_bgl,
+            layout: &self.xmss_fold_bgl,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: level8_buf.as_entire_binding(),
+                resource: intermediate.as_entire_binding(),
             }],
         });
 
@@ -545,36 +707,42 @@ impl GpuKeygen {
             );
             {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("eth-xmss-level8-pass"),
+                    label: Some("eth-xmss-first-pass"),
                     timestamp_writes: None,
                 });
-                pass.set_pipeline(&self.xmss_pipeline);
+                pass.set_pipeline(&plan.first);
                 pass.set_bind_group(0, &pass1_bg, &[]);
-                pass.dispatch_workgroups(batch_u32 << 5, 1, 1);
+                pass.dispatch_workgroups(batch_u32 * groups_per_node, 1, 1);
             }
             {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("eth-xmss-fold-pass"),
                     timestamp_writes: None,
                 });
-                pass.set_pipeline(&self.xmss_fold_pipeline);
+                pass.set_pipeline(&plan.fold);
                 pass.set_bind_group(0, &bufs.bind_group, &[]);
                 pass.set_bind_group(1, &pass2_bg1, &[]);
-                pass.dispatch_workgroups(batch_u32.div_ceil(64), 1, 1);
+                pass.dispatch_workgroups(batch_u32.div_ceil(nodes_per_fold_group), 1, 1);
             }
             encoder.copy_buffer_to_buffer(&bufs.storage_buf, 0, &bufs.readback_buf, 0, copy_bytes);
             let submission = self.queue.submit(Some(encoder.finish()));
 
             // Overlap the previous batch's CPU cross-check with this asynchronous GPU dispatch.
-            checker.verify_pending(progress)?;
+            if let Some(checker) = &mut checker {
+                checker.verify_pending(progress)?;
+            }
 
             self.readback_chunks(&bufs.readback_buf, copy_bytes, submission, &mut cached)?;
 
-            checker.stage_batch(base, &cached[base..base + batch]);
+            if let Some(checker) = &mut checker {
+                checker.stage_batch(base, &cached[base..base + batch]);
+            }
             base += batch;
             progress.advance(base as u64)?;
         }
-        checker.verify_pending(progress)?;
+        if let Some(checker) = checker {
+            checker.verify_pending(progress)?;
+        }
 
         Ok(cached)
     }
@@ -809,12 +977,28 @@ impl GpuKeygen {
 
 #[cfg(test)]
 mod tests {
-    use super::GpuKeygen;
+    use super::{GpuKeygen, XmssPlan};
     use crate::keygen::{BatchChecker, BatchProgress};
     use crate::{CancelToken, Error, KeygenOptions, SEED_LEN, vrf, xmss};
 
+    #[test]
+    fn xmss_uniform_keeps_reserved_word_zero() {
+        let params = super::XmssParams {
+            pp: [0xa5; 20],
+            base_node: (1 << 19) - 85,
+            node_count: 85,
+            seed: super::Zeroizing::new([0x5a; SEED_LEN]),
+        };
+        assert_eq!(&params.to_le_bytes()[28..32], &[0; 4]);
+    }
+
     fn test_gpu() -> GpuKeygen {
-        GpuKeygen::new_allow_software().expect("GPU or software Vulkan adapter")
+        let gpu = GpuKeygen::new_allow_software().expect("GPU or software Vulkan adapter");
+        // Exercise the reference implementation without publishing test timings to a user cache.
+        let progress = BatchProgress::new(1, KeygenOptions::new()).unwrap();
+        let threads = progress.verify_threads(gpu.is_discrete_gpu());
+        *gpu.selected.lock().unwrap() = Some((threads, gpu.portable.clone()));
+        gpu
     }
 
     #[test]
@@ -847,14 +1031,14 @@ mod tests {
         let high_first = (1u32 << 19) - 2;
         let mut progress = BatchProgress::new(2, KeygenOptions::new()).unwrap();
         let gpu_high = gpu
-            .compute_xmss_cached_level_with_batch_cap(
+            .dispatch_xmss(
+                &gpu.portable,
                 &pp,
                 &seed,
                 high_first,
                 2,
-                2,
                 &mut progress,
-                &mut BatchChecker::noop(),
+                Some(&mut BatchChecker::noop()),
             )
             .unwrap();
         for (i, node) in gpu_high.iter().enumerate() {
@@ -1010,7 +1194,7 @@ mod tests {
         // XMSS: 5 level-13 nodes split across 3 batches (2 + 2 + 1).
         let mut p1 = BatchProgress::new(5, KeygenOptions::new()).unwrap();
         let xmss_single = gpu
-            .compute_xmss_cached_level(&pp, &seed, 5, &mut p1, &mut BatchChecker::noop())
+            .compute_xmss_cached_level(&gpu.portable, &pp, &seed, 5, &mut p1, &mut BatchChecker::noop())
             .unwrap();
         let mut xmss_events = Vec::new();
         let mut p2 = BatchProgress::new(
@@ -1018,16 +1202,12 @@ mod tests {
             KeygenOptions::new().with_progress(|done, total| xmss_events.push((done, total))),
         )
         .unwrap();
+        let plan = XmssPlan {
+            batch: 2,
+            ..gpu.portable.clone()
+        };
         let xmss_multi = gpu
-            .compute_xmss_cached_level_with_batch_cap(
-                &pp,
-                &seed,
-                0,
-                5,
-                2,
-                &mut p2,
-                &mut BatchChecker::noop(),
-            )
+            .compute_xmss_cached_level(&plan, &pp, &seed, 5, &mut p2, &mut BatchChecker::noop())
             .unwrap();
         p2.into_final().finish().unwrap();
         assert_eq!(xmss_multi, xmss_single);
@@ -1048,15 +1228,7 @@ mod tests {
         )
         .unwrap();
         let err = gpu
-            .compute_xmss_cached_level_with_batch_cap(
-                &pp,
-                &seed,
-                0,
-                5,
-                2,
-                &mut p_cancel,
-                &mut BatchChecker::noop(),
-            )
+            .compute_xmss_cached_level(&plan, &pp, &seed, 5, &mut p_cancel, &mut BatchChecker::noop())
             .unwrap_err();
         assert_eq!(err, Error::Cancelled);
 
@@ -1166,6 +1338,10 @@ mod tests {
         let pp: [u8; 20] = core::array::from_fn(|i| (i as u8).wrapping_mul(31).wrapping_add(9));
 
         // 1. Real multi-batch XMSS (5 nodes across 3 batches of cap 2) with real BatchChecker.
+        let plan = XmssPlan {
+            batch: 2,
+            ..gpu.portable.clone()
+        };
         let mut p_ok = BatchProgress::new(5, KeygenOptions::new()).unwrap();
         let mut checked_xmss = Vec::new();
         let mut xmss_checker = BatchChecker::new("leanXMSS", 5, &seed, |idx| {
@@ -1173,15 +1349,7 @@ mod tests {
             xmss::keygen::cached_subtree_root(&pp, &seed, 16, (idx as u32) << 13)
         });
         let xmss_ok = gpu
-            .compute_xmss_cached_level_with_batch_cap(
-                &pp,
-                &seed,
-                0,
-                5,
-                2,
-                &mut p_ok,
-                &mut xmss_checker,
-            )
+            .compute_xmss_cached_level(&plan, &pp, &seed, 5, &mut p_ok, &mut xmss_checker)
             .unwrap();
         assert_eq!(xmss_ok.len(), 5);
         assert!(checked_xmss.contains(&0) && checked_xmss.contains(&4));
@@ -1201,15 +1369,7 @@ mod tests {
             node
         });
         let err = gpu
-            .compute_xmss_cached_level_with_batch_cap(
-                &pp,
-                &seed,
-                0,
-                5,
-                2,
-                &mut p_bad,
-                &mut bad_checker,
-            )
+            .compute_xmss_cached_level(&plan, &pp, &seed, 5, &mut p_bad, &mut bad_checker)
             .unwrap_err();
         assert!(
             matches!(err, Error::Gpu(ref msg) if msg.contains("node 0 of 5")),
@@ -1219,15 +1379,7 @@ mod tests {
         // Context remains clean after mid-flight Error::Gpu drain.
         let mut p_after_err = BatchProgress::new(5, KeygenOptions::new()).unwrap();
         let xmss_after_err = gpu
-            .compute_xmss_cached_level_with_batch_cap(
-                &pp,
-                &seed,
-                0,
-                5,
-                2,
-                &mut p_after_err,
-                &mut BatchChecker::noop(),
-            )
+            .compute_xmss_cached_level(&plan, &pp, &seed, 5, &mut p_after_err, &mut BatchChecker::noop())
             .unwrap();
         assert_eq!(xmss_after_err, xmss_ok);
 
@@ -1242,15 +1394,7 @@ mod tests {
             xmss::keygen::cached_subtree_root(&pp, &seed, 16, (idx as u32) << 13)
         });
         let cerr = gpu
-            .compute_xmss_cached_level_with_batch_cap(
-                &pp,
-                &seed,
-                0,
-                5,
-                2,
-                &mut p_cancel,
-                &mut cancel_checker,
-            )
+            .compute_xmss_cached_level(&plan, &pp, &seed, 5, &mut p_cancel, &mut cancel_checker)
             .unwrap_err();
         assert_eq!(cerr, Error::Cancelled);
 
