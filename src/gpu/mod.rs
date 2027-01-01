@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use zeroize::Zeroizing;
 
 use crate::keygen::{BatchChecker, BatchProgress};
-use crate::vrf::VALUE_LEN as VRF_VALUE_LEN;
+use crate::vrf::Value;
+use crate::xmss::{Digest, PublicParam};
 use crate::{Error, Seed};
 
 const XMSS_WGSL: &str = concat!(
@@ -34,114 +35,165 @@ fn lock_unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Conservative XMSS batch cap for integrated/virtual/software GPUs (`32 * 8,192 = 2^18` leaves,
-/// `1,024` level-8 workgroups, ~70M Keccak permutations) to stay well below Windows' 2 s TDR
-/// watchdog even on low-power display GPUs.
-const MAX_XMSS_BATCH_NODES_CONSERVATIVE: u32 = 32;
+enum AdapterPolicy {
+    HardwareOnly,
+    AllowSoftware,
+}
 
-/// XMSS batch cap for discrete GPUs (`128 * 8,192 = 2^20` leaves, `4,096` level-8 workgroups,
-/// ~279M Keccak permutations) to amortize per-dispatch wave tails on high-SM cards while remaining
-/// well below 2 s TDR even on entry-level discrete GPUs and WebGPU's 65,535 workgroup limit.
-const MAX_XMSS_BATCH_NODES_DISCRETE: u32 = 128;
+struct BatchCaps {
+    xmss_nodes: u32,
+    vrf_subtrees: u32,
+    verify_threads: usize,
+}
 
-/// Conservative VRF batch cap for integrated/virtual/software GPUs (`16,384 * 1,024 = 2^24` slots,
-/// `128` workgroups, ~38.5M Keccak permutations) to stay well below Windows' 2 s TDR watchdog.
-const MAX_VRF_BATCH_SUBTREES_CONSERVATIVE: u32 = 16_384;
+// Keep dispatches below Windows' 2 s TDR watchdog even on low-power display GPUs.
+const CONSERVATIVE: BatchCaps = BatchCaps {
+    xmss_nodes: 32,       // 2^18 leaves, 1,024 level-8 workgroups, ~70M permutations
+    vrf_subtrees: 16_384, // 2^24 slots, 128 workgroups, ~38.5M permutations
+    verify_threads: 2,    // Integrated GPUs share bandwidth and power with the CPU.
+};
 
-/// VRF batch cap for discrete GPUs (`131,072 * 1,024 = 2^27` slots, `1,024` workgroups, ~308M
-/// Keccak permutations = 2,048 level-16 cached nodes) to avoid wave starvation on high-SM cards
-/// while staying well below 2 s TDR and WebGPU's 65,535 workgroup limit.
-const MAX_VRF_BATCH_SUBTREES_DISCRETE: u32 = 131_072;
+// Amortize wave tails on high-SM cards while staying below TDR and 65,535 workgroups.
+const DISCRETE: BatchCaps = BatchCaps {
+    xmss_nodes: 128,       // 2^20 leaves, 4,096 level-8 workgroups, ~279M permutations
+    vrf_subtrees: 131_072, // 2^27 slots, 1,024 workgroups, ~308M permutations
+    verify_threads: 8,
+};
 
 /// Level-10 subtrees (1,024-slot batches) computed per VRF workgroup (`128` threads x 1 subtree).
 const VRF_SUBTREES_PER_WG: u32 = 128;
 
-/// Uniform buffer layout matching `struct Params` in `xmss.wgsl` and `xmss_fold.wgsl`
-/// (`16 * u32 = 64` bytes).
-struct XmssParams {
-    pp: [u8; 20],
-    base_node: u32,
-    node_count: u32,
-    seed: Zeroizing<Seed>,
-}
-
-impl XmssParams {
-    const BYTES: usize = 16 * 4;
-
-    fn to_le_bytes(&self) -> Zeroizing<[u8; Self::BYTES]> {
-        let mut out = Zeroizing::new([0u8; Self::BYTES]);
-        out[0..20].copy_from_slice(&self.pp);
-        out[20..24].copy_from_slice(&self.base_node.to_le_bytes());
-        out[24..28].copy_from_slice(&self.node_count.to_le_bytes());
-        // bytes 28..32: `_pad: u32 = 0`
-        out[32..64].copy_from_slice(&*self.seed);
-        out
-    }
-}
-
-/// Uniform buffer layout matching `struct Params` in `vrf.wgsl` (`12 * u32 = 48` bytes).
-struct VrfParams {
-    seed: Zeroizing<Seed>,
-    base_batch: u32,
-    out_count: u32,
-    fold_steps: u32,
-}
-
-impl VrfParams {
-    const BYTES: usize = 12 * 4;
-
-    fn to_le_bytes(&self) -> Zeroizing<[u8; Self::BYTES]> {
-        let mut out = Zeroizing::new([0u8; Self::BYTES]);
-        out[0..32].copy_from_slice(&*self.seed);
-        out[32..36].copy_from_slice(&self.base_batch.to_le_bytes());
-        out[36..40].copy_from_slice(&self.out_count.to_le_bytes());
-        out[40..44].copy_from_slice(&self.fold_steps.to_le_bytes());
-        // bytes 44..48: `_pad: u32 = 0`
-        out
-    }
-}
-
-const MAX_PARAMS_BYTES: usize = XmssParams::BYTES;
-const _: () = assert!(VrfParams::BYTES <= MAX_PARAMS_BYTES);
-
-struct BatchBuffers {
-    params_staging: wgpu::Buffer,
-    params_buf: wgpu::Buffer,
-    storage_buf: wgpu::Buffer,
-    readback_buf: wgpu::Buffer,
+/// One cached level's reusable buffers, with `N` bytes per node and `P` bytes per uniform.
+struct Batches<'a, const N: usize, const P: usize> {
+    gpu: &'a GpuKeygen,
+    count: usize,
+    cap: usize,
+    staging: wgpu::Buffer,
+    params: wgpu::Buffer,
+    storage: wgpu::Buffer,
+    readback: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
 }
 
-/// Best-effort wipe of the host-visible staging buffer and GPU `Params` uniform buffer holding
-/// secret seed material on every exit path (including cancellation, errors, and unwinds), without
-/// creating unzeroized `wgpu` staging buffers or panicking if the device was lost.
-struct GpuBufWipe<'a> {
-    device: &'a wgpu::Device,
-    queue: &'a wgpu::Queue,
-    staging: &'a wgpu::Buffer,
-    params_buf: &'a wgpu::Buffer,
-    len: usize,
-    device_lost: &'a AtomicBool,
+impl<'a, const N: usize, const P: usize> Batches<'a, N, P> {
+    fn new(
+        gpu: &'a GpuKeygen,
+        count: usize,
+        max_nodes: usize,
+        progress: &mut BatchProgress<'_>,
+    ) -> Result<Self, Error> {
+        progress.check_cancelled()?;
+        gpu.check_device_error()?;
+        let cap = count.min(max_nodes);
+        let output_bytes = (cap * N) as u64;
+        let staging = gpu.buffer(
+            "eth-xmss-vrf-params-staging",
+            P as u64,
+            wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
+        );
+        let params = gpu.buffer(
+            "eth-xmss-vrf-params",
+            P as u64,
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        );
+        let storage = gpu.buffer(
+            "eth-xmss-vrf-output",
+            output_bytes,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        );
+        let readback = gpu.buffer(
+            "eth-xmss-vrf-readback",
+            output_bytes,
+            wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        );
+        let bind_group = gpu.create_params_storage_bg("eth-xmss-vrf-keygen-bg", &params, &storage);
+        Ok(Self {
+            gpu,
+            count,
+            cap,
+            staging,
+            params,
+            storage,
+            readback,
+            bind_group,
+        })
+    }
+
+    // Use our own wipeable staging buffer, not wgpu's temporary queue upload buffers.
+    fn upload(&self, label: &str, data: &[u8; P]) -> Result<wgpu::CommandEncoder, Error> {
+        let slice = self.staging.slice(..);
+        let (tx, rx) = mpsc::channel();
+        slice.map_async(wgpu::MapMode::Write, move |res| {
+            let _ = tx.send(res);
+        });
+        self.gpu
+            .device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: None,
+            })
+            .map_err(|e| Error::Gpu(format!("GPU staging poll failed: {e}")))?;
+        rx.recv()
+            .map_err(|_| Error::Gpu("GPU staging map channel closed".to_owned()))?
+            .map_err(|e| Error::Gpu(format!("GPU staging buffer map failed: {e}")))?;
+        slice
+            .get_mapped_range_mut()
+            .map_err(|e| Error::Gpu(format!("GPU staging mapped range failed: {e}")))?
+            .copy_from_slice(data);
+        self.staging.unmap();
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
+        encoder.copy_buffer_to_buffer(&self.staging, 0, &self.params, 0, P as u64);
+        Ok(encoder)
+    }
+
+    fn run<F>(
+        &self,
+        progress: &mut BatchProgress<'_>,
+        cache: &mut Vec<[u8; N]>,
+        checker: &mut BatchChecker<[u8; N], F>,
+        mut encode: impl FnMut(u32, u32) -> Result<wgpu::CommandEncoder, Error>,
+    ) -> Result<(), Error>
+    where
+        F: FnMut(usize) -> [u8; N],
+    {
+        // VRF may already have a CPU-computed left boundary. Checker indices are GPU-relative.
+        let start = cache.len();
+        for offset in (0..self.count).step_by(self.cap) {
+            progress.check_cancelled()?;
+            let nodes = (self.count - offset).min(self.cap);
+            let bytes = (nodes * N) as u64;
+            let mut encoder = encode(offset as u32, nodes as u32)?;
+            encoder.copy_buffer_to_buffer(&self.storage, 0, &self.readback, 0, bytes);
+            let submission = self.gpu.queue.submit(Some(encoder.finish()));
+
+            // Check the previous batch while this submission is in flight.
+            checker.verify_pending(progress)?;
+            self.gpu.readback_chunks(&self.readback, bytes, submission, cache)?;
+
+            let end = start + offset + nodes;
+            checker.stage_batch(offset, &cache[start + offset..end]);
+            progress.advance(end as u64)?;
+        }
+        checker.verify_pending(progress)
+    }
 }
 
-impl Drop for GpuBufWipe<'_> {
+/// Drain in-flight work and wipe both seed buffers even on errors, cancellation or unwind.
+/// Device loss can also make wgpu panic, so cleanup must remain best-effort.
+impl<const N: usize, const P: usize> Drop for Batches<'_, N, P> {
     fn drop(&mut self) {
-        const ZEROS: [u8; MAX_PARAMS_BYTES] = [0u8; MAX_PARAMS_BYTES];
-        if self.device_lost.load(Ordering::Acquire) {
+        if self.gpu.device_lost.load(Ordering::Acquire) {
             return;
         }
         let _ = catch_unwind(AssertUnwindSafe(|| {
-            if write_staging_buffer(self.device, self.staging, &ZEROS[..self.len]).is_err() {
+            let Ok(encoder) = self.upload("eth-xmss-vrf-wipe-enc", &[0; P]) else {
                 return;
-            }
-            let mut encoder = self
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("eth-xmss-vrf-wipe-enc"),
-                });
-            encoder.copy_buffer_to_buffer(self.staging, 0, self.params_buf, 0, self.len as u64);
-            if let Some(idx) = self.queue.submit(Some(encoder.finish())) {
-                let _ = self.device.poll(wgpu::PollType::Wait {
+            };
+            if let Some(idx) = self.gpu.queue.submit(Some(encoder.finish())) {
+                let _ = self.gpu.device.poll(wgpu::PollType::Wait {
                     submission_index: Some(idx),
                     timeout: None,
                 });
@@ -150,41 +202,30 @@ impl Drop for GpuBufWipe<'_> {
     }
 }
 
-fn write_staging_buffer(
-    device: &wgpu::Device,
-    staging: &wgpu::Buffer,
-    data: &[u8],
-) -> Result<(), Error> {
-    let slice = staging.slice(0..data.len() as u64);
-    let (tx, rx) = mpsc::channel();
-    slice.map_async(wgpu::MapMode::Write, move |res| {
-        let _ = tx.send(res);
+fn dispatch(
+    encoder: &mut wgpu::CommandEncoder,
+    label: &str,
+    pipeline: &wgpu::ComputePipeline,
+    groups: &[&wgpu::BindGroup],
+    workgroups: u32,
+) {
+    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        label: Some(label),
+        timestamp_writes: None,
     });
-    device
-        .poll(wgpu::PollType::Wait {
-            submission_index: None,
-            timeout: None,
-        })
-        .map_err(|e| Error::Gpu(format!("GPU staging poll failed: {e}")))?;
-    rx.recv()
-        .map_err(|_| Error::Gpu("GPU staging map channel closed".to_owned()))?
-        .map_err(|e| Error::Gpu(format!("GPU staging buffer map failed: {e}")))?;
-    {
-        let mut mapped = slice
-            .get_mapped_range_mut()
-            .map_err(|e| Error::Gpu(format!("GPU staging mapped range failed: {e}")))?;
-        mapped.copy_from_slice(data);
+    pass.set_pipeline(pipeline);
+    for (index, &group) in groups.iter().enumerate() {
+        pass.set_bind_group(index as u32, group, &[]);
     }
-    staging.unmap();
-    Ok(())
+    pass.dispatch_workgroups(workgroups, 1, 1);
 }
 
 /// Reusable `wgpu` compute context for leanXMSS and leanVRF key generation.
 pub struct GpuKeygen {
     adapter_name: String,
     backend_name: String,
-    software_adapter: bool,
-    discrete_gpu: bool,
+    software: bool,
+    caps: BatchCaps,
     device: wgpu::Device,
     queue: wgpu::Queue,
     bind_group_layout: wgpu::BindGroupLayout,
@@ -209,7 +250,7 @@ impl GpuKeygen {
     ///
     /// Fails with [`Error::Gpu`] if no hardware GPU adapter or device can be initialized.
     pub fn new() -> Result<Self, Error> {
-        pollster::block_on(Self::new_async(false))
+        pollster::block_on(Self::new_async(AdapterPolicy::HardwareOnly))
     }
 
     /// Initializes a GPU adapter (including CPU software emulators such as Mesa `llvmpipe` or
@@ -221,10 +262,10 @@ impl GpuKeygen {
     ///
     /// Fails with [`Error::Gpu`] if no GPU adapter or device can be initialized.
     pub fn new_allow_software() -> Result<Self, Error> {
-        pollster::block_on(Self::new_async(true))
+        pollster::block_on(Self::new_async(AdapterPolicy::AllowSoftware))
     }
 
-    async fn new_async(allow_software: bool) -> Result<Self, Error> {
+    async fn new_async(policy: AdapterPolicy) -> Result<Self, Error> {
         let instance = wgpu::Instance::default();
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -235,9 +276,7 @@ impl GpuKeygen {
             .map_err(|e| Error::Gpu(format!("no suitable GPU adapter found: {e}")))?;
 
         let info = adapter.get_info();
-        let software_adapter = info.device_type == wgpu::DeviceType::Cpu;
-        let discrete_gpu = info.device_type == wgpu::DeviceType::DiscreteGpu;
-        if software_adapter && !allow_software {
+        if let (wgpu::DeviceType::Cpu, AdapterPolicy::HardwareOnly) = (info.device_type, policy) {
             return Err(Error::Gpu(format!(
                 "only software GPU adapter '{}' ({:?}) found; use CPU keygen instead (or GpuKeygen::new_allow_software for testing)",
                 info.name, info.backend
@@ -246,8 +285,7 @@ impl GpuKeygen {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("eth-xmss-vrf-gpu"),
-                required_limits: wgpu::Limits::downlevel_defaults()
-                    .using_resolution(adapter.limits()),
+                required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
                 memory_hints: wgpu::MemoryHints::Performance,
                 ..Default::default()
             })
@@ -268,50 +306,31 @@ impl GpuKeygen {
             device.set_device_lost_callback(move |reason, msg| {
                 if reason != wgpu::DeviceLostReason::Destroyed {
                     lost.store(true, Ordering::Release);
-                    lock_unpoisoned(&slot)
-                        .get_or_insert_with(|| format!("device lost ({reason:?}): {msg}"));
+                    lock_unpoisoned(&slot).get_or_insert_with(|| format!("device lost ({reason:?}): {msg}"));
                 }
             });
         }
 
+        let binding = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Buffer {
+                ty,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("eth-xmss-vrf-keygen-bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: false },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                binding(0, wgpu::BufferBindingType::Uniform),
+                binding(1, wgpu::BufferBindingType::Storage { read_only: false }),
             ],
         });
-
         let xmss_level8_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("eth-xmss-level8-bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            entries: &[binding(0, wgpu::BufferBindingType::Storage { read_only: true })],
         });
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -326,50 +345,51 @@ impl GpuKeygen {
             immediate_size: 0,
         });
 
-        let xmss_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("eth-xmss-keygen-shader"),
-            source: wgpu::ShaderSource::Wgsl(XMSS_WGSL.into()),
-        });
-        let xmss_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("eth-xmss-keygen-pipeline"),
-            layout: Some(&pipeline_layout),
-            module: &xmss_shader,
-            entry_point: Some("main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            cache: None,
-        });
-
-        let xmss_fold_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("eth-xmss-fold-shader"),
-            source: wgpu::ShaderSource::Wgsl(XMSS_FOLD_WGSL.into()),
-        });
-        let xmss_fold_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("eth-xmss-fold-pipeline"),
-            layout: Some(&xmss_fold_layout),
-            module: &xmss_fold_shader,
-            entry_point: Some("fold_level8_to_13"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            cache: None,
-        });
-
-        let vrf_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("eth-vrf-keygen-shader"),
-            source: wgpu::ShaderSource::Wgsl(VRF_WGSL.into()),
-        });
-        let vrf_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("eth-vrf-keygen-pipeline"),
-            layout: Some(&pipeline_layout),
-            module: &vrf_shader,
-            entry_point: Some("main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            cache: None,
-        });
+        let pipeline = |shader_label, label, source: &'static str, layout, entry| {
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(shader_label),
+                source: wgpu::ShaderSource::Wgsl(source.into()),
+            });
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(label),
+                layout: Some(layout),
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                cache: None,
+            })
+        };
+        let xmss_pipeline = pipeline(
+            "eth-xmss-keygen-shader",
+            "eth-xmss-keygen-pipeline",
+            XMSS_WGSL,
+            &pipeline_layout,
+            "main",
+        );
+        let xmss_fold_pipeline = pipeline(
+            "eth-xmss-fold-shader",
+            "eth-xmss-fold-pipeline",
+            XMSS_FOLD_WGSL,
+            &xmss_fold_layout,
+            "fold_level8_to_13",
+        );
+        let vrf_pipeline = pipeline(
+            "eth-vrf-keygen-shader",
+            "eth-vrf-keygen-pipeline",
+            VRF_WGSL,
+            &pipeline_layout,
+            "main",
+        );
 
         let gpu = Self {
             adapter_name: info.name,
             backend_name: format!("{:?}", info.backend),
-            software_adapter,
-            discrete_gpu,
+            software: info.device_type == wgpu::DeviceType::Cpu,
+            caps: if info.device_type == wgpu::DeviceType::DiscreteGpu {
+                DISCRETE
+            } else {
+                CONSERVATIVE
+            },
             device,
             queue,
             bind_group_layout,
@@ -403,68 +423,25 @@ impl GpuKeygen {
 
     /// Returns `true` if the active adapter is a CPU software emulator (e.g. `llvmpipe` or WARP).
     pub fn is_software_adapter(&self) -> bool {
-        self.software_adapter
+        self.software
     }
 
-    pub(crate) fn is_discrete_gpu(&self) -> bool {
-        self.discrete_gpu
-    }
-
-    fn xmss_batch_cap(&self) -> u32 {
-        if self.discrete_gpu {
-            MAX_XMSS_BATCH_NODES_DISCRETE
-        } else {
-            MAX_XMSS_BATCH_NODES_CONSERVATIVE
-        }
-    }
-
-    fn vrf_batch_cap(&self) -> u32 {
-        if self.discrete_gpu {
-            MAX_VRF_BATCH_SUBTREES_DISCRETE
-        } else {
-            MAX_VRF_BATCH_SUBTREES_CONSERVATIVE
-        }
+    pub(crate) fn verify_thread_cap(&self) -> usize {
+        self.caps.verify_threads
     }
 
     /// Computes all `count = 2^(b - 13)` leanXMSS level-13 Merkle tree nodes for `b >= 13`,
     /// overlapping each previous batch's CPU cross-check with the next GPU dispatch.
-    pub(crate) fn compute_xmss_cached_level<const N: usize, F>(
+    pub(crate) fn compute_xmss_cached_level(
         &self,
-        pp: &[u8; N],
-        seed: &Seed,
-        count: usize,
-        progress: &mut BatchProgress<'_>,
-        checker: &mut BatchChecker<[u8; N], F>,
-    ) -> Result<Vec<[u8; N]>, Error>
-    where
-        F: FnMut(usize) -> [u8; N],
-    {
-        self.compute_xmss_cached_level_with_batch_cap(
-            pp,
-            seed,
-            0,
-            count,
-            self.xmss_batch_cap(),
-            progress,
-            checker,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn compute_xmss_cached_level_with_batch_cap<const N: usize, F>(
-        &self,
-        pp: &[u8; N],
+        pp: &PublicParam,
         seed: &Seed,
         first_node: u32,
         count: usize,
-        max_batch_nodes: u32,
         progress: &mut BatchProgress<'_>,
-        checker: &mut BatchChecker<[u8; N], F>,
-    ) -> Result<Vec<[u8; N]>, Error>
-    where
-        F: FnMut(usize) -> [u8; N],
-    {
-        assert_eq!(N, 20);
+        checker: &mut BatchChecker<Digest, impl FnMut(usize) -> Digest>,
+    ) -> Result<Vec<Digest>, Error> {
+        let max_batch_nodes = self.caps.xmss_nodes;
         assert!(max_batch_nodes > 0 && max_batch_nodes <= 2_047);
         let end_node = u64::from(first_node).checked_add(count as u64);
         assert!(
@@ -474,23 +451,15 @@ impl GpuKeygen {
         if count == 0 {
             return Ok(Vec::new());
         }
-        progress.check_cancelled()?;
-        self.check_device_error()?;
-        let batch_cap = count.min(max_batch_nodes as usize);
-        let out_buf_bytes = (batch_cap * N) as u64;
+        let batches = Batches::new(self, count, max_batch_nodes as usize, progress)?;
         // 32 level-8 nodes per level-13 node, each stored bit-interleaved as 6 u32s (24 B).
-        let level8_buf_bytes = (batch_cap * 32 * 24) as u64;
-
-        let bufs = self.create_batch_buffers(XmssParams::BYTES, out_buf_bytes);
-        let level8_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("eth-xmss-level8"),
-            size: level8_buf_bytes,
-            usage: wgpu::BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        });
-        let pass1_bg =
-            self.create_params_storage_bg("eth-xmss-pass1-bg", &bufs.params_buf, &level8_buf);
-        let pass2_bg1 = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let level8_buf = self.buffer(
+            "eth-xmss-level8",
+            (batches.cap * 32 * 24) as u64,
+            wgpu::BufferUsages::STORAGE,
+        );
+        let level8_out = self.create_params_storage_bg("eth-xmss-pass1-bg", &batches.params, &level8_buf);
+        let level8_in = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("eth-xmss-pass2-bg1"),
             layout: &self.xmss_level8_bgl,
             entries: &[wgpu::BindGroupEntry {
@@ -499,130 +468,48 @@ impl GpuKeygen {
             }],
         });
 
-        let _wipe = GpuBufWipe {
-            device: &self.device,
-            queue: &self.queue,
-            staging: &bufs.params_staging,
-            params_buf: &bufs.params_buf,
-            len: XmssParams::BYTES,
-            device_lost: &self.device_lost,
-        };
-
-        let mut pp_bytes = [0u8; 20];
-        pp_bytes.copy_from_slice(pp);
-        let mut params = XmssParams {
-            pp: pp_bytes,
-            base_node: 0,
-            node_count: 0,
-            seed: Zeroizing::new(*seed),
-        };
-
+        // `Params` in xmss.wgsl and xmss_fold.wgsl: pp, base, count, pad, seed.
+        let mut params = Zeroizing::new([0u8; 64]);
+        params[..20].copy_from_slice(pp);
+        params[32..].copy_from_slice(seed);
         let mut cached = Vec::with_capacity(count);
-        let mut base = 0usize;
-
-        while base < count {
-            progress.check_cancelled()?;
-            let batch = (count - base).min(batch_cap);
-            let batch_u32 = batch as u32;
-            params.base_node = first_node + base as u32;
-            params.node_count = batch_u32;
-            let params_bytes = params.to_le_bytes();
-
-            write_staging_buffer(&self.device, &bufs.params_staging, &*params_bytes)?;
-
-            let copy_bytes = (batch * N) as u64;
-            let mut encoder = self
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("eth-xmss-keygen-enc"),
-                });
-            encoder.copy_buffer_to_buffer(
-                &bufs.params_staging,
-                0,
-                &bufs.params_buf,
-                0,
-                XmssParams::BYTES as u64,
+        batches.run(progress, &mut cached, checker, |offset, nodes| {
+            params[20..24].copy_from_slice(&(first_node + offset).to_le_bytes());
+            params[24..28].copy_from_slice(&nodes.to_le_bytes());
+            let mut encoder = batches.upload("eth-xmss-keygen-enc", &params)?;
+            dispatch(
+                &mut encoder,
+                "eth-xmss-level8-pass",
+                &self.xmss_pipeline,
+                &[&level8_out],
+                nodes << 5,
             );
-            {
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("eth-xmss-level8-pass"),
-                    timestamp_writes: None,
-                });
-                pass.set_pipeline(&self.xmss_pipeline);
-                pass.set_bind_group(0, &pass1_bg, &[]);
-                pass.dispatch_workgroups(batch_u32 << 5, 1, 1);
-            }
-            {
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("eth-xmss-fold-pass"),
-                    timestamp_writes: None,
-                });
-                pass.set_pipeline(&self.xmss_fold_pipeline);
-                pass.set_bind_group(0, &bufs.bind_group, &[]);
-                pass.set_bind_group(1, &pass2_bg1, &[]);
-                pass.dispatch_workgroups(batch_u32.div_ceil(64), 1, 1);
-            }
-            encoder.copy_buffer_to_buffer(&bufs.storage_buf, 0, &bufs.readback_buf, 0, copy_bytes);
-            let submission = self.queue.submit(Some(encoder.finish()));
-
-            // Overlap the previous batch's CPU cross-check with this asynchronous GPU dispatch.
-            checker.verify_pending(progress)?;
-
-            self.readback_chunks(&bufs.readback_buf, copy_bytes, submission, &mut cached)?;
-
-            checker.stage_batch(base, &cached[base..base + batch]);
-            base += batch;
-            progress.advance(base as u64)?;
-        }
-        checker.verify_pending(progress)?;
-
+            dispatch(
+                &mut encoder,
+                "eth-xmss-fold-pass",
+                &self.xmss_fold_pipeline,
+                &[&batches.bind_group, &level8_in],
+                nodes.div_ceil(64),
+            );
+            Ok(encoder)
+        })?;
         Ok(cached)
     }
 
-    /// Computes `count` full leanVRF Merkle nodes at height `10 + fold_steps` (`fold_steps <= 6`),
+    /// Appends `count` full leanVRF Merkle nodes at height `10 + fold_steps` (`fold_steps <= 6`),
     /// starting at node index `first_node`, overlapping each previous batch's CPU cross-check with
     /// the next GPU dispatch.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn compute_vrf_cached_level<F>(
+    pub(crate) fn compute_vrf_cached_level(
         &self,
         seed: &Seed,
         first_node: u64,
         count: usize,
         fold_steps: usize,
         progress: &mut BatchProgress<'_>,
-        progress_base: u64,
-        checker: &mut BatchChecker<[u8; VRF_VALUE_LEN], F>,
-    ) -> Result<Vec<[u8; VRF_VALUE_LEN]>, Error>
-    where
-        F: FnMut(usize) -> [u8; VRF_VALUE_LEN],
-    {
-        self.compute_vrf_cached_level_with_batch_cap(
-            seed,
-            first_node,
-            count,
-            fold_steps,
-            self.vrf_batch_cap(),
-            progress,
-            progress_base,
-            checker,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn compute_vrf_cached_level_with_batch_cap<F>(
-        &self,
-        seed: &Seed,
-        first_node: u64,
-        count: usize,
-        fold_steps: usize,
-        max_batch_subtrees: u32,
-        progress: &mut BatchProgress<'_>,
-        progress_base: u64,
-        checker: &mut BatchChecker<[u8; VRF_VALUE_LEN], F>,
-    ) -> Result<Vec<[u8; VRF_VALUE_LEN]>, Error>
-    where
-        F: FnMut(usize) -> [u8; VRF_VALUE_LEN],
-    {
+        cache: &mut Vec<Value>,
+        checker: &mut BatchChecker<Value, impl FnMut(usize) -> Value>,
+    ) -> Result<(), Error> {
+        let max_batch_subtrees = self.caps.vrf_subtrees;
         assert!(fold_steps <= 6, "VRF GPU fold_steps {fold_steps} exceeds max 6");
         let end_batch = first_node
             .checked_add(count as u64)
@@ -632,84 +519,39 @@ impl GpuKeygen {
             "VRF GPU batch range overflows 2^22 secret batches"
         );
         if count == 0 {
-            return Ok(Vec::new());
+            return Ok(());
         }
-        progress.check_cancelled()?;
-        self.check_device_error()?;
-        let max_nodes_per_batch = ((max_batch_subtrees as usize) >> fold_steps).max(1);
-        let batch_cap = count.min(max_nodes_per_batch);
-        let out_buf_bytes = (batch_cap * VRF_VALUE_LEN) as u64;
+        let max_nodes = ((max_batch_subtrees as usize) >> fold_steps).max(1);
+        let batches = Batches::new(self, count, max_nodes, progress)?;
         let nodes_per_wg = VRF_SUBTREES_PER_WG >> fold_steps;
 
-        let bufs = self.create_batch_buffers(VrfParams::BYTES, out_buf_bytes);
-        let _wipe = GpuBufWipe {
-            device: &self.device,
-            queue: &self.queue,
-            staging: &bufs.params_staging,
-            params_buf: &bufs.params_buf,
-            len: VrfParams::BYTES,
-            device_lost: &self.device_lost,
-        };
-        let mut params = VrfParams {
-            seed: Zeroizing::new(*seed),
-            base_batch: 0,
-            out_count: 0,
-            fold_steps: fold_steps as u32,
-        };
-
-        let mut cached = Vec::with_capacity(count);
-        let mut offset = 0usize;
-
-        while offset < count {
-            progress.check_cancelled()?;
-            let batch_nodes = (count - offset).min(batch_cap);
-            let base_batch = ((first_node + offset as u64) << fold_steps) as u32;
-            let out_count = batch_nodes as u32;
-            let workgroups = out_count.div_ceil(nodes_per_wg);
-
-            params.base_batch = base_batch;
-            params.out_count = out_count;
-            let params_bytes = params.to_le_bytes();
-
-            write_staging_buffer(&self.device, &bufs.params_staging, &*params_bytes)?;
-
-            let copy_bytes = (batch_nodes * VRF_VALUE_LEN) as u64;
-            let mut encoder = self
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("eth-vrf-keygen-enc"),
-                });
-            encoder.copy_buffer_to_buffer(
-                &bufs.params_staging,
-                0,
-                &bufs.params_buf,
-                0,
-                VrfParams::BYTES as u64,
+        // `Params` in vrf.wgsl: seed, base batch, count, fold steps, pad.
+        let mut params = Zeroizing::new([0u8; 48]);
+        params[..32].copy_from_slice(seed);
+        params[40..44].copy_from_slice(&(fold_steps as u32).to_le_bytes());
+        batches.run(progress, cache, checker, |offset, nodes| {
+            let base_batch = ((first_node + u64::from(offset)) << fold_steps) as u32;
+            params[32..36].copy_from_slice(&base_batch.to_le_bytes());
+            params[36..40].copy_from_slice(&nodes.to_le_bytes());
+            let mut encoder = batches.upload("eth-vrf-keygen-enc", &params)?;
+            dispatch(
+                &mut encoder,
+                "eth-vrf-keygen-pass",
+                &self.vrf_pipeline,
+                &[&batches.bind_group],
+                nodes.div_ceil(nodes_per_wg),
             );
-            {
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("eth-vrf-keygen-pass"),
-                    timestamp_writes: None,
-                });
-                pass.set_pipeline(&self.vrf_pipeline);
-                pass.set_bind_group(0, &bufs.bind_group, &[]);
-                pass.dispatch_workgroups(workgroups, 1, 1);
-            }
-            encoder.copy_buffer_to_buffer(&bufs.storage_buf, 0, &bufs.readback_buf, 0, copy_bytes);
-            let submission = self.queue.submit(Some(encoder.finish()));
+            Ok(encoder)
+        })
+    }
 
-            // Overlap the previous batch's CPU cross-check with this asynchronous GPU dispatch.
-            checker.verify_pending(progress)?;
-
-            self.readback_chunks(&bufs.readback_buf, copy_bytes, submission, &mut cached)?;
-
-            checker.stage_batch(offset, &cached[offset..offset + batch_nodes]);
-            offset += batch_nodes;
-            progress.advance(progress_base + offset as u64)?;
-        }
-        checker.verify_pending(progress)?;
-
-        Ok(cached)
+    fn buffer(&self, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+        self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size,
+            usage,
+            mapped_at_creation: false,
+        })
     }
 
     fn create_params_storage_bg(
@@ -732,42 +574,6 @@ impl GpuKeygen {
                 },
             ],
         })
-    }
-
-    fn create_batch_buffers(&self, params_bytes: usize, out_buf_bytes: u64) -> BatchBuffers {
-        let params_staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("eth-xmss-vrf-params-staging"),
-            size: params_bytes as u64,
-            usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        let params_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("eth-xmss-vrf-params"),
-            size: params_bytes as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let storage_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("eth-xmss-vrf-output"),
-            size: out_buf_bytes,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        let readback_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("eth-xmss-vrf-readback"),
-            size: out_buf_bytes,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let bind_group =
-            self.create_params_storage_bg("eth-xmss-vrf-keygen-bg", &params_buf, &storage_buf);
-        BatchBuffers {
-            params_staging,
-            params_buf,
-            storage_buf,
-            readback_buf,
-            bind_group,
-        }
     }
 
     fn readback_chunks<const N: usize>(
@@ -798,9 +604,7 @@ impl GpuKeygen {
             let mapped = slice
                 .get_mapped_range()
                 .map_err(|e| Error::Gpu(format!("GPU mapped range failed: {e}")))?;
-            for chunk in mapped.as_chunks::<N>().0 {
-                out.push(*chunk);
-            }
+            out.extend_from_slice(mapped.as_chunks::<N>().0);
         }
         readback_buf.unmap();
         Ok(())
@@ -847,15 +651,7 @@ mod tests {
         let high_first = (1u32 << 19) - 2;
         let mut progress = BatchProgress::new(2, KeygenOptions::new()).unwrap();
         let gpu_high = gpu
-            .compute_xmss_cached_level_with_batch_cap(
-                &pp,
-                &seed,
-                high_first,
-                2,
-                2,
-                &mut progress,
-                &mut BatchChecker::noop(),
-            )
+            .compute_xmss_cached_level(&pp, &seed, high_first, 2, &mut progress, &mut BatchChecker::noop())
             .unwrap();
         for (i, node) in gpu_high.iter().enumerate() {
             let first_leaf = (high_first + i as u32) << 13;
@@ -871,8 +667,7 @@ mod tests {
 
         // Empty range must return InvalidVrfRange.
         assert_eq!(
-            vrf::SecretKey::from_seed_gpu(&gpu, &seed, core::ops::RangeInclusive::new(10, 5))
-                .unwrap_err(),
+            vrf::SecretKey::from_seed_gpu(&gpu, &seed, core::ops::RangeInclusive::new(10, 5)).unwrap_err(),
             Error::InvalidVrfRange { first: 10, last: 5 }
         );
 
@@ -896,12 +691,16 @@ mod tests {
 
         for slots in ranges {
             let cpu_sk = vrf::SecretKey::from_seed(&seed, slots.clone()).unwrap();
-            let gpu_sk = vrf::SecretKey::from_seed_gpu(&gpu, &seed, slots.clone()).unwrap();
-            assert_eq!(
-                gpu_sk.public_key(),
-                cpu_sk.public_key(),
-                "pk mismatch for {slots:?}"
-            );
+            let mut events = Vec::new();
+            let options = KeygenOptions::new().with_progress(|done, total| events.push((done, total)));
+            let gpu_sk = vrf::SecretKey::from_seed_gpu_with_options(&gpu, &seed, slots.clone(), options).unwrap();
+            if slots == (37..=(1 << 19) + 123) {
+                // Both partial nodes count toward progress, but not GPU checker indices.
+                assert_eq!(events.first(), Some(&(1, 513)));
+                assert_eq!(events.last(), Some(&(513, 513)));
+                assert!(events.windows(2).all(|pair| pair[0].0 < pair[1].0));
+            }
+            assert_eq!(gpu_sk.public_key(), cpu_sk.public_key(), "pk mismatch for {slots:?}");
             assert_eq!(
                 gpu_sk.cache_to_bytes(),
                 cpu_sk.cache_to_bytes(),
@@ -910,8 +709,7 @@ mod tests {
 
             // Round-trip through from_cache_bytes and verify boundary + interior slots.
             let pk = gpu_sk.public_key();
-            let reloaded =
-                vrf::SecretKey::from_cache_bytes(&seed, &pk, &gpu_sk.cache_to_bytes()).unwrap();
+            let reloaded = vrf::SecretKey::from_cache_bytes(&seed, &pk, &gpu_sk.cache_to_bytes()).unwrap();
             let first = *slots.start();
             let last = *slots.end();
             let mid = first + (last - first) / 2;
@@ -936,17 +734,17 @@ mod tests {
         for fold_steps in 0..=6usize {
             let level = 10 + fold_steps;
             let mut progress = BatchProgress::new(2, KeygenOptions::new()).unwrap();
-            let nodes = gpu
-                .compute_vrf_cached_level(
-                    &seed,
-                    0,
-                    2,
-                    fold_steps,
-                    &mut progress,
-                    0,
-                    &mut BatchChecker::noop(),
-                )
-                .unwrap();
+            let mut nodes = Vec::with_capacity(2);
+            gpu.compute_vrf_cached_level(
+                &seed,
+                0,
+                2,
+                fold_steps,
+                &mut progress,
+                &mut nodes,
+                &mut BatchChecker::noop(),
+            )
+            .unwrap();
             assert_eq!(nodes.len(), 2);
 
             // Proof layout: 40-byte secret followed by 32 x 40-byte siblings bottom-up.
@@ -973,17 +771,17 @@ mod tests {
         // exercising max u32 slot indices and a partial final workgroup (2 nodes + 1 node).
         let high_cpu = vrf::SecretKey::from_seed(&seed, (65_532u32 << 16)..=u32::MAX).unwrap();
         let mut high_progress = BatchProgress::new(3, KeygenOptions::new()).unwrap();
-        let high_gpu = gpu
-            .compute_vrf_cached_level(
-                &seed,
-                65_533,
-                3,
-                6,
-                &mut high_progress,
-                0,
-                &mut BatchChecker::noop(),
-            )
-            .unwrap();
+        let mut high_gpu = Vec::with_capacity(3);
+        gpu.compute_vrf_cached_level(
+            &seed,
+            65_533,
+            3,
+            6,
+            &mut high_progress,
+            &mut high_gpu,
+            &mut BatchChecker::noop(),
+        )
+        .unwrap();
         assert_eq!(high_gpu.len(), 3);
         let expected_siblings = [
             high_cpu.prove(65_532u32 << 16).unwrap().to_bytes(), // sibling at lv 16 is 65_533
@@ -1003,15 +801,16 @@ mod tests {
 
     #[test]
     fn multi_batch_loops_match_single_batch_and_support_options() {
-        let gpu = test_gpu();
+        let mut gpu = test_gpu();
         let seed: [u8; SEED_LEN] = core::array::from_fn(|i| (i as u8).wrapping_mul(97).wrapping_add(23));
         let pp: [u8; 20] = core::array::from_fn(|i| (i as u8).wrapping_mul(29).wrapping_add(13));
 
         // XMSS: 5 level-13 nodes split across 3 batches (2 + 2 + 1).
         let mut p1 = BatchProgress::new(5, KeygenOptions::new()).unwrap();
         let xmss_single = gpu
-            .compute_xmss_cached_level(&pp, &seed, 5, &mut p1, &mut BatchChecker::noop())
+            .compute_xmss_cached_level(&pp, &seed, 0, 5, &mut p1, &mut BatchChecker::noop())
             .unwrap();
+        gpu.caps.xmss_nodes = 2;
         let mut xmss_events = Vec::new();
         let mut p2 = BatchProgress::new(
             5,
@@ -1019,21 +818,15 @@ mod tests {
         )
         .unwrap();
         let xmss_multi = gpu
-            .compute_xmss_cached_level_with_batch_cap(
-                &pp,
-                &seed,
-                0,
-                5,
-                2,
-                &mut p2,
-                &mut BatchChecker::noop(),
-            )
+            .compute_xmss_cached_level(&pp, &seed, 0, 5, &mut p2, &mut BatchChecker::noop())
             .unwrap();
-        p2.into_final().finish().unwrap();
+        p2.finish().unwrap();
         assert_eq!(xmss_multi, xmss_single);
         assert_eq!(xmss_events.last().copied(), Some((5, 5)));
         assert!(
-            xmss_events.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 == 5 && w[1].1 == 5),
+            xmss_events
+                .windows(2)
+                .all(|w| w[0].0 < w[1].0 && w[0].1 == 5 && w[1].1 == 5),
             "XMSS progress events not strictly monotonic: {xmss_events:?}"
         );
 
@@ -1048,47 +841,33 @@ mod tests {
         )
         .unwrap();
         let err = gpu
-            .compute_xmss_cached_level_with_batch_cap(
-                &pp,
-                &seed,
-                0,
-                5,
-                2,
-                &mut p_cancel,
-                &mut BatchChecker::noop(),
-            )
+            .compute_xmss_cached_level(&pp, &seed, 0, 5, &mut p_cancel, &mut BatchChecker::noop())
             .unwrap_err();
         assert_eq!(err, Error::Cancelled);
 
         // VRF: 10 level-11 nodes (fold_steps=1, 20 secret batches) split across 4 batches of 6
         // secret batches (= 3 nodes/batch -> 3 + 3 + 3 + 1).
         let mut vp1 = BatchProgress::new(10, KeygenOptions::new()).unwrap();
-        let vrf_single = gpu
-            .compute_vrf_cached_level(&seed, 5, 10, 1, &mut vp1, 0, &mut BatchChecker::noop())
+        let mut vrf_single = Vec::with_capacity(10);
+        gpu.compute_vrf_cached_level(&seed, 5, 10, 1, &mut vp1, &mut vrf_single, &mut BatchChecker::noop())
             .unwrap();
+        gpu.caps.vrf_subtrees = 6;
         let mut vrf_events = Vec::new();
         let mut vp2 = BatchProgress::new(
             10,
             KeygenOptions::new().with_progress(|done, total| vrf_events.push((done, total))),
         )
         .unwrap();
-        let vrf_multi = gpu
-            .compute_vrf_cached_level_with_batch_cap(
-                &seed,
-                5,
-                10,
-                1,
-                6,
-                &mut vp2,
-                0,
-                &mut BatchChecker::noop(),
-            )
+        let mut vrf_multi = Vec::with_capacity(10);
+        gpu.compute_vrf_cached_level(&seed, 5, 10, 1, &mut vp2, &mut vrf_multi, &mut BatchChecker::noop())
             .unwrap();
-        vp2.into_final().finish().unwrap();
+        vp2.finish().unwrap();
         assert_eq!(vrf_multi, vrf_single);
         assert_eq!(vrf_events.last().copied(), Some((10, 10)));
         assert!(
-            vrf_events.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 == 10 && w[1].1 == 10),
+            vrf_events
+                .windows(2)
+                .all(|w| w[0].0 < w[1].0 && w[0].1 == 10 && w[1].1 == 10),
             "VRF progress events not strictly monotonic: {vrf_events:?}"
         );
 
@@ -1104,14 +883,13 @@ mod tests {
         )
         .unwrap();
         let verr = gpu
-            .compute_vrf_cached_level_with_batch_cap(
+            .compute_vrf_cached_level(
                 &seed,
                 5,
                 10,
                 1,
-                6,
                 &mut vp_cancel,
-                0,
+                &mut Vec::with_capacity(10),
                 &mut BatchChecker::noop(),
             )
             .unwrap_err();
@@ -1119,31 +897,25 @@ mod tests {
 
         // Context remains clean and produces identical output after cancellation.
         let mut vp_after = BatchProgress::new(10, KeygenOptions::new()).unwrap();
-        let vrf_after = gpu
-            .compute_vrf_cached_level_with_batch_cap(
-                &seed,
-                5,
-                10,
-                1,
-                6,
-                &mut vp_after,
-                0,
-                &mut BatchChecker::noop(),
-            )
-            .unwrap();
+        let mut vrf_after = Vec::with_capacity(10);
+        gpu.compute_vrf_cached_level(
+            &seed,
+            5,
+            10,
+            1,
+            &mut vp_after,
+            &mut vrf_after,
+            &mut BatchChecker::noop(),
+        )
+        .unwrap();
         assert_eq!(vrf_after, vrf_single);
 
         // Pre-cancelled token aborts high-level from_seed_gpu_with_options before any GPU work.
         let pre = CancelToken::new();
         pre.cancel();
         assert_eq!(
-            xmss::SecretKey::from_seed_gpu_with_options(
-                &gpu,
-                &seed,
-                13,
-                KeygenOptions::new().with_cancel(pre.clone())
-            )
-            .unwrap_err(),
+            xmss::SecretKey::from_seed_gpu_with_options(&gpu, &seed, 13, KeygenOptions::new().with_cancel(pre.clone()))
+                .unwrap_err(),
             Error::Cancelled
         );
         assert_eq!(
@@ -1160,9 +932,10 @@ mod tests {
 
     #[test]
     fn multi_batch_checker_overlaps_fails_fast_and_recovers_context() {
-        let gpu = test_gpu();
-        let seed: [u8; SEED_LEN] =
-            core::array::from_fn(|i| (i as u8).wrapping_mul(61).wrapping_add(17));
+        let mut gpu = test_gpu();
+        gpu.caps.xmss_nodes = 2;
+        gpu.caps.vrf_subtrees = 3;
+        let seed: [u8; SEED_LEN] = core::array::from_fn(|i| (i as u8).wrapping_mul(61).wrapping_add(17));
         let pp: [u8; 20] = core::array::from_fn(|i| (i as u8).wrapping_mul(31).wrapping_add(9));
 
         // 1. Real multi-batch XMSS (5 nodes across 3 batches of cap 2) with real BatchChecker.
@@ -1173,15 +946,7 @@ mod tests {
             xmss::keygen::cached_subtree_root(&pp, &seed, 16, (idx as u32) << 13)
         });
         let xmss_ok = gpu
-            .compute_xmss_cached_level_with_batch_cap(
-                &pp,
-                &seed,
-                0,
-                5,
-                2,
-                &mut p_ok,
-                &mut xmss_checker,
-            )
+            .compute_xmss_cached_level(&pp, &seed, 0, 5, &mut p_ok, &mut xmss_checker)
             .unwrap();
         assert_eq!(xmss_ok.len(), 5);
         assert!(checked_xmss.contains(&0) && checked_xmss.contains(&4));
@@ -1191,7 +956,7 @@ mod tests {
         );
 
         // 2. Forced mismatch in batch 0 fails inside `verify_pending` *while batch 1 is in-flight*
-        // on the GPU, exercising `GpuBufWipe::drop` drain and leaving `gpu` clean for reuse.
+        // on the GPU, exercising `Batches::drop` drain and leaving `gpu` clean for reuse.
         let mut p_bad = BatchProgress::new(5, KeygenOptions::new()).unwrap();
         let mut bad_checker = BatchChecker::new("leanXMSS", 5, &seed, |idx| {
             let mut node = xmss::keygen::cached_subtree_root(&pp, &seed, 16, (idx as u32) << 13);
@@ -1201,15 +966,7 @@ mod tests {
             node
         });
         let err = gpu
-            .compute_xmss_cached_level_with_batch_cap(
-                &pp,
-                &seed,
-                0,
-                5,
-                2,
-                &mut p_bad,
-                &mut bad_checker,
-            )
+            .compute_xmss_cached_level(&pp, &seed, 0, 5, &mut p_bad, &mut bad_checker)
             .unwrap_err();
         assert!(
             matches!(err, Error::Gpu(ref msg) if msg.contains("node 0 of 5")),
@@ -1219,15 +976,7 @@ mod tests {
         // Context remains clean after mid-flight Error::Gpu drain.
         let mut p_after_err = BatchProgress::new(5, KeygenOptions::new()).unwrap();
         let xmss_after_err = gpu
-            .compute_xmss_cached_level_with_batch_cap(
-                &pp,
-                &seed,
-                0,
-                5,
-                2,
-                &mut p_after_err,
-                &mut BatchChecker::noop(),
-            )
+            .compute_xmss_cached_level(&pp, &seed, 0, 5, &mut p_after_err, &mut BatchChecker::noop())
             .unwrap();
         assert_eq!(xmss_after_err, xmss_ok);
 
@@ -1235,29 +984,20 @@ mod tests {
         // leaves `gpu` reusable.
         let token = CancelToken::new();
         let token_chk = token.clone();
-        let mut p_cancel =
-            BatchProgress::new(5, KeygenOptions::new().with_cancel(token)).unwrap();
+        let mut p_cancel = BatchProgress::new(5, KeygenOptions::new().with_cancel(token)).unwrap();
         let mut cancel_checker = BatchChecker::new("leanXMSS", 5, &seed, |idx| {
             token_chk.cancel();
             xmss::keygen::cached_subtree_root(&pp, &seed, 16, (idx as u32) << 13)
         });
         let cerr = gpu
-            .compute_xmss_cached_level_with_batch_cap(
-                &pp,
-                &seed,
-                0,
-                5,
-                2,
-                &mut p_cancel,
-                &mut cancel_checker,
-            )
+            .compute_xmss_cached_level(&pp, &seed, 0, 5, &mut p_cancel, &mut cancel_checker)
             .unwrap_err();
         assert_eq!(cerr, Error::Cancelled);
 
         // 4. Real multi-batch VRF (10 nodes across 4 batches) with mid-flight mismatch + reuse.
         let cpu_vrf = vrf::SecretKey::from_seed(&seed, 0..=(1 << 20) - 1).unwrap();
         let cache = cpu_vrf.cache_to_bytes();
-        let cpu_nodes: Vec<[u8; 40]> = cache[8..].as_chunks::<40>().0.to_vec();
+        let cpu_nodes = cache[8..].as_chunks::<40>().0;
 
         let mut vp_ok = BatchProgress::new(10, KeygenOptions::new()).unwrap();
         let mut checked_vrf = Vec::new();
@@ -1265,17 +1005,8 @@ mod tests {
             checked_vrf.push(idx);
             cpu_nodes[idx]
         });
-        let vrf_ok = gpu
-            .compute_vrf_cached_level_with_batch_cap(
-                &seed,
-                0,
-                10,
-                0,
-                3,
-                &mut vp_ok,
-                0,
-                &mut vrf_checker,
-            )
+        let mut vrf_ok = Vec::with_capacity(10);
+        gpu.compute_vrf_cached_level(&seed, 0, 10, 0, &mut vp_ok, &mut vrf_ok, &mut vrf_checker)
             .unwrap();
         assert_eq!(vrf_ok, cpu_nodes[..10]);
         assert!(checked_vrf.contains(&0) && checked_vrf.contains(&9));
@@ -1289,14 +1020,13 @@ mod tests {
             n
         });
         let verr = gpu
-            .compute_vrf_cached_level_with_batch_cap(
+            .compute_vrf_cached_level(
                 &seed,
                 0,
                 10,
                 0,
-                3,
                 &mut vp_bad,
-                0,
+                &mut Vec::with_capacity(10),
                 &mut vrf_bad_checker,
             )
             .unwrap_err();
@@ -1306,18 +1036,17 @@ mod tests {
         );
 
         let mut vp_reuse = BatchProgress::new(10, KeygenOptions::new()).unwrap();
-        let vrf_reuse = gpu
-            .compute_vrf_cached_level_with_batch_cap(
-                &seed,
-                0,
-                10,
-                0,
-                3,
-                &mut vp_reuse,
-                0,
-                &mut BatchChecker::noop(),
-            )
-            .unwrap();
+        let mut vrf_reuse = Vec::with_capacity(10);
+        gpu.compute_vrf_cached_level(
+            &seed,
+            0,
+            10,
+            0,
+            &mut vp_reuse,
+            &mut vrf_reuse,
+            &mut BatchChecker::noop(),
+        )
+        .unwrap();
         assert_eq!(vrf_reuse, cpu_nodes[..10]);
     }
 }

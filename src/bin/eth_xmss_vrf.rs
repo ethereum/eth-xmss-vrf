@@ -4,17 +4,17 @@
 //! `cache.bin` (tree cache for `SecretKey::from_cache_bytes`) into `--out <DIR>`, ready to be
 //! loaded by the Rust crate or any language binding.
 
-use std::cell::Cell;
 use std::env;
 use std::fs::{self, OpenOptions};
-use std::io::{IsTerminal, Write};
+use std::io::{ErrorKind, IsTerminal, Write};
 use std::num::NonZeroUsize;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use eth_xmss_vrf::{KeygenOptions, SEED_LEN, Seed, vrf, xmss};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 const USAGE: &str = "\
 Usage:
@@ -22,19 +22,14 @@ Usage:
   eth-xmss-vrf vrf  keygen --out <DIR> [--first <u32> --last <u32>] [--seed-file <PATH>] [--threads <N>] [--progress | --no-progress] [--gpu] [--force]
 
 XMSS options:
-  --out <DIR>         Output directory for seed.bin, public_key.bin, and cache.bin
   --b <0..=32>        Tree pruning height (2^b leaves; default: 32)
-  --seed-file <PATH>  Read a 32-byte raw seed from PATH instead of generating one
-  --threads <N>       CPU worker thread count (>= 1; default: available parallelism; not with --gpu)
-  --progress          Force progress updates on stderr (auto-enabled on TTY)
-  --no-progress       Disable progress updates on stderr
-  --gpu               Use wgpu GPU acceleration (requires building with --features cli,gpu)
-  --force             Overwrite existing files in --out sequentially (use a fresh --out directory for atomic cutover)
 
 VRF options:
-  --out <DIR>         Output directory for seed.bin, public_key.bin, and cache.bin
   --first <u32>       First slot covered (inclusive; must be paired with --last)
   --last <u32>        Last slot covered (inclusive; must be paired with --first)
+
+Common options:
+  --out <DIR>         Output directory for seed.bin, public_key.bin, and cache.bin
   --seed-file <PATH>  Read a 32-byte raw seed from PATH instead of generating one
   --threads <N>       CPU worker thread count (>= 1; default: available parallelism; not with --gpu)
   --progress          Force progress updates on stderr (auto-enabled on TTY)
@@ -44,101 +39,117 @@ VRF options:
 
   -h, --help          Show this help message";
 
-struct CommonKeygenArgs {
+#[derive(Debug, PartialEq)]
+enum Scheme<Slots = RangeInclusive<u32>> {
+    Xmss(u32),
+    Vrf(Slots),
+}
+
+#[derive(Debug, PartialEq)]
+enum Backend {
+    Cpu(Option<NonZeroUsize>),
+    #[cfg(feature = "gpu")]
+    Gpu,
+}
+
+struct Keygen {
+    scheme: Scheme,
+    backend: Backend,
     out_dir: PathBuf,
     seed_file: Option<PathBuf>,
-    threads: Option<NonZeroUsize>,
     progress: Option<bool>,
-    gpu: bool,
     force: bool,
 }
 
-#[derive(Default)]
-struct CommonArgBuilder {
-    out_dir: Option<PathBuf>,
-    seed_file: Option<PathBuf>,
-    threads: Option<NonZeroUsize>,
-    progress: Option<bool>,
-    gpu: bool,
-    force: bool,
-}
-
-impl CommonArgBuilder {
-    /// Consumes a shared CLI flag if recognized, returning `Ok(true)` when handled.
-    fn try_parse_flag(
-        &mut self,
-        flag: &str,
-        args: &mut impl Iterator<Item = String>,
-    ) -> Result<bool, String> {
-        match flag {
-            "--out" => {
-                let val = args.next().ok_or("--out requires a directory path")?;
-                self.out_dir = Some(PathBuf::from(val));
-            }
-            "--seed-file" => {
-                let val = args.next().ok_or("--seed-file requires a file path")?;
-                self.seed_file = Some(PathBuf::from(val));
-            }
-            "--threads" => {
-                let val = args.next().ok_or("--threads requires a positive integer")?;
-                self.threads = Some(parse_threads(&val)?);
-            }
-            "--progress" => self.progress = Some(true),
-            "--no-progress" => self.progress = Some(false),
-            "--gpu" => self.gpu = true,
-            "--force" => self.force = true,
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                std::process::exit(0);
-            }
-            _ => return Ok(false),
-        }
-        Ok(true)
-    }
-
-    fn finish(self) -> Result<CommonKeygenArgs, String> {
-        if self.gpu && self.threads.is_some() {
-            return Err("--threads cannot be used with --gpu".to_owned());
-        }
-        let out_dir = self.out_dir.ok_or("missing required --out <DIR>")?;
-        Ok(CommonKeygenArgs {
-            out_dir,
-            seed_file: self.seed_file,
-            threads: self.threads,
-            progress: self.progress,
-            gpu: self.gpu,
-            force: self.force,
-        })
-    }
-}
-
-struct XmssKeygenArgs {
-    common: CommonKeygenArgs,
-    b: u32,
-}
-
-struct VrfKeygenArgs {
-    common: CommonKeygenArgs,
-    first: u32,
-    last: u32,
-}
-
-fn parse_threads(val: &str) -> Result<NonZeroUsize, String> {
-    let n = val
-        .parse::<usize>()
-        .map_err(|_| format!("invalid --threads value '{val}': expected positive integer"))?;
-    NonZeroUsize::new(n).ok_or_else(|| "--threads must be at least 1, got 0".to_owned())
-}
-
-fn cpu_threads(requested: Option<NonZeroUsize>) -> (NonZeroUsize, String) {
-    let threads = requested
-        .unwrap_or_else(|| std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN));
-    let label = if threads.get() == 1 {
-        "1 thread".to_owned()
-    } else {
-        format!("up to {threads} threads")
+// None requests help, at any command depth. Only the parser sees unpaired slot bounds
+// or a possible conflict between --threads and --gpu.
+fn parse(cmd: &str, mut args: impl Iterator<Item = String>) -> Result<Option<Keygen>, String> {
+    let mut scheme = match cmd {
+        "xmss" => Scheme::Xmss(xmss::LOG_LIFETIME as u32),
+        "vrf" => Scheme::Vrf((None, None)),
+        "-h" | "--help" => return Ok(None),
+        other => return Err(format!("unknown subcommand '{other}'\n\n{USAGE}")),
     };
-    (threads, label)
+    match args.next().as_deref() {
+        Some("keygen") => {}
+        Some("-h" | "--help") => return Ok(None),
+        None => return Err(format!("missing {cmd} subcommand\n\n{USAGE}")),
+        Some(other) => return Err(format!("unknown {cmd} subcommand '{other}'\n\n{USAGE}")),
+    }
+
+    let (mut out_dir, mut seed_file, mut progress) = (None, None, None);
+    let (mut threads, mut gpu, mut force) = (None, false, false);
+    while let Some(flag) = args.next() {
+        let mut value = |what: &str| args.next().ok_or_else(|| format!("{flag} requires {what}"));
+        match (flag.as_str(), &mut scheme) {
+            ("-h" | "--help", _) => return Ok(None),
+            ("--out", _) => out_dir = Some(PathBuf::from(value("a directory path")?)),
+            ("--seed-file", _) => seed_file = Some(PathBuf::from(value("a file path")?)),
+            ("--progress", _) => progress = Some(true),
+            ("--no-progress", _) => progress = Some(false),
+            ("--force", _) => force = true,
+            ("--gpu", _) => gpu = true,
+            ("--threads", _) => {
+                let val = value("a positive integer")?;
+                let n = val
+                    .parse()
+                    .map_err(|_| format!("invalid --threads value '{val}': expected positive integer"))?;
+                threads = Some(NonZeroUsize::new(n).ok_or("--threads must be at least 1, got 0")?);
+            }
+            ("--b", Scheme::Xmss(b)) => {
+                let val = value("an integer in 0..=32")?;
+                *b = val
+                    .parse()
+                    .map_err(|_| format!("invalid --b value '{val}': expected 0..=32"))?;
+                if *b > xmss::LOG_LIFETIME as u32 {
+                    return Err(format!("--b must be at most {}, got {b}", xmss::LOG_LIFETIME));
+                }
+            }
+            ("--first", Scheme::Vrf((slot, _))) | ("--last", Scheme::Vrf((_, slot))) => {
+                let val = value("a u32 slot")?;
+                *slot = Some(
+                    val.parse()
+                        .map_err(|_| format!("invalid {flag} value '{val}': expected u32"))?,
+                );
+            }
+            _ => return Err(format!("unknown argument: {flag}")),
+        }
+    }
+
+    let scheme = match scheme {
+        Scheme::Xmss(b) => Scheme::Xmss(b),
+        Scheme::Vrf((None, None)) => Scheme::Vrf(0..=u32::MAX),
+        Scheme::Vrf((Some(first), Some(last))) => {
+            if first > last {
+                return Err(format!("--first ({first}) must be <= --last ({last})"));
+            }
+            Scheme::Vrf(first..=last)
+        }
+        Scheme::Vrf(_) => return Err("--first and --last must be specified together".into()),
+    };
+    if gpu && threads.is_some() {
+        return Err("--threads cannot be used with --gpu".into());
+    }
+    let out_dir = out_dir.ok_or("missing required --out <DIR>")?;
+    let backend = if gpu {
+        #[cfg(not(feature = "gpu"))]
+        return Err(format!(
+            "--gpu requires building with --features cli,gpu \
+             (e.g. `cargo run --release --features cli,gpu -- {cmd} keygen ...`)"
+        ));
+        #[cfg(feature = "gpu")]
+        Backend::Gpu
+    } else {
+        Backend::Cpu(threads)
+    };
+    Ok(Some(Keygen {
+        scheme,
+        backend,
+        out_dir,
+        seed_file,
+        progress,
+        force,
+    }))
 }
 
 fn format_duration(d: Duration) -> String {
@@ -168,121 +179,114 @@ fn format_progress(done: u64, total: u64, elapsed: Duration) -> String {
     }
 }
 
-fn parse_xmss_keygen_args(mut args: impl Iterator<Item = String>) -> Result<XmssKeygenArgs, String> {
-    let mut common = CommonArgBuilder::default();
-    let mut b: u32 = xmss::LOG_LIFETIME as u32;
-
-    while let Some(flag) = args.next() {
-        if common.try_parse_flag(&flag, &mut args)? {
-            continue;
-        }
-        match flag.as_str() {
-            "--b" => {
-                let val = args.next().ok_or("--b requires an integer in 0..=32")?;
-                b = val
-                    .parse::<u32>()
-                    .map_err(|_| format!("invalid --b value '{val}': expected 0..=32"))?;
-                if b > xmss::LOG_LIFETIME as u32 {
-                    return Err(format!("--b must be at most {}, got {b}", xmss::LOG_LIFETIME));
-                }
-            }
-            other => return Err(format!("unknown argument: {other}")),
-        }
-    }
-
-    Ok(XmssKeygenArgs {
-        common: common.finish()?,
-        b,
-    })
-}
-
-fn parse_vrf_keygen_args(mut args: impl Iterator<Item = String>) -> Result<VrfKeygenArgs, String> {
-    let mut common = CommonArgBuilder::default();
-    let mut first: Option<u32> = None;
-    let mut last: Option<u32> = None;
-
-    while let Some(flag) = args.next() {
-        if common.try_parse_flag(&flag, &mut args)? {
-            continue;
-        }
-        match flag.as_str() {
-            "--first" => {
-                let val = args.next().ok_or("--first requires a u32 slot")?;
-                first = Some(
-                    val.parse::<u32>()
-                        .map_err(|_| format!("invalid --first value '{val}': expected u32"))?,
-                );
-            }
-            "--last" => {
-                let val = args.next().ok_or("--last requires a u32 slot")?;
-                last = Some(
-                    val.parse::<u32>()
-                        .map_err(|_| format!("invalid --last value '{val}': expected u32"))?,
-                );
-            }
-            other => return Err(format!("unknown argument: {other}")),
-        }
-    }
-
-    let (first, last) = match (first, last) {
-        (Some(f), Some(l)) => (f, l),
-        (None, None) => (0, u32::MAX),
-        _ => return Err("--first and --last must be specified together".to_owned()),
-    };
-    if first > last {
-        return Err(format!("--first ({first}) must be <= --last ({last})"));
-    }
-    Ok(VrfKeygenArgs {
-        common: common.finish()?,
-        first,
-        last,
-    })
-}
-
 const LOCK_FILE_NAME: &str = ".keygen.lock";
 
-/// Exclusive lockfile guard in `--out` held during keygen and file writing so concurrent CLI runs
-/// cannot interleave and produce mixed-generation files.
+// Arm cleanup only after exclusive creation. Locks stay armed; outputs are committed
+// only after all three writes succeed, in cache/public key/seed order.
 #[derive(Debug)]
-struct OutputDirLock {
-    path: PathBuf,
+struct Pending<'a> {
+    path: &'a Path,
+    committed: bool,
 }
 
-impl OutputDirLock {
-    fn acquire(out_dir: &Path) -> Result<Self, String> {
-        let path = out_dir.join(LOCK_FILE_NAME);
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        if !self.committed {
+            let _ = fs::remove_file(self.path);
+        }
+    }
+}
+
+struct KeyFiles<'a> {
+    dir: &'a Path,
+    lock: PathBuf,
+    seed: PathBuf,
+    pk: PathBuf,
+    cache: PathBuf,
+}
+
+impl<'a> KeyFiles<'a> {
+    fn new(dir: &'a Path) -> Self {
+        Self {
+            dir,
+            lock: dir.join(LOCK_FILE_NAME),
+            seed: dir.join("seed.bin"),
+            pk: dir.join("public_key.bin"),
+            cache: dir.join("cache.bin"),
+        }
+    }
+
+    fn lock(&self, force: bool) -> Result<Pending<'_>, String> {
+        let dir = self.dir.display();
+        fs::create_dir_all(self.dir).map_err(|e| format!("failed to create {dir}: {e}"))?;
+        let path = self.lock.display();
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&path)
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::AlreadyExists {
-                    format!(
-                        "output directory {} is locked by another keygen process ({} exists; \
-                         remove it if a previous process crashed)",
-                        out_dir.display(),
-                        path.display()
-                    )
-                } else {
-                    format!("failed to create lockfile {}: {e}", path.display())
-                }
+            .open(&self.lock)
+            .map_err(|e| match e.kind() {
+                ErrorKind::AlreadyExists => format!(
+                    "output directory {dir} is locked by another keygen process ({path} exists; \
+                 remove it if a previous process crashed)"
+                ),
+                _ => format!("failed to create lockfile {path}: {e}"),
             })?;
+        let lock = Pending {
+            path: &self.lock,
+            committed: false,
+        };
         let _ = writeln!(file, "pid={}", std::process::id());
-        Ok(Self { path })
-    }
-}
+        drop(file);
 
-impl Drop for OutputDirLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        if !force {
+            for path in [&self.seed, &self.pk, &self.cache] {
+                if path.exists() {
+                    return Err(format!("{} already exists (pass --force to overwrite)", path.display()));
+                }
+            }
+        }
+        Ok(lock)
+    }
+
+    fn write(&self, seed: &[u8], pk: &[u8], cache: &[u8], force: bool) -> Result<(), String> {
+        let destinations = [&self.cache, &self.pk, &self.seed];
+        let temps = force.then(|| {
+            let pid = std::process::id();
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            destinations.map(|dst| {
+                let name = dst.file_name().unwrap().to_string_lossy();
+                dst.with_file_name(format!(".{name}.tmp.{pid}.{nanos}"))
+            })
+        });
+        let [cache_path, pk_path, seed_path] = temps.as_ref().map_or(destinations, |t| t.each_ref());
+        let staged = [
+            write_new_file(cache_path, cache, false)?,
+            write_new_file(pk_path, pk, false)?,
+            write_new_file(seed_path, seed, true)?,
+        ];
+
+        // Never replace an existing file until all writes and syncs succeeded.
+        // Renames are sequential, not atomic as a group. Replace the seed last.
+        for (mut file, dst) in staged.into_iter().zip(destinations) {
+            if force {
+                fs::rename(file.path, dst)
+                    .map_err(|e| format!("failed to replace {} with {}: {e}", dst.display(), file.path.display()))?;
+            }
+            file.committed = true;
+        }
+        #[cfg(unix)]
+        sync_dir(self.dir)?;
+        Ok(())
     }
 }
 
 fn write_new_file_with(
     path: &Path,
     secret: bool,
-    write_and_sync: impl FnOnce(&mut fs::File) -> Result<(), String>,
-) -> Result<(), String> {
+    write: impl FnOnce(&mut fs::File) -> Result<(), String>,
+) -> Result<Pending<'_>, String> {
     let mut opts = OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
@@ -290,142 +294,62 @@ fn write_new_file_with(
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
+    #[cfg(not(unix))]
     let _ = secret;
 
-    let mut file = opts
-        .open(path)
-        .map_err(|e| format!("failed to open {}: {e}", path.display()))?;
-    let res = (|| -> Result<(), String> {
-        #[cfg(unix)]
-        if secret {
-            use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(fs::Permissions::from_mode(0o600)).map_err(|e| {
-                format!("failed to set 0600 permissions on {}: {e}", path.display())
-            })?;
-        }
-        write_and_sync(&mut file)
-    })();
-    if res.is_err() {
-        drop(file);
-        let _ = fs::remove_file(path);
+    let name = path.display();
+    let file = opts.open(path).map_err(|e| format!("failed to open {name}: {e}"))?;
+    let pending = Pending { path, committed: false };
+    let mut file = file; // Close before removing on failure, including on Windows.
+    #[cfg(unix)]
+    if secret {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("failed to set 0600 permissions on {name}: {e}"))?;
     }
-    res
+    write(&mut file)?;
+    file.sync_all().map_err(|e| format!("failed to sync {name}: {e}"))?;
+    Ok(pending)
 }
 
-fn write_new_file(path: &Path, data: &[u8], secret: bool) -> Result<(), String> {
+fn write_new_file<'a>(path: &'a Path, data: &[u8], secret: bool) -> Result<Pending<'a>, String> {
     write_new_file_with(path, secret, |file| {
         file.write_all(data)
-            .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
-        file.sync_all()
-            .map_err(|e| format!("failed to sync {}: {e}", path.display()))
+            .map_err(|e| format!("failed to write {}: {e}", path.display()))
     })
 }
 
 #[cfg(unix)]
 fn sync_dir(dir: &Path) -> Result<(), String> {
-    let dir_file = fs::File::open(dir)
-        .map_err(|e| format!("failed to open directory {} for sync: {e}", dir.display()))?;
-    match dir_file.sync_all() {
-        Ok(()) => Ok(()),
-        // Some filesystems (e.g. FUSE, 9p, virtiofs, SMB/CIFS) return EINVAL or EOPNOTSUPP/ENOSYS
-        // for fsync on directory descriptors.
-        Err(e)
-            if matches!(
-                e.kind(),
-                std::io::ErrorKind::InvalidInput | std::io::ErrorKind::Unsupported
-            ) =>
-        {
-            Ok(())
-        }
+    let dir = if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    };
+    let file = fs::File::open(dir).map_err(|e| format!("failed to open directory {} for sync: {e}", dir.display()))?;
+    match file.sync_all() {
+        // Some filesystems do not support fsync on directory descriptors.
+        Err(e) if matches!(e.kind(), ErrorKind::InvalidInput | ErrorKind::Unsupported) => Ok(()),
         Err(e) => Err(format!("failed to sync directory {}: {e}", dir.display())),
+        Ok(()) => Ok(()),
     }
 }
 
-/// Writes `seed.bin`, `public_key.bin`, and `cache.bin`.
-///
-/// With `force`, all three files are written and synced to sibling temporary files before any
-/// existing file is replaced, so a write/sync error leaves the previous key untouched. Replacement
-/// renames occur sequentially (`cache.bin`, `public_key.bin`, `seed.bin` last); use a fresh
-/// `--out` directory if you need atomic cutover across all three files.
-fn write_key_files(
-    seed_path: &Path,
-    pk_path: &Path,
-    cache_path: &Path,
-    seed: &[u8],
-    pk: &[u8],
-    cache: &[u8],
-    force: bool,
-) -> Result<(), String> {
-    let pid = std::process::id();
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    // Replace `seed.bin` last because it is the root of truth from which pk/cache derive.
-    let files = [
-        (cache_path, cache, false),
-        (pk_path, pk, false),
-        (seed_path, seed, true),
-    ];
-    let targets: [PathBuf; 3] = files.map(|(dst, _, _)| {
-        if force {
-            let name = dst.file_name().and_then(|n| n.to_str()).unwrap_or("keyfile");
-            dst.with_file_name(format!(".{name}.tmp.{pid}.{nanos}"))
-        } else {
-            dst.to_path_buf()
+fn load_seed(path: Option<&Path>) -> Result<Zeroizing<Seed>, String> {
+    let mut seed = Zeroizing::new([0; SEED_LEN]);
+    if let Some(path) = path {
+        let raw = Zeroizing::new(fs::read(path).map_err(|e| format!("failed to read seed {}: {e}", path.display()))?);
+        if raw.len() != SEED_LEN {
+            return Err(format!(
+                "seed file {} must be {SEED_LEN} bytes, got {}",
+                path.display(),
+                raw.len()
+            ));
         }
-    });
-
-    for (i, ((_, data, secret), path)) in files.iter().zip(&targets).enumerate() {
-        if let Err(err) = write_new_file(path, data, *secret) {
-            for p in &targets[..i] {
-                let _ = fs::remove_file(p);
-            }
-            return Err(err);
-        }
+        seed.copy_from_slice(&raw);
+    } else {
+        getrandom::fill(&mut *seed).map_err(|e| format!("operating system failed to provide randomness: {e}"))?;
     }
-
-    if force {
-        for (i, ((dst, _, _), tmp)) in files.iter().zip(&targets).enumerate() {
-            if let Err(err) = fs::rename(tmp, dst) {
-                for p in &targets[i..] {
-                    let _ = fs::remove_file(p);
-                }
-                return Err(format!(
-                    "failed to replace {} with {}: {err}",
-                    dst.display(),
-                    tmp.display()
-                ));
-            }
-        }
-    }
-
-    #[cfg(unix)]
-    if let Some(parent) = seed_path.parent() {
-        let dir = if parent.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            parent
-        };
-        sync_dir(dir)?;
-    }
-
-    Ok(())
-}
-
-fn read_seed(path: &Path) -> Result<Zeroizing<Seed>, String> {
-    let mut raw =
-        fs::read(path).map_err(|e| format!("failed to read seed {}: {e}", path.display()))?;
-    let seed: Result<Seed, _> = raw.as_slice().try_into();
-    let len = raw.len();
-    raw.as_mut_slice().zeroize();
-    seed.map(Zeroizing::new)
-        .map_err(|_| format!("seed file {} must be {SEED_LEN} bytes, got {len}", path.display()))
-}
-
-fn random_seed() -> Result<Zeroizing<Seed>, String> {
-    let mut seed = Zeroizing::new([0u8; SEED_LEN]);
-    getrandom::fill(&mut *seed)
-        .map_err(|e| format!("operating system failed to provide randomness: {e}"))?;
     Ok(seed)
 }
 
@@ -438,186 +362,114 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 
-fn prepare_out_dir(
-    out_dir: &Path,
-    force: bool,
-) -> Result<(OutputDirLock, PathBuf, PathBuf, PathBuf), String> {
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("failed to create {}: {e}", out_dir.display()))?;
-    let lock = OutputDirLock::acquire(out_dir)?;
+struct GeneratedKey {
+    pk: [u8; xmss::PUBLIC_KEY_LEN],
+    cache: Vec<u8>,
+    range_label: &'static str,
+    range: RangeInclusive<u32>,
+}
 
-    let seed_path = out_dir.join("seed.bin");
-    let pk_path = out_dir.join("public_key.bin");
-    let cache_path = out_dir.join("cache.bin");
+impl std::fmt::Display for Scheme {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Xmss(b) => write!(f, "leanXMSS key (b={b}, 2^{b} leaves)"),
+            Self::Vrf(slots) => write!(f, "leanVRF key (slots {}..={})", slots.start(), slots.end()),
+        }
+    }
+}
 
-    if !force {
-        for path in [&seed_path, &pk_path, &cache_path] {
-            if path.exists() {
-                return Err(format!(
-                    "{} already exists (pass --force to overwrite)",
-                    path.display()
-                ));
+fn generate(
+    scheme: Scheme,
+    backend: Backend,
+    seed: &Seed,
+    options: KeygenOptions<'_>,
+) -> Result<GeneratedKey, eth_xmss_vrf::Error> {
+    let xmss_key = |key: xmss::SecretKey| GeneratedKey {
+        pk: key.public_key().to_bytes(),
+        cache: key.cache_to_bytes(),
+        range_label: "leaf_indices:",
+        range: key.leaf_indices(),
+    };
+    let vrf_key = |key: vrf::SecretKey| GeneratedKey {
+        pk: key.public_key().to_bytes(),
+        cache: key.cache_to_bytes(),
+        range_label: "slots:",
+        range: key.slots(),
+    };
+    match backend {
+        Backend::Cpu(requested) => {
+            let threads =
+                requested.unwrap_or_else(|| std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN));
+            if threads.get() == 1 {
+                eprintln!("Generating {scheme} on CPU (1 thread)...");
+            } else {
+                eprintln!("Generating {scheme} on CPU (up to {threads} threads)...");
+            }
+            let options = options.with_threads(threads);
+            match scheme {
+                Scheme::Xmss(b) => xmss::SecretKey::from_seed_with_options(seed, b, options).map(xmss_key),
+                Scheme::Vrf(slots) => vrf::SecretKey::from_seed_with_options(seed, slots, options).map(vrf_key),
+            }
+        }
+        #[cfg(feature = "gpu")]
+        Backend::Gpu => {
+            let gpu = eth_xmss_vrf::GpuKeygen::new()?;
+            eprintln!(
+                "Generating {scheme} on GPU ({} via {})...",
+                gpu.adapter_name(),
+                gpu.backend_name()
+            );
+            match scheme {
+                Scheme::Xmss(b) => xmss::SecretKey::from_seed_gpu_with_options(&gpu, seed, b, options).map(xmss_key),
+                Scheme::Vrf(slots) => {
+                    vrf::SecretKey::from_seed_gpu_with_options(&gpu, seed, slots, options).map(vrf_key)
+                }
             }
         }
     }
-    Ok((lock, seed_path, pk_path, cache_path))
 }
 
-struct GeneratedKey {
-    seed: Zeroizing<Seed>,
-    pk: Vec<u8>,
-    cache: Vec<u8>,
-    range_label: &'static str,
-    range: (u32, u32),
-}
-
-fn run_keygen_pipeline(
-    scheme: &str,
-    common: &CommonKeygenArgs,
-    generate: impl FnOnce(&Seed, KeygenOptions<'_>) -> Result<GeneratedKey, String>,
-) -> Result<(), String> {
-    #[cfg(not(feature = "gpu"))]
-    if common.gpu {
-        return Err(format!(
-            "--gpu requires building with --features cli,gpu \
-             (e.g. `cargo run --release --features cli,gpu -- {scheme} keygen ...`)"
-        ));
-    }
-    let _ = scheme;
-
-    let (_lock, seed_path, pk_path, cache_path) = prepare_out_dir(&common.out_dir, common.force)?;
-    let seed = match &common.seed_file {
-        Some(path) => read_seed(path)?,
-        None => random_seed()?,
+fn run(cmd: &str, args: impl Iterator<Item = String>) -> Result<(), String> {
+    let Some(args) = parse(cmd, args)? else {
+        println!("{USAGE}");
+        return Ok(());
     };
+    let files = KeyFiles::new(&args.out_dir);
+    let _lock = files.lock(args.force)?;
+    let seed = load_seed(args.seed_file.as_deref())?;
 
     let is_tty = std::io::stderr().is_terminal();
-    let show_progress = common.progress.unwrap_or(is_tty);
-    let printed_progress = Cell::new(false);
+    let mut printed_progress = false;
     let start = Instant::now();
     let mut options = KeygenOptions::new();
-    if show_progress {
+    if args.progress.unwrap_or(is_tty) {
         options = options.with_progress(|done, total| {
             let line = format_progress(done, total, start.elapsed());
             if is_tty {
                 eprint!("\r{line}\x1b[K");
                 let _ = std::io::stderr().flush();
+                printed_progress = true;
             } else {
                 eprintln!("{line}");
             }
-            printed_progress.set(true);
         });
     }
-
-    let generated = generate(&seed, options);
-    if is_tty && printed_progress.get() {
+    let generated = generate(args.scheme, args.backend, &seed, options);
+    if printed_progress {
         eprintln!();
     }
-    let generated = generated?;
+    let key = generated.map_err(|e| e.to_string())?;
     let elapsed = start.elapsed();
+
+    files.write(&*seed, &key.pk, &key.cache, args.force)?;
     drop(seed);
-
-    write_key_files(
-        &seed_path,
-        &pk_path,
-        &cache_path,
-        &*generated.seed,
-        &generated.pk,
-        &generated.cache,
-        common.force,
-    )?;
-
-    let (first, last) = generated.range;
-    println!("public_key:   {}", hex(&generated.pk));
-    println!("{:<13} {first}..={last}", format!("{}:", generated.range_label));
+    println!("public_key:   {}", hex(&key.pk));
+    println!("{:<13} {}..={}", key.range_label, key.range.start(), key.range.end());
     println!("elapsed:      {:.3}s", elapsed.as_secs_f64());
-    println!("seed_file:    {}", seed_path.display());
-    println!("pubkey_file:  {}", pk_path.display());
-    println!("cache_file:   {} ({} bytes)", cache_path.display(), generated.cache.len());
+    println!("seed_file:    {}", files.seed.display());
+    println!("pubkey_file:  {}", files.pk.display());
+    println!("cache_file:   {} ({} bytes)", files.cache.display(), key.cache.len());
     Ok(())
-}
-
-fn run_xmss_keygen(args: XmssKeygenArgs) -> Result<(), String> {
-    run_keygen_pipeline("xmss", &args.common, |seed, options| {
-        let key = if args.common.gpu {
-            #[cfg(feature = "gpu")]
-            {
-                let gpu = xmss::GpuKeygen::new().map_err(|e| e.to_string())?;
-                eprintln!(
-                    "Generating leanXMSS key (b={}, 2^{} leaves) on GPU ({} via {})...",
-                    args.b,
-                    args.b,
-                    gpu.adapter_name(),
-                    gpu.backend_name()
-                );
-                xmss::SecretKey::from_seed_gpu_with_options(&gpu, seed, args.b, options)
-                    .map_err(|e| e.to_string())?
-            }
-            #[cfg(not(feature = "gpu"))]
-            unreachable!("checked before pipeline start")
-        } else {
-            let (threads, label) = cpu_threads(args.common.threads);
-            eprintln!(
-                "Generating leanXMSS key (b={}, 2^{} leaves) on CPU ({label})...",
-                args.b, args.b
-            );
-            xmss::SecretKey::from_seed_with_options(seed, args.b, options.with_threads(threads))
-                .map_err(|e| e.to_string())?
-        };
-        Ok(GeneratedKey {
-            seed: Zeroizing::new(key.to_bytes()),
-            pk: key.public_key().to_bytes().to_vec(),
-            cache: key.cache_to_bytes(),
-            range_label: "leaf_indices",
-            range: key.leaf_indices().into_inner(),
-        })
-    })
-}
-
-fn run_vrf_keygen(args: VrfKeygenArgs) -> Result<(), String> {
-    run_keygen_pipeline("vrf", &args.common, |seed, options| {
-        let key = if args.common.gpu {
-            #[cfg(feature = "gpu")]
-            {
-                let gpu = eth_xmss_vrf::GpuKeygen::new().map_err(|e| e.to_string())?;
-                eprintln!(
-                    "Generating leanVRF key (slots {}..={}) on GPU ({} via {})...",
-                    args.first,
-                    args.last,
-                    gpu.adapter_name(),
-                    gpu.backend_name()
-                );
-                vrf::SecretKey::from_seed_gpu_with_options(
-                    &gpu,
-                    seed,
-                    args.first..=args.last,
-                    options,
-                )
-                .map_err(|e| e.to_string())?
-            }
-            #[cfg(not(feature = "gpu"))]
-            unreachable!("checked before pipeline start")
-        } else {
-            let (threads, label) = cpu_threads(args.common.threads);
-            eprintln!(
-                "Generating leanVRF key (slots {}..={}) on CPU ({label})...",
-                args.first, args.last
-            );
-            vrf::SecretKey::from_seed_with_options(
-                seed,
-                args.first..=args.last,
-                options.with_threads(threads),
-            )
-            .map_err(|e| e.to_string())?
-        };
-        Ok(GeneratedKey {
-            seed: Zeroizing::new(key.to_bytes()),
-            pk: key.public_key().to_bytes().to_vec(),
-            cache: key.cache_to_bytes(),
-            range_label: "slots",
-            range: key.slots().into_inner(),
-        })
-    })
 }
 
 fn main() -> ExitCode {
@@ -626,34 +478,7 @@ fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::FAILURE;
     };
-
-    let result = match cmd.as_str() {
-        "xmss" => match args.next().as_deref() {
-            Some("keygen") => parse_xmss_keygen_args(args).and_then(run_xmss_keygen),
-            Some("-h" | "--help") => {
-                println!("{USAGE}");
-                Ok(())
-            }
-            None => Err(format!("missing xmss subcommand\n\n{USAGE}")),
-            Some(other) => Err(format!("unknown xmss subcommand '{other}'\n\n{USAGE}")),
-        },
-        "vrf" => match args.next().as_deref() {
-            Some("keygen") => parse_vrf_keygen_args(args).and_then(run_vrf_keygen),
-            Some("-h" | "--help") => {
-                println!("{USAGE}");
-                Ok(())
-            }
-            None => Err(format!("missing vrf subcommand\n\n{USAGE}")),
-            Some(other) => Err(format!("unknown vrf subcommand '{other}'\n\n{USAGE}")),
-        },
-        "-h" | "--help" => {
-            println!("{USAGE}");
-            Ok(())
-        }
-        other => Err(format!("unknown subcommand '{other}'\n\n{USAGE}")),
-    };
-
-    match result {
+    match run(&cmd, args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("error: {err}");
@@ -671,10 +496,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = env::temp_dir().join(format!(
-            "eth-xmss-vrf-cli-test-{name}-{}-{nanos}",
-            std::process::id()
-        ));
+        let dir = env::temp_dir().join(format!("eth-xmss-vrf-cli-test-{name}-{}-{nanos}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -682,25 +504,17 @@ mod tests {
     #[test]
     fn write_key_files_stages_force_replacement_and_cleans_temps() {
         let dir = test_dir("force-replace");
-        let seed_p = dir.join("seed.bin");
-        let pk_p = dir.join("public_key.bin");
-        let cache_p = dir.join("cache.bin");
-
-        write_key_files(&seed_p, &pk_p, &cache_p, b"old-seed", b"old-pk", b"old-cache", false)
-            .unwrap();
+        let files = KeyFiles::new(&dir);
+        files.write(b"old-seed", b"old-pk", b"old-cache", false).unwrap();
         // Without --force, existing files are rejected and left untouched.
-        assert!(
-            write_key_files(&seed_p, &pk_p, &cache_p, b"new-seed", b"new-pk", b"new-cache", false)
-                .is_err()
-        );
-        assert_eq!(fs::read(&seed_p).unwrap(), b"old-seed");
+        assert!(files.write(b"new-seed", b"new-pk", b"new-cache", false).is_err());
+        assert_eq!(fs::read(&files.seed).unwrap(), b"old-seed");
 
         // With --force, all three files are replaced and no temp files remain.
-        write_key_files(&seed_p, &pk_p, &cache_p, b"new-seed", b"new-pk", b"new-cache", true)
-            .unwrap();
-        assert_eq!(fs::read(&seed_p).unwrap(), b"new-seed");
-        assert_eq!(fs::read(&pk_p).unwrap(), b"new-pk");
-        assert_eq!(fs::read(&cache_p).unwrap(), b"new-cache");
+        files.write(b"new-seed", b"new-pk", b"new-cache", true).unwrap();
+        assert_eq!(fs::read(&files.seed).unwrap(), b"new-seed");
+        assert_eq!(fs::read(&files.pk).unwrap(), b"new-pk");
+        assert_eq!(fs::read(&files.cache).unwrap(), b"new-cache");
         let entries: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(entries.len(), 3, "unexpected leftover temp files: {entries:?}");
 
@@ -710,22 +524,46 @@ mod tests {
     #[test]
     fn write_key_files_preserves_existing_seed_on_staging_failure() {
         let dir = test_dir("preserve-on-error");
-        let seed_p = dir.join("seed.bin");
-        let pk_p = dir.join("public_key.bin");
-        let cache_p = dir.join("cache.bin");
-        write_key_files(&seed_p, &pk_p, &cache_p, b"orig-seed", b"orig-pk", b"orig-cache", false)
-            .unwrap();
+        let files = KeyFiles::new(&dir);
+        files.write(b"orig-seed", b"orig-pk", b"orig-cache", false).unwrap();
 
-        // Pointing cache_path into a non-existent directory causes staging to fail before any rename.
-        let bad_cache = dir.join("missing-subdir").join("cache.bin");
+        // Fail both before and after staging a sibling file.
+        let missing = dir.join("missing-subdir");
+        for bad in [
+            KeyFiles {
+                cache: missing.join("cache.bin"),
+                ..KeyFiles::new(&dir)
+            },
+            KeyFiles {
+                pk: missing.join("public_key.bin"),
+                ..KeyFiles::new(&dir)
+            },
+        ] {
+            assert!(bad.write(b"new-seed", b"new-pk", b"new-cache", true).is_err());
+            assert_eq!(fs::read(&files.seed).unwrap(), b"orig-seed");
+            assert_eq!(fs::read(&files.pk).unwrap(), b"orig-pk");
+            assert_eq!(fs::read(&files.cache).unwrap(), b"orig-cache");
+            assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_replacement_keeps_committed_cache_and_original_seed() {
+        let dir = test_dir("rename-error");
+        let files = KeyFiles::new(&dir);
+        fs::write(&files.seed, b"original").unwrap();
+        fs::create_dir(&files.pk).unwrap(); // Block the second rename.
         assert!(
-            write_key_files(&seed_p, &pk_p, &bad_cache, b"new-seed", b"new-pk", b"new-cache", true)
-                .is_err()
+            files
+                .write(b"new", b"pk", b"cache", true)
+                .unwrap_err()
+                .contains("failed to replace")
         );
-        assert_eq!(fs::read(&seed_p).unwrap(), b"orig-seed");
-        assert_eq!(fs::read(&pk_p).unwrap(), b"orig-pk");
-        assert_eq!(fs::read(&cache_p).unwrap(), b"orig-cache");
-
+        assert_eq!(fs::read(&files.cache).unwrap(), b"cache");
+        assert_eq!(fs::read(&files.seed).unwrap(), b"original");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -743,7 +581,7 @@ mod tests {
         assert!(!target.exists(), "partially written file must be removed on error");
 
         // Failing to create an already-existing file must not delete it.
-        write_new_file(&target, b"existing", false).unwrap();
+        fs::write(&target, b"existing").unwrap();
         assert!(write_new_file(&target, b"replacement", false).is_err());
         assert_eq!(fs::read(&target).unwrap(), b"existing");
 
@@ -755,15 +593,19 @@ mod tests {
         let dir = test_dir("lockfile");
         let lock_path = dir.join(LOCK_FILE_NAME);
 
-        let (lock, _, _, _) = prepare_out_dir(&dir, true).unwrap();
+        let files = KeyFiles::new(&dir);
+        let lock = files.lock(true).unwrap();
         assert!(lock_path.exists());
 
         // A second concurrent attempt (even with --force) is rejected without removing the lock.
         let dir_clone = dir.clone();
-        let err = std::thread::spawn(move || prepare_out_dir(&dir_clone, true).unwrap_err())
+        let err = std::thread::spawn(move || KeyFiles::new(&dir_clone).lock(true).unwrap_err())
             .join()
             .unwrap();
-        assert!(err.contains("is locked by another keygen process"), "unexpected error: {err}");
+        assert!(
+            err.contains("is locked by another keygen process"),
+            "unexpected error: {err}"
+        );
         assert!(lock_path.exists());
 
         drop(lock);
@@ -773,18 +615,25 @@ mod tests {
         let seed_file = dir.join("input_seed.bin");
         fs::write(&seed_file, [0x42u8; SEED_LEN]).unwrap();
         let out_dir = dir.join("out");
-        run_xmss_keygen(XmssKeygenArgs {
-            common: CommonKeygenArgs {
-                out_dir: out_dir.clone(),
-                seed_file: Some(seed_file),
-                threads: NonZeroUsize::new(1),
-                progress: Some(false),
-                gpu: false,
-                force: false,
-            },
-            b: 2,
-        })
+        run(
+            "xmss",
+            [
+                "keygen",
+                "--out",
+                out_dir.to_str().unwrap(),
+                "--seed-file",
+                seed_file.to_str().unwrap(),
+                "--threads",
+                "1",
+                "--no-progress",
+                "--b",
+                "2",
+            ]
+            .into_iter()
+            .map(str::to_owned),
+        )
         .unwrap();
+        assert_eq!(fs::read(out_dir.join("seed.bin")).unwrap(), [0x42; SEED_LEN]);
         let mut names: Vec<_> = fs::read_dir(&out_dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -795,48 +644,49 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    fn keygen(cmd: &str, flags: &[&str]) -> Result<Keygen, String> {
+        let args = ["keygen", "--out", "/tmp/x"].into_iter().chain(flags.iter().copied());
+        parse(cmd, args.map(str::to_owned))?.ok_or_else(|| "unexpected help".into())
+    }
+
     #[test]
     fn parse_args_accepts_and_validates_threads() {
-        fn mk<'a>(xs: &'a [&'a str]) -> impl Iterator<Item = String> + 'a {
-            xs.iter().copied().map(str::to_owned)
-        }
-
-        let xmss = parse_xmss_keygen_args(mk(&[
-            "--out", "/tmp/x", "--b", "11", "--threads", "2", "--progress",
-        ]))
-        .unwrap();
-        assert_eq!(xmss.common.threads, NonZeroUsize::new(2));
-        assert_eq!(xmss.common.progress, Some(true));
-
-        let xmss_no_progress = parse_xmss_keygen_args(mk(&[
-            "--out", "/tmp/x", "--progress", "--no-progress",
-        ]))
-        .unwrap();
-        assert_eq!(xmss_no_progress.common.progress, Some(false));
-
-        let xmss_default = parse_xmss_keygen_args(mk(&["--out", "/tmp/x"])).unwrap();
-        assert_eq!(xmss_default.common.progress, None);
-
-        let vrf = parse_vrf_keygen_args(mk(&[
-            "--out", "/tmp/v", "--first", "0", "--last", "10", "--threads", "2", "--progress",
-        ]))
-        .unwrap();
-        assert_eq!(vrf.common.threads, NonZeroUsize::new(2));
-        assert_eq!(vrf.common.progress, Some(true));
-
-        for zero in [
-            parse_xmss_keygen_args(mk(&["--out", "/tmp/x", "--threads", "0"])).err(),
-            parse_vrf_keygen_args(mk(&["--out", "/tmp/v", "--threads", "0"])).err(),
+        for (cmd, flags) in [
+            ("xmss", &["--b", "11", "--threads", "2", "--progress"][..]),
+            ("vrf", &["--first", "0", "--last", "10", "--threads", "2", "--progress"]),
         ] {
-            assert!(zero.unwrap().contains("at least 1"));
+            let args = keygen(cmd, flags).unwrap();
+            assert_eq!(args.backend, Backend::Cpu(NonZeroUsize::new(2)));
+            assert_eq!(args.progress, Some(true));
+            assert_eq!(
+                keygen(cmd, &["--progress", "--no-progress"]).unwrap().progress,
+                Some(false)
+            );
+            assert_eq!(keygen(cmd, &[]).unwrap().progress, None);
+            let err = |flags: &[&str]| keygen(cmd, flags).err().unwrap();
+            assert!(err(&["--threads", "0"]).contains("at least 1"));
+            assert!(err(&["--threads", "abc"]).contains("invalid --threads"));
+            assert!(err(&["--threads"]).contains("requires a positive integer"));
+            for flags in [["--gpu", "--threads", "2"], ["--threads", "2", "--gpu"]] {
+                assert!(err(&flags).contains("--threads cannot be used with --gpu"));
+            }
         }
+    }
 
-        for bad in [&["--out", "/tmp/x", "--threads", "abc"][..], &["--out", "/tmp/x", "--threads"]] {
-            assert!(parse_xmss_keygen_args(mk(bad)).is_err());
-            assert!(parse_vrf_keygen_args(mk(bad)).is_err());
-        }
-        assert!(parse_xmss_keygen_args(mk(&["--out", "/tmp/x", "--gpu", "--threads", "2"])).is_err());
-        assert!(parse_vrf_keygen_args(mk(&["--out", "/tmp/v", "--gpu", "--threads", "2"])).is_err());
+    #[test]
+    fn only_scheme_specific_bounds_are_accepted() {
+        assert_eq!(keygen("xmss", &[]).unwrap().scheme, Scheme::Xmss(32));
+        assert_eq!(keygen("vrf", &[]).unwrap().scheme, Scheme::Vrf(0..=u32::MAX));
+        assert_eq!(
+            keygen("vrf", &["--last", "9", "--first", "3"]).unwrap().scheme,
+            Scheme::Vrf(3..=9)
+        );
+        assert!(keygen("xmss", &["--b", "33"]).is_err());
+        assert!(keygen("xmss", &["--first", "1", "--last", "3"]).is_err());
+        assert!(keygen("vrf", &["--b", "1"]).is_err());
+        assert!(keygen("vrf", &["--first", "1"]).is_err());
+        assert!(keygen("vrf", &["--last", "1"]).is_err());
+        assert!(keygen("vrf", &["--first", "5", "--last", "4"]).is_err());
     }
 
     #[test]

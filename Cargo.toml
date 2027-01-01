@@ -33,6 +33,9 @@ gpu = ["std", "dep:wgpu", "dep:pollster"]
 unsafe_code = "forbid"
 
 [lints.clippy]
+fn_params_excessive_bools = "warn"
+struct_excessive_bools = "warn"
+match_same_arms = "warn"
 needless_range_loop = "allow"
 too_many_arguments = "allow"
 

@@ -59,14 +59,7 @@ fn main() {
     let message: xmss::Message = [0x5Au8; xmss::MESSAGE_LEN];
 
     println!("\n[XMSS]");
-    for b in [8u32, 10, 13, 14, 16] {
-        let (warmup, iters) = match b {
-            8 => (2, 20),
-            10 => (2, 10),
-            13 => (2, 5),
-            14 => (1, 5),
-            _ => (1, 5),
-        };
+    for (b, warmup, iters) in [(8, 2, 20), (10, 2, 10), (13, 2, 5), (14, 1, 5), (16, 1, 5)] {
         let label = format!("xmss keygen pruned b={b} (2^{b} leaves)");
         bench(&label, warmup, iters, || {
             black_box(

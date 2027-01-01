@@ -5,13 +5,13 @@ use core::ops::{Range, RangeInclusive};
 use zeroize::Zeroizing;
 
 use super::{
-    LEAF_INPUT_LEN, NODE_INPUT_LEN, Proof, PublicKey, SECRET_INPUT_LEN, Seed, Slot, TREE_DEPTH,
-    VALUE_LEN, VRF_LEAF_DOMAIN, VRF_SECRET_DOMAIN, VRF_SURROGATE_DOMAIN, Value, shake40,
+    LEAF_INPUT_LEN, NODE_INPUT_LEN, Proof, PublicKey, SECRET_INPUT_LEN, Seed, Slot, TREE_DEPTH, VALUE_LEN,
+    VRF_LEAF_DOMAIN, VRF_SECRET_DOMAIN, VRF_SURROGATE_DOMAIN, Value, shake40,
 };
 use crate::keccak::{shake256_many, wipe};
 #[cfg(feature = "gpu")]
-use crate::keygen::{BatchChecker, BatchProgress};
-use crate::keygen::par_fill_vec;
+use crate::keygen::BatchChecker;
+use crate::keygen::BatchProgress;
 use crate::{Error, KeygenOptions};
 
 /// Height of the subtree one secret batch covers: `2^SECRET_BATCH_LOG` = 1,024 secrets.
@@ -99,16 +99,8 @@ impl SecretKey {
         };
         let (level, first, last) = layer(&range);
         let count = (last + 1 - first) as usize;
-        // A chunk of cached nodes at a time, so batched SHAKE256 fills SIMD lanes.
-        let chunk = (1usize << CHUNK_LOG >> level).max(1);
-        let range_ref = &range;
-        let (cache, mut progress) =
-            par_fill_vec(count, chunk, [0u8; VALUE_LEN], options, |chunk_idx, dst| {
-                let j = first + (chunk_idx * chunk) as u64;
-                let below = j << level..(j + dst.len() as u64) << level;
-                let (_, mut levels) = subtrees(seed, range_ref, below, level);
-                dst.copy_from_slice(&levels.pop().expect("a subtree has a top level"));
-            })?;
+        let mut progress = BatchProgress::new(count as u64, options)?;
+        let cache = compute_level(seed, &range, level, first, count, &mut progress)?;
         progress.check_cancelled()?;
         let key = Self::cached(*seed, range, level, cache);
         progress.finish()?;
@@ -130,11 +122,7 @@ impl SecretKey {
     /// Fails with [`Error::InvalidVrfRange`] if `slots` is empty, or [`Error::Gpu`] if GPU
     /// execution fails.
     #[cfg(feature = "gpu")]
-    pub fn from_seed_gpu(
-        gpu: &crate::GpuKeygen,
-        seed: &Seed,
-        slots: RangeInclusive<Slot>,
-    ) -> Result<Self, Error> {
+    pub fn from_seed_gpu(gpu: &crate::GpuKeygen, seed: &Seed, slots: RangeInclusive<Slot>) -> Result<Self, Error> {
         Self::from_seed_gpu_with_options(gpu, seed, slots, KeygenOptions::new())
     }
 
@@ -160,73 +148,7 @@ impl SecretKey {
         slots: RangeInclusive<Slot>,
         options: KeygenOptions<'_>,
     ) -> Result<Self, Error> {
-        let Some(range) = span(&slots) else {
-            return Err(Error::InvalidVrfRange {
-                first: *slots.start(),
-                last: *slots.end(),
-            });
-        };
-        let (level, first, last) = layer(&range);
-        // When `level < SECRET_BATCH_LOG` (range <= 2^18 slots), each cached node is smaller
-        // than one 1,024-slot secret batch and CPU construction already finishes in
-        // milliseconds.
-        if level < SECRET_BATCH_LOG {
-            return Self::from_seed_with_options(seed, slots, options);
-        }
-
-        let end = last + 1;
-        let count = (end - first) as usize;
-        let mut progress = BatchProgress::new(count as u64, options)?;
-
-        // A cached node `j` contains no surrogates iff `[j << level, (j + 1) << level)` lies
-        // wholly inside `range`. Only the first and last cached nodes can be partial.
-        let left_partial = (first << level) < range.start;
-        let right_partial = ((last + 1) << level) > range.end;
-        let full_first = first + u64::from(left_partial);
-        let full_end = end - u64::from(right_partial);
-
-        let mut cache = vec![[0u8; VALUE_LEN]; count];
-
-        let compute_cpu_node = |j: u64| -> Value {
-            let below = j << level..(j + 1) << level;
-            let (_secs, mut levels) = subtrees(seed, &range, below, level);
-            levels.pop().expect("a subtree has a top level")[0]
-        };
-        if left_partial {
-            progress.check_cancelled()?;
-            cache[0] = compute_cpu_node(first);
-            progress.advance(1)?;
-        }
-
-        if full_first < full_end {
-            let full_count = (full_end - full_first) as usize;
-            let fold_steps = level - SECRET_BATCH_LOG;
-            debug_assert!(fold_steps <= 6);
-            let dst_start = (full_first - first) as usize;
-            let mut checker = BatchChecker::new("leanVRF", full_count, seed, |idx| {
-                compute_cpu_node(full_first + idx as u64)
-            });
-            let gpu_nodes = gpu.compute_vrf_cached_level(
-                seed,
-                full_first,
-                full_count,
-                fold_steps,
-                &mut progress,
-                dst_start as u64,
-                &mut checker,
-            )?;
-            cache[dst_start..dst_start + full_count].copy_from_slice(&gpu_nodes);
-        }
-
-        if right_partial && last > first {
-            progress.check_cancelled()?;
-            cache[count - 1] = compute_cpu_node(last);
-        }
-
-        progress.check_cancelled()?;
-        let key = Self::cached(*seed, range, level, cache);
-        progress.into_final().finish()?;
-        Ok(key)
+        Self::from_seed_with_options(seed, slots, options.with_gpu(gpu))
     }
 
     /// Rebuilds a key from its 32-byte seed, authentic 40-byte public key (root), and cache
@@ -239,11 +161,7 @@ impl SecretKey {
     ///
     /// Fails with [`Error::InvalidCache`] if the cache is malformed or does not lead to
     /// `public_key`.
-    pub fn from_cache_bytes(
-        seed: &Seed,
-        public_key: &PublicKey,
-        bytes: &[u8],
-    ) -> Result<Self, Error> {
+    pub fn from_cache_bytes(seed: &Seed, public_key: &PublicKey, bytes: &[u8]) -> Result<Self, Error> {
         Self::parse_cache_bytes(seed, public_key, bytes).ok_or(Error::InvalidCache)
     }
 
@@ -280,12 +198,7 @@ impl SecretKey {
     #[must_use]
     pub fn cache_to_bytes(&self) -> Vec<u8> {
         let (first, last) = self.slots().into_inner();
-        [
-            &first.to_le_bytes(),
-            &last.to_le_bytes(),
-            self.upper[0].as_flattened(),
-        ]
-        .concat()
+        [&first.to_le_bytes(), &last.to_le_bytes(), self.upper[0].as_flattened()].concat()
     }
 
     /// Returns the 40-byte VRF public key (root of the tree).
@@ -342,14 +255,8 @@ impl SecretKey {
             upper: vec![cache],
         };
         for z in level + 1..=TREE_DEPTH {
-            let pairs: Vec<[u8; NODE_INPUT_LEN]> = (key.slots.start >> z
-                ..=(key.slots.end - 1) >> z)
-                .map(|j| {
-                    concat::<NODE_INPUT_LEN>(&[
-                        &key.node(z - 1, 2 * j),
-                        &key.node(z - 1, 2 * j + 1),
-                    ])
-                })
+            let pairs: Vec<[u8; NODE_INPUT_LEN]> = (key.slots.start >> z..=(key.slots.end - 1) >> z)
+                .map(|j| concat::<NODE_INPUT_LEN>(&[&key.node(z - 1, 2 * j), &key.node(z - 1, 2 * j + 1)]))
                 .collect();
             key.upper.push(shake40_each(&pairs));
         }
@@ -362,6 +269,59 @@ impl SecretKey {
         }
         self.upper[level - self.level][(index - (self.slots.start >> level)) as usize]
     }
+}
+
+fn compute_level(
+    seed: &Seed,
+    range: &Range<u64>,
+    level: usize,
+    first: u64,
+    count: usize,
+    progress: &mut BatchProgress<'_>,
+) -> Result<Vec<Value>, Error> {
+    let roots = |j: u64, n: usize| {
+        let below = j << level..(j + n as u64) << level;
+        let (_, mut levels) = subtrees(seed, range, below, level);
+        levels.pop().expect("a subtree has a top level")
+    };
+
+    // Only whole secret batches can run on the GPU. At most two boundary nodes need surrogates.
+    #[cfg(feature = "gpu")]
+    if let Some(gpu) = progress.gpu()
+        && level >= SECRET_BATCH_LOG
+    {
+        let full = range.start.div_ceil(1 << level)..range.end >> level;
+        let full_count = (full.end - full.start) as usize;
+        let mut cache = Vec::with_capacity(count);
+        if first < full.start {
+            progress.check_cancelled()?;
+            cache.push(roots(first, 1)[0]);
+            progress.advance(1)?;
+        }
+        let mut checker = BatchChecker::new("leanVRF", full_count, seed, |i| roots(full.start + i as u64, 1)[0]);
+        gpu.compute_vrf_cached_level(
+            seed,
+            full.start,
+            full_count,
+            level - SECRET_BATCH_LOG,
+            progress,
+            &mut cache,
+            &mut checker,
+        )?;
+        if (full.end << level) < range.end {
+            progress.check_cancelled()?;
+            cache.push(roots(full.end, 1)[0]);
+        }
+        return Ok(cache);
+    }
+
+    // Batch enough cached nodes together to fill the SIMD lanes.
+    let chunk = (1usize << CHUNK_LOG >> level).max(1);
+    let mut cache = vec![[0; VALUE_LEN]; count];
+    progress.fill(&mut cache, chunk, |idx, dst| {
+        dst.copy_from_slice(&roots(first + (idx * chunk) as u64, dst.len()));
+    })?;
+    Ok(cache)
 }
 
 /// Secrets of `below` and levels `0..=height` over them, with pruned nodes replaced by
@@ -377,9 +337,7 @@ fn subtrees(
         below
             .clone()
             .zip(secs.iter())
-            .map(|(i, secret)| {
-                concat::<LEAF_INPUT_LEN>(&[VRF_LEAF_DOMAIN, secret, &i.to_le_bytes()])
-            })
+            .map(|(i, secret)| concat::<LEAF_INPUT_LEN>(&[VRF_LEAF_DOMAIN, secret, &i.to_le_bytes()]))
             .collect(),
     );
     let mut levels = vec![shake40_each(&leaves)];
@@ -406,12 +364,7 @@ fn outside(range: &Range<u64>, level: usize, index: u64) -> bool {
 }
 
 fn surrogate(seed: &Seed, level: usize, index: u64) -> Value {
-    shake40(&[
-        VRF_SURROGATE_DOMAIN,
-        seed,
-        &index.to_le_bytes(),
-        &[level as u8],
-    ])
+    shake40(&[VRF_SURROGATE_DOMAIN, seed, &index.to_le_bytes(), &[level as u8]])
 }
 
 /// Secrets for non-empty `slots`, squeezing each covering 1024-slot batch in lockstep.
@@ -434,30 +387,20 @@ fn secrets(seed: &Seed, slots: Range<u64>) -> Zeroizing<Vec<Value>> {
         inputs.extend_from_slice(&batch_idx.to_le_bytes());
     }
 
-    let mut stream = Zeroizing::new(vec![0u8; batch_count * bytes_per_batch]);
-    shake256_many(&inputs, SECRET_INPUT_LEN, &mut stream, bytes_per_batch);
-    drop(inputs);
+    let mut stream = Zeroizing::new(vec![[0; VALUE_LEN]; batch_count * secrets_per_batch]);
+    shake256_many(&inputs, SECRET_INPUT_LEN, stream.as_flattened_mut(), bytes_per_batch);
 
-    let values = stream.as_chunks::<VALUE_LEN>().0;
-    Zeroizing::new(
-        slots
-            .map(|slot| {
-                let batch_offset = ((slot >> SECRET_BATCH_LOG) - first_batch) as usize;
-                let slot_in_batch = (slot as usize) & (SECRET_BATCH_SIZE - 1);
-                values[batch_offset * secrets_per_batch + slot_in_batch]
-            })
-            .collect(),
-    )
+    let start = slots.start as usize % SECRET_BATCH_SIZE;
+    let len = (slots.end - slots.start) as usize;
+    if len == stream.len() {
+        return stream;
+    }
+    Zeroizing::new(stream[start..start + len].to_vec())
 }
 
 fn shake40_each<const N: usize>(inputs: &[[u8; N]]) -> Vec<Value> {
     let mut out = vec![[0u8; VALUE_LEN]; inputs.len()];
-    shake256_many(
-        inputs.as_flattened(),
-        N,
-        out.as_flattened_mut(),
-        VALUE_LEN,
-    );
+    shake256_many(inputs.as_flattened(), N, out.as_flattened_mut(), VALUE_LEN);
     out
 }
 
@@ -478,10 +421,7 @@ fn span(slots: &RangeInclusive<Slot>) -> Option<Range<u64>> {
 
 /// Cached layer height (~half the range's subtree height) and first/last node indices.
 fn layer(slots: &Range<u64>) -> (usize, u64, u64) {
-    let level = (slots.end - slots.start)
-        .next_power_of_two()
-        .ilog2()
-        .div_ceil(2) as usize;
+    let level = (slots.end - slots.start).next_power_of_two().ilog2().div_ceil(2) as usize;
     (level, slots.start >> level, (slots.end - 1) >> level)
 }
 
@@ -555,34 +495,21 @@ mod tests {
             let mut batch = self.batch.borrow_mut();
             if batch.0 != slot / 1024 {
                 let mut bytes = vec![0u8; 1024 * 40];
-                shake256(
-                    &[b"VRF_SECRET", &self.seed, &(slot / 1024).to_le_bytes()],
-                    &mut bytes,
-                );
+                shake256(&[b"VRF_SECRET", &self.seed, &(slot / 1024).to_le_bytes()], &mut bytes);
                 *batch = (slot / 1024, bytes);
             }
-            batch.1[40 * (slot % 1024) as usize..][..40]
-                .try_into()
-                .unwrap()
+            batch.1[40 * (slot % 1024) as usize..][..40].try_into().unwrap()
         }
 
         fn node(&self, height: usize, index: u64) -> Value {
             let below = index << height..(index + 1) << height;
             if below.end <= self.slots.start || below.start >= self.slots.end {
-                return Self::shake40(&[
-                    b"VRF_SURROGATE",
-                    &self.seed,
-                    &index.to_le_bytes(),
-                    &[height as u8],
-                ]);
+                return Self::shake40(&[b"VRF_SURROGATE", &self.seed, &index.to_le_bytes(), &[height as u8]]);
             }
             if height == 0 {
                 return Self::shake40(&[b"VRF_LEAF", &self.secret(index), &index.to_le_bytes()]);
             }
-            Self::shake40(&[
-                &self.node(height - 1, 2 * index),
-                &self.node(height - 1, 2 * index + 1),
-            ])
+            Self::shake40(&[&self.node(height - 1, 2 * index), &self.node(height - 1, 2 * index + 1)])
         }
     }
 
@@ -591,9 +518,8 @@ mod tests {
         assert_eq!(
             seed(),
             [
-                0xae, 0x8a, 0xd4, 0x09, 0x1d, 0xca, 0x43, 0x64, 0x1a, 0x47, 0xec, 0xcc, 0x40, 0x10,
-                0xf7, 0xf8, 0x4a, 0x6e, 0x9c, 0x8f, 0x2d, 0xf7, 0xf4, 0xee, 0x92, 0x96, 0x38, 0xeb,
-                0xfc, 0xfa, 0xd0, 0x26,
+                0xae, 0x8a, 0xd4, 0x09, 0x1d, 0xca, 0x43, 0x64, 0x1a, 0x47, 0xec, 0xcc, 0x40, 0x10, 0xf7, 0xf8, 0x4a,
+                0x6e, 0x9c, 0x8f, 0x2d, 0xf7, 0xf4, 0xee, 0x92, 0x96, 0x38, 0xeb, 0xfc, 0xfa, 0xd0, 0x26,
             ]
         );
         for (slots, expected) in RANGES.into_iter().zip(ROOTS) {
@@ -610,14 +536,8 @@ mod tests {
                 assert_eq!(output, proof.output());
             }
             let (before, after) = (slots.start().wrapping_sub(1), slots.end().wrapping_add(1));
-            assert_eq!(
-                key.prove(before).unwrap_err(),
-                Error::InvalidVrfSlot { slot: before }
-            );
-            assert_eq!(
-                key.prove(after).unwrap_err(),
-                Error::InvalidVrfSlot { slot: after }
-            );
+            assert_eq!(key.prove(before).unwrap_err(), Error::InvalidVrfSlot { slot: before });
+            assert_eq!(key.prove(after).unwrap_err(), Error::InvalidVrfSlot { slot: after });
         }
     }
 
@@ -661,10 +581,7 @@ mod tests {
         let good = SecretKey::from_seed(&seed(), 0..=15).unwrap();
         let mut cache = good.cache_to_bytes();
         cache[8 + super::VALUE_LEN] ^= 1;
-        let nodes: Vec<Value> = cache[8..]
-            .as_chunks::<{ super::VALUE_LEN }>()
-            .0
-            .to_vec();
+        let nodes: Vec<Value> = cache[8..].as_chunks::<{ super::VALUE_LEN }>().0.to_vec();
         let forged_pk = SecretKey::cached(seed(), 0..16, 2, nodes).public_key();
         let sk = SecretKey::from_cache_bytes(&seed(), &forged_pk, &cache).unwrap();
 

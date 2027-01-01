@@ -217,7 +217,7 @@ version = "0.8.0"
 dependencies = [
  "eth-xmss-vrf",
  "pyo3",
- "zeroize",
+ "python-common",
 ]
 
 [[package]]
@@ -684,6 +684,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "python-common"
+version = "0.0.0"
+dependencies = [
+ "eth-xmss-vrf",
+ "pyo3",
+ "zeroize",
 ]
 
 [[package]]

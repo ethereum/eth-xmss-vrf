@@ -17,7 +17,7 @@ crate-type = ["cdylib"]
 # abi3-py311 lets one wheel per OS/arch support Python 3.11+.
 pyo3 = { version = "0.29.3", features = ["abi3-py311"] }
 eth-xmss-vrf = { path = "../..", default-features = false, features = ["gpu"] }
-zeroize = { version = "1.8", default-features = false }
+python-common = { path = "../python-common" }
 
 [lints.rust]
 missing_docs = "warn"

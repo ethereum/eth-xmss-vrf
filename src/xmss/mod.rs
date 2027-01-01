@@ -60,11 +60,11 @@ const LEAF_INDEX_SIZE: usize = size_of::<LeafIndex>();
 /// `n`: truncated hash digest and Merkle node length, in bytes (160 bits).
 const N: usize = 20;
 /// A 20-byte truncated Keccak-256 digest / Merkle node.
-type Digest = [u8; N];
+pub(crate) type Digest = [u8; N];
 /// Byte length of the public parameter `P`.
 const PUBLIC_PARAM_LEN: usize = N;
 /// Public parameter `P`, unique per key.
-type PublicParam = [u8; PUBLIC_PARAM_LEN];
+pub(crate) type PublicParam = [u8; PUBLIC_PARAM_LEN];
 /// Byte length of a signature randomizer.
 const RANDOMIZER_LEN: usize = N;
 /// 20-byte randomizer of a signature's message digest.
