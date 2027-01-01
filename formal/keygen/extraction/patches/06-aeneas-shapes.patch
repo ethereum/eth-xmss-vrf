@@ -1,0 +1,202 @@
+Rewrites the expressions that Aeneas does not translate, and removes one serialiser.
+
+- `hash_parts(&[a, b, c])` and `shake256(&[a, b, c], out)` become `hash3` and `shake3`, because a
+  slice of slices is a nested borrow. Both absorb the same three parts in the same order.
+- The bodies of the rho-pi loop and of the chi loop become functions, and the loop over the round
+  constants takes its constant by index.
+- `mem::swap(&mut src, &mut dst)` becomes `(src, dst) = (dst, src)`.
+- The pattern `(cached, [])` becomes a test that the remainder is empty.
+- The signature's serialiser goes away, because its path is ambiguous with the public key's.
+  Key generation does not call it.
+
+diff --git a/src/keccak/mod.rs b/src/keccak/mod.rs
+index f8cd3bd395..a15e23d45e 100644
+--- a/src/keccak/mod.rs
++++ b/src/keccak/mod.rs
+@@ -16,4 +16,4 @@ pub(crate) type Hash = [u8; OUT_LEN];
+ /// Sponge rate in bytes for both Keccak-256 and SHAKE256: `(1600 - 2 * 256) / 8`.
+ pub(crate) const RATE: usize = 136;
+ 
+-pub(crate) use scalar::{hash, hash_parts, shake256};
++pub(crate) use scalar::{hash, hash3, shake3, shake256};
+diff --git a/src/keccak/scalar.rs b/src/keccak/scalar.rs
+index 44a89edc5d..6b8f9fb0ff 100644
+--- a/src/keccak/scalar.rs
++++ b/src/keccak/scalar.rs
+@@ -40,10 +40,24 @@ const PI: [usize; 24] = [
+     10, 7, 11, 17, 18, 3, 5, 16, 8, 21, 24, 4, 15, 23, 19, 13, 12, 2, 20, 14, 22, 9, 6, 1,
+ ];
+ 
++/// Moves `last`, rotated, to the lane that step `i` of rho and pi writes, and returns that lane's old value.
++fn rho_pi_step(a: &mut [u64; 25], last: u64, i: usize) -> u64 {
++    let j = PI[i];
++    let tmp = a[j];
++    a[j] = last.rotate_left(RHO[i]);
++    tmp
++}
++
++/// Writes lane `x` of the row at `base` from the row's old lanes `t`.
++fn chi_step(a: &mut [u64; 25], t: &[u64; 5], base: usize, x: usize) {
++    a[base + x] = t[x] ^ ((!t[(x + 1) % 5]) & t[(x + 2) % 5]);
++}
++
+ /// Keccak-f\[1600\] permutation over 25 little-endian 64-bit lanes.
+ #[inline(never)]
+ pub(super) fn keccak_f(a: &mut [u64; 25]) {
+-    for &rc in &RC {
++    for round in 0..24 {
++        let rc = RC[round];
+         let mut c = [0u64; 5];
+         for x in 0..5 {
+             c[x] = a[x] ^ a[x + 5] ^ a[x + 10] ^ a[x + 15] ^ a[x + 20];
+@@ -56,16 +70,13 @@ pub(super) fn keccak_f(a: &mut [u64; 25]) {
+         }
+         let mut last = a[1];
+         for i in 0..24 {
+-            let j = PI[i];
+-            let tmp = a[j];
+-            a[j] = last.rotate_left(RHO[i]);
+-            last = tmp;
++            last = rho_pi_step(a, last, i);
+         }
+         for y in 0..5 {
+             let base = 5 * y;
+             let t = [a[base], a[base + 1], a[base + 2], a[base + 3], a[base + 4]];
+             for x in 0..5 {
+-                a[base + x] = t[x] ^ ((!t[(x + 1) % 5]) & t[(x + 2) % 5]);
++                chi_step(a, &t, base, x);
+             }
+         }
+         a[0] ^= rc;
+@@ -254,3 +265,22 @@ mod tests {
+         }
+     }
+ }
++
++/// [`hash_parts`] of three parts.
++#[must_use]
++pub(crate) fn hash3(a: &[u8], b: &[u8], c: &[u8]) -> Hash {
++    let mut h = Hasher::new();
++    h.update(a);
++    h.update(b);
++    h.update(c);
++    h.finalize()
++}
++
++/// [`shake256`] of three parts.
++pub(crate) fn shake3(a: &[u8], b: &[u8], c: &[u8], out: &mut [u8]) {
++    let mut h = Hasher::new();
++    h.update(a);
++    h.update(b);
++    h.update(c);
++    h.finalize_shake(out);
++}
+diff --git a/src/xmss/keygen.rs b/src/xmss/keygen.rs
+index 07380479f6..bb0feef039 100644
+--- a/src/xmss/keygen.rs
++++ b/src/xmss/keygen.rs
+@@ -288,9 +288,10 @@ impl Tree {
+         log_lifetime: u32,
+         cached: &[u8],
+     ) -> Option<Self> {
+-        let (cached, []) = cached.as_chunks::<N>() else {
++        let (cached, rest) = cached.as_chunks::<N>();
++        if !rest.is_empty() {
+             return None;
+-        };
++        }
+         (cached.len() == cached_nodes(log_lifetime))
+             .then(|| Self::from_cached_level::<W>(pp, seed, log_lifetime, cached.to_vec()))
+     }
+@@ -357,7 +358,7 @@ fn fold_cached_subtree<const W: usize>(
+             &src[..count],
+             &mut dst[..parent_count],
+         );
+-        core::mem::swap(&mut src, &mut dst);
++        (src, dst) = (dst, src);
+         count = parent_count;
+     }
+     src[0]
+@@ -650,7 +651,7 @@ pub(super) fn key_values(
+     prefix[16..].copy_from_slice(&leaves.end().to_be_bytes());
+ 
+     let mut out = [0u8; PUBLIC_PARAM_LEN + 32];
+-    shake256(&[&prefix, &adrs(ADRS_KEYS, 0, 0, 0), seed], &mut out);
++    shake3(&prefix, &adrs(ADRS_KEYS, 0, 0, 0), seed, &mut out);
+     let (pp, sk_prf) = out.split_first_chunk().unwrap();
+     (*pp, sk_prf.try_into().unwrap())
+ }
+@@ -658,7 +659,7 @@ const _: () = assert!(SEED_TAG.len() + 4 == 12 && PUBLIC_PARAM_LEN == 20);
+ 
+ /// Derives secret digests via one SHAKE256 call on `P | A | S`.
+ fn secrets(pp: &PublicParam, seed: &Seed, a: &Adrs, out: &mut [Digest]) {
+-    shake256(&[pp, a, seed], out.as_flattened_mut());
++    shake3(pp, a, seed, out.as_flattened_mut());
+ }
+ 
+ #[cfg(test)]
+diff --git a/src/xmss/primitives.rs b/src/xmss/primitives.rs
+index a0dd8a1e37..0374a4a1b4 100644
+--- a/src/xmss/primitives.rs
++++ b/src/xmss/primitives.rs
+@@ -10,7 +10,7 @@ use super::{
+     ADRS_LEN, Adrs, CHAIN_LEN, Digest, LEAF_INDEX_SIZE, LeafIndex, MESSAGE_LEN, Message, N,
+     PUBLIC_PARAM_LEN, PublicParam, RANDOMIZER_LEN, Randomizer, TARGET_SUM, V, W,
+ };
+-use crate::keccak::{Hash, RATE, hash, hash_parts};
++use crate::keccak::{Hash, RATE, hash, hash3};
+ 
+ // ---------------------------------------------------------------------------
+ // Tweakable hash & FIPS 205 addressing
+@@ -61,7 +61,7 @@ const fn frame<const F: usize>(context: &[u8]) -> [u8; F] {
+ 
+ /// Tweakable hash `Th(P, A, x) = Truncate_n(Keccak256(P | A | x))`.
+ fn th(pp: &PublicParam, a: &Adrs, x: &[u8]) -> Digest {
+-    truncate(hash_parts(&[pp, a, x]))
++    truncate(hash3(pp, a, x))
+ }
+ 
+ /// Tweakable hash over `K` concatenated `N`-byte digests.
+diff --git a/src/xmss/verify.rs b/src/xmss/verify.rs
+index 19a904fb8e..7575e4b9bc 100644
+--- a/src/xmss/verify.rs
++++ b/src/xmss/verify.rs
+@@ -157,25 +157,6 @@ impl Signature {
+         self.leaf_index
+     }
+ 
+-    /// Encodes as 2,264 bytes: `BE32(leaf_index) | randomizer | chain_values | path`.
+-    #[must_use]
+-    pub fn to_bytes(&self) -> [u8; SIGNATURE_LEN] {
+-        let mut out = [0u8; SIGNATURE_LEN];
+-        let mut at = 0;
+-        let parts: [&[u8]; 4] = [
+-            &self.leaf_index.to_be_bytes(),
+-            &self.randomizer,
+-            self.chain_values.as_flattened(),
+-            self.path.as_flattened(),
+-        ];
+-        for part in parts {
+-            out[at..at + part.len()].copy_from_slice(part);
+-            at += part.len();
+-        }
+-        debug_assert_eq!(at, SIGNATURE_LEN);
+-        out
+-    }
+-
+     /// Decodes a 2,264-byte signature ([`Self::to_bytes`]).
+     ///
+     /// # Errors
+@@ -205,12 +186,6 @@ impl From<[u8; SIGNATURE_LEN]> for Signature {
+     }
+ }
+ 
+-impl From<Signature> for [u8; SIGNATURE_LEN] {
+-    fn from(signature: Signature) -> Self {
+-        signature.to_bytes()
+-    }
+-}
+-
+ impl TryFrom<&[u8]> for Signature {
+     type Error = Error;
+ 

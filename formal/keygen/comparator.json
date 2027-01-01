@@ -1,0 +1,29 @@
+{
+  "challenge_module": "EthXmssKeygen.Challenge",
+  "solution_module": "EthXmssKeygen.Proofs.Main",
+  "theorem_names": [
+    "EthXmssKeygen.keccakF_spec",
+    "EthXmssKeygen.hash3_spec",
+    "EthXmssKeygen.shake3_spec",
+    "EthXmssKeygen.wotsLeaves_spec",
+    "EthXmssKeygen.merkleNodes_spec",
+    "EthXmssKeygen.keyValues_spec",
+    "EthXmssKeygen.surrogate_spec",
+    "EthXmssKeygen.node_spec",
+    "EthXmssKeygen.subtree_spec",
+    "EthXmssKeygen.cachedSubtreeRoot_spec",
+    "EthXmssKeygen.fromSeed_spec",
+    "EthXmssKeygen.fromSeed_rejects",
+    "EthXmssKeygen.cache_roundTrip",
+    "EthXmssKeygen.cache_bytes",
+    "EthXmssKeygen.cache_total",
+    "EthXmssKeygen.cache_rejects",
+    "EthXmssKeygen.cache_canonical",
+    "EthXmssKeygen.cache_binding"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

@@ -1,0 +1,214 @@
+Makes the SIMD width of the two kernels a constant parameter.
+
+A backend of RustCrypto is a type that carries a width and a permutation. Aeneas does not translate
+that trait, so the kernels take the width `W` itself. Their loops, offsets and shifts are unchanged.
+Wiping of secret buffers goes away: it changes no returned value.
+
+diff --git a/src/xmss/fused.rs b/src/xmss/fused.rs
+index e5c0ffdf39..1c14a28ec7 100644
+--- a/src/xmss/fused.rs
++++ b/src/xmss/fused.rs
+@@ -6,8 +6,6 @@
+ //! PRF-derived sponge states are wrapped in [`ZeroizingParState`] / [`Zeroizing`] for best-effort
+ //! wiping on drop (including panic unwinds).
+ 
+-use zeroize::Zeroizing;
+-
+ use super::primitives::{ADRS_CHAIN, ADRS_TREE, ADRS_WOTS_PK, ADRS_WOTS_PRF};
+ use super::{
+     ADRS_LEN, CHAIN_LEN, Digest, LeafIndex, N, PREFIX_LEN, PUBLIC_PARAM_LEN, PublicParam, SEED_LEN,
+@@ -15,8 +13,7 @@ use super::{
+ };
+ use crate::keccak::RATE;
+ use crate::keccak::simd::{
+-    Backend, BackendClosure, KECCAK_PAD, MAX_PAR_WIDTH, PAD_LAST_LANE, ParState1600, RATE_LANES,
+-    SHAKE_PAD, State1600, ZeroizingParState, with_backend,
++    KECCAK_PAD, MAX_PAR_WIDTH, PAD_LAST_LANE, ParState1600, RATE_LANES, SHAKE_PAD, State1600, par_f1600,
+ };
+ 
+ // Compile-time layout invariants backing direct Keccak lane packing:
+@@ -48,13 +45,13 @@ fn unpack_pp(pp: &PublicParam) -> (u64, u64, u64) {
+ }
+ 
+ #[inline]
+-fn unpack_seed(seed: &Seed) -> Zeroizing<[u64; 4]> {
+-    Zeroizing::new([
++fn unpack_seed(seed: &Seed) -> [u64; 4] {
++    [
+         u64::from_le_bytes(seed[0..8].try_into().unwrap()),
+         u64::from_le_bytes(seed[8..16].try_into().unwrap()),
+         u64::from_le_bytes(seed[16..24].try_into().unwrap()),
+         u64::from_le_bytes(seed[24..32].try_into().unwrap()),
+-    ])
++    ]
+ }
+ 
+ #[inline]
+@@ -72,46 +69,10 @@ fn read_digest20(src: &Digest) -> (u64, u64, u64) {
+     (d0, d1, d2)
+ }
+ 
+-enum XmssParOp<'a> {
+-    WotsLeaves {
+-        pp: &'a PublicParam,
+-        seed: &'a Seed,
+-        first: LeafIndex,
+-        out: &'a mut [Digest],
+-    },
+-    MerkleNodes {
+-        pp: &'a PublicParam,
+-        level: u32,
+-        first_j: u32,
+-        children: &'a [Digest],
+-        out: &'a mut [Digest],
+-    },
+-}
+-
+-impl BackendClosure for XmssParOp<'_> {
+-    fn call_once<B: Backend>(self) {
+-        match self {
+-            Self::WotsLeaves {
+-                pp,
+-                seed,
+-                first,
+-                out,
+-            } => wots_leaves_with::<B>(pp, seed, first, out),
+-            Self::MerkleNodes {
+-                pp,
+-                level,
+-                first_j,
+-                children,
+-                out,
+-            } => xmss_merkle_nodes_with::<B>(pp, level, first_j, children, out),
+-        }
+-    }
+-}
+-
+ /// Computes `out.len()` consecutive leanXMSS WOTS+C Merkle leaves starting at `first`, streaming
+ /// SHAKE256 secret derivation -> 3 WOTS chain steps -> `wots_pk` compression directly in Keccak
+ /// lanes without materializing intermediate WOTS chain arrays.
+-pub(super) fn wots_leaves_fused(
++pub(super) fn wots_leaves_fused<const W: usize>(
+     pp: &PublicParam,
+     seed: &Seed,
+     first: LeafIndex,
+@@ -120,19 +81,13 @@ pub(super) fn wots_leaves_fused(
+     if out.is_empty() {
+         return;
+     }
+-    with_backend(XmssParOp::WotsLeaves {
+-        pp,
+-        seed,
+-        first,
+-        out,
+-    });
++    wots_leaves_with::<W>(pp, seed, first, out);
+ }
+ 
+ #[inline(always)]
+-fn advance_word<B: Backend>(
+-    state: &mut ZeroizingParState<B>,
++fn advance_word<const W: usize>(
++    state: &mut ParState1600<W>,
+     w: &mut usize,
+-    par_f1600: impl Fn(&mut ParState1600<B>),
+ ) {
+     *w += 1;
+     if *w == RATE_LANES {
+@@ -142,47 +97,44 @@ fn advance_word<B: Backend>(
+ }
+ 
+ #[inline(always)]
+-fn xor_pk_word<B: Backend>(
+-    pk: &mut ZeroizingParState<B>,
++fn xor_pk_word<const W: usize>(
++    pk: &mut ParState1600<W>,
+     p_w: &mut usize,
+     batch: usize,
+-    par_f1600: impl Fn(&mut ParState1600<B>),
+     mut word: impl FnMut(usize) -> u64,
+ ) {
+     for lane in 0..batch {
+         pk[lane][*p_w] ^= word(lane);
+     }
+-    advance_word(pk, p_w, par_f1600);
++    advance_word(pk, p_w);
+ }
+ 
+-pub(super) fn wots_leaves_with<B: Backend>(
++pub(super) fn wots_leaves_with<const W: usize>(
+     pp: &PublicParam,
+     seed: &Seed,
+     first: LeafIndex,
+     out: &mut [Digest],
+ ) {
+-    let par_f1600 = B::get_par_f1600();
+-    let mut shake = ZeroizingParState::<B>::new();
+-    let mut chain = ZeroizingParState::<B>::new();
+-    let mut pk = ZeroizingParState::<B>::new();
++    let mut shake = [[0u64; 25]; W];
++    let mut chain = [[0u64; 25]; W];
++    let mut pk = [[0u64; 25]; W];
+     let active_width = shake.len().min(MAX_PAR_WIDTH);
+ 
+     let (p0, p1, p2) = unpack_pp(pp);
+     let s = unpack_seed(seed);
+-    let prf_lanes = Zeroizing::new([
++    let prf_lanes = [
+         s[0] << 16,
+         (s[0] >> 48) | (s[1] << 16),
+         (s[1] >> 48) | (s[2] << 16),
+         (s[2] >> 48) | (s[3] << 16),
+         (s[3] >> 48) | (u64::from(SHAKE_PAD) << 16),
+-    ]);
+-    drop(s);
++    ];
+ 
+     let mut lane3_chain = [0u64; MAX_PAR_WIDTH];
+     let mut lane4_base = [0u64; MAX_PAR_WIDTH];
+-    let mut d0 = Zeroizing::new([0u64; MAX_PAR_WIDTH]);
+-    let mut d1 = Zeroizing::new([0u64; MAX_PAR_WIDTH]);
+-    let mut d2 = Zeroizing::new([0u64; MAX_PAR_WIDTH]);
++    let mut d0 = [0u64; MAX_PAR_WIDTH];
++    let mut d1 = [0u64; MAX_PAR_WIDTH];
++    let mut d2 = [0u64; MAX_PAR_WIDTH];
+ 
+     let mut base = 0;
+     while base < out.len() {
+@@ -327,7 +279,7 @@ pub(super) fn wots_leaves_with<B: Backend>(
+ 
+ /// Computes `out.len()` consecutive leanXMSS Merkle parent nodes at `(level, first_j + k)` from
+ /// `children` (`2 * out.len()` digests) with direct Keccak lane packing.
+-pub(super) fn xmss_merkle_nodes(
++pub(super) fn xmss_merkle_nodes<const W: usize>(
+     pp: &PublicParam,
+     level: u32,
+     first_j: u32,
+@@ -338,24 +290,17 @@ pub(super) fn xmss_merkle_nodes(
+     if out.is_empty() {
+         return;
+     }
+-    with_backend(XmssParOp::MerkleNodes {
+-        pp,
+-        level,
+-        first_j,
+-        children,
+-        out,
+-    });
++    xmss_merkle_nodes_with::<W>(pp, level, first_j, children, out);
+ }
+ 
+-pub(super) fn xmss_merkle_nodes_with<B: Backend>(
++pub(super) fn xmss_merkle_nodes_with<const W: usize>(
+     pp: &PublicParam,
+     level: u32,
+     first_j: u32,
+     children: &[Digest],
+     out: &mut [Digest],
+ ) {
+-    let par_f1600 = B::get_par_f1600();
+-    let mut states = ParState1600::<B>::default();
++    let mut states = [[0u64; 25]; W];
+     let width = states.len();
+ 
+     let (p0, p1, p2) = unpack_pp(pp);

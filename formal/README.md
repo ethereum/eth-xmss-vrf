@@ -6,6 +6,9 @@ chain from the normative specification in
 Linux `x86_64` and `aarch64` assembly verifiers in [`verified_asm/`](verified_asm/) and the linked
 ELF shared libraries shipped by the bindings.
 
+A separate package, [`keygen/`](keygen/README.md), proves that leanXMSS key generation computes the
+same specification. It translates a patched copy of the Rust source to Lean with Charon and Aeneas.
+
 ## Normative Specification & Security Proofs
 
 The authoritative leanXMSS specification and SUF-CMA security proof live in
@@ -17,9 +20,9 @@ The authoritative leanXMSS specification and SUF-CMA security proof live in
 
 ## Package Layout
 
-Everything lives in a single Lake package ([`lakefile.toml`](lakefile.toml)) under the `EthXmss.*`
-and `EthVRF.*` namespaces (avoiding module-root collisions with `ethereum/lean-xmss-specs` and
-other dependencies):
+Apart from [`keygen/`](keygen/README.md), everything lives in a single Lake package
+([`lakefile.toml`](lakefile.toml)) under the `EthXmss.*` and `EthVRF.*` namespaces (avoiding
+module-root collisions with `ethereum/lean-xmss-specs` and other dependencies):
 
 ### `EthXmss/`
 

@@ -1,0 +1,57 @@
+Leaves out the modules that the extracted key generation does not call.
+
+They are signing, the VRF prover, and the thread pool with its options.
+Patch 04 removed the only use of the thread pool, so no value changes.
+
+diff --git a/src/lib.rs b/src/lib.rs
+index 26b8f6521c..589e669984 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -16,16 +16,12 @@ mod error;
+ #[cfg(feature = "gpu")]
+ mod gpu;
+ mod keccak;
+-#[cfg(feature = "std")]
+-mod keygen;
+ pub mod vrf;
+ pub mod xmss;
+ 
+ pub use error::{Encoding, Error};
+ #[cfg(feature = "gpu")]
+ pub use gpu::GpuKeygen;
+-#[cfg(feature = "std")]
+-pub use keygen::{CancelToken, KeygenOptions};
+ 
+ /// Byte length of a [`Seed`], the whole secret material of an XMSS or VRF key.
+ pub const SEED_LEN: usize = 32;
+diff --git a/src/vrf/mod.rs b/src/vrf/mod.rs
+index 9df34aee9c..9c841b7445 100644
+--- a/src/vrf/mod.rs
++++ b/src/vrf/mod.rs
+@@ -27,13 +27,9 @@ use crate::{Encoding, Error};
+ 
+ pub use crate::{SEED_LEN, Seed};
+ 
+-#[cfg(feature = "std")]
+-mod proving;
+ 
+ #[cfg(feature = "gpu")]
+ pub use crate::GpuKeygen;
+-#[cfg(feature = "std")]
+-pub use proving::SecretKey;
+ 
+ /// Depth of the VRF Merkle tree (`2^32` slots, every `u32`).
+ pub const TREE_DEPTH: usize = 32;
+diff --git a/src/xmss/mod.rs b/src/xmss/mod.rs
+index a967588bcf..743d4c277e 100644
+--- a/src/xmss/mod.rs
++++ b/src/xmss/mod.rs
+@@ -22,8 +22,6 @@ mod fused;
+ #[cfg(feature = "std")]
+ pub(crate) mod keygen;
+ mod primitives;
+-#[cfg(feature = "std")]
+-mod sign;
+ mod verify;
+ 
+ use crate::keccak::RATE;
