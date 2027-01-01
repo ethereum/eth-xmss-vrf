@@ -9,22 +9,20 @@
 //! total, ephemeral and never serialized).
 
 use core::ops::RangeInclusive;
-#[cfg(feature = "gpu")]
-use std::sync::{Condvar, PoisonError};
 use std::sync::Mutex;
+#[cfg(feature = "gpu")]
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 use zeroize::Zeroizing;
 
 use super::fused::{wots_leaves_fused, xmss_merkle_nodes};
 use super::primitives::{ADRS_KEYS, ADRS_SURROGATE, ADRS_WOTS_PRF, adrs, node};
 use super::verify::PublicKey;
-use super::{
-    Adrs, Digest, LOG_LIFETIME, LeafIndex, N, PUBLIC_PARAM_LEN, PublicParam, SEED_TAG, Seed, V,
-};
+use super::{Adrs, Digest, LOG_LIFETIME, LeafIndex, N, PUBLIC_PARAM_LEN, PublicParam, SEED_TAG, Seed, V};
 use crate::keccak::{shake256, wipe};
 #[cfg(feature = "gpu")]
-use crate::keygen::{BatchChecker, BatchProgress};
-use crate::keygen::par_fill_vec;
+use crate::keygen::BatchChecker;
+use crate::keygen::BatchProgress;
 use crate::{Error, KeygenOptions};
 
 /// A stateful leanXMSS secret key holding the seed, `SK.prf`, public key, cached upper tree
@@ -59,12 +57,7 @@ impl core::fmt::Debug for SecretKey {
 }
 
 impl SecretKey {
-    fn from_tree(
-        key_seed: &Seed,
-        public_param: PublicParam,
-        sk_prf: Zeroizing<SkPrf>,
-        tree: Tree,
-    ) -> Self {
+    fn from_tree(key_seed: &Seed, public_param: PublicParam, sk_prf: Zeroizing<SkPrf>, tree: Tree) -> Self {
         Self {
             key_seed: *key_seed,
             sk_prf: *sk_prf,
@@ -123,11 +116,7 @@ impl SecretKey {
     ///
     /// Fails with [`Error::InvalidLogLifetime`] when `log_lifetime > 32`, or [`Error::Cancelled`]
     /// if cancelled via [`KeygenOptions::with_cancel`] or [`KeygenOptions::with_cancel_check`].
-    pub fn from_seed_with_options(
-        seed: &Seed,
-        log_lifetime: u32,
-        options: KeygenOptions<'_>,
-    ) -> Result<Self, Error> {
+    pub fn from_seed_with_options(seed: &Seed, log_lifetime: u32, options: KeygenOptions<'_>) -> Result<Self, Error> {
         let Some(leaves) = leaf_range(log_lifetime) else {
             return Err(Error::InvalidLogLifetime { log_lifetime });
         };
@@ -151,11 +140,7 @@ impl SecretKey {
     /// Fails with [`Error::InvalidLogLifetime`] when `log_lifetime > 32`, or [`Error::Gpu`] if GPU
     /// execution fails.
     #[cfg(feature = "gpu")]
-    pub fn from_seed_gpu(
-        gpu: &crate::GpuKeygen,
-        seed: &Seed,
-        log_lifetime: u32,
-    ) -> Result<Self, Error> {
+    pub fn from_seed_gpu(gpu: &crate::GpuKeygen, seed: &Seed, log_lifetime: u32) -> Result<Self, Error> {
         Self::from_seed_gpu_with_options(gpu, seed, log_lifetime, KeygenOptions::new())
     }
 
@@ -183,12 +168,7 @@ impl SecretKey {
         log_lifetime: u32,
         options: KeygenOptions<'_>,
     ) -> Result<Self, Error> {
-        let Some(leaves) = leaf_range(log_lifetime) else {
-            return Err(Error::InvalidLogLifetime { log_lifetime });
-        };
-        let (public_param, sk_prf) = key_values(seed, &leaves);
-        let tree = Tree::build_gpu(gpu, &public_param, seed, log_lifetime, options)?;
-        Ok(Self::from_tree(seed, public_param, sk_prf, tree))
+        Self::from_seed_with_options(seed, log_lifetime, options.with_gpu(gpu))
     }
 
     /// Encodes the key as its 32-byte secret seed.
@@ -200,10 +180,13 @@ impl SecretKey {
     /// Serializes the leaf range and cached tree level (contains no secret material).
     #[must_use]
     pub fn cache_to_bytes(&self) -> Vec<u8> {
-        let leaves = self.leaf_indices();
-        let mut out = [leaves.start().to_le_bytes(), leaves.end().to_le_bytes()].concat();
-        out.extend(self.tree.cached().as_flattened());
-        out
+        let (first, last) = self.leaf_indices().into_inner();
+        [
+            &first.to_le_bytes(),
+            &last.to_le_bytes(),
+            self.tree.cached().as_flattened(),
+        ]
+        .concat()
     }
 
     /// Reloads a key from its seed, an authentic public key, and bytes from
@@ -216,11 +199,7 @@ impl SecretKey {
     /// # Errors
     ///
     /// Fails with [`Error::InvalidCache`] when the bytes are not this key's tree cache.
-    pub fn from_cache_bytes(
-        seed: &Seed,
-        public_key: &PublicKey,
-        bytes: &[u8],
-    ) -> Result<Self, Error> {
+    pub fn from_cache_bytes(seed: &Seed, public_key: &PublicKey, bytes: &[u8]) -> Result<Self, Error> {
         let Some((first, rest)) = bytes.split_first_chunk() else {
             return Err(Error::InvalidCache);
         };
@@ -281,54 +260,42 @@ pub(super) struct Tree {
 }
 
 impl Tree {
-    fn build(
-        pp: &PublicParam,
-        seed: &Seed,
-        log_lifetime: u32,
-        options: KeygenOptions<'_>,
-    ) -> Result<Self, Error> {
-        let (cached, mut progress) =
-            par_fill_vec(cached_nodes(log_lifetime), 1, [0u8; N], options, |chunk_idx, dst| {
-                dst[0] = cached_subtree_root(pp, seed, log_lifetime, (chunk_idx as u32) << CACHED_LEVEL);
-            })?;
+    fn build(pp: &PublicParam, seed: &Seed, log_lifetime: u32, options: KeygenOptions<'_>) -> Result<Self, Error> {
+        let count = cached_nodes(log_lifetime);
+        let mut progress = BatchProgress::new(count as u64, options)?;
+        let cached = Self::compute_level(pp, seed, log_lifetime, count, &mut progress)?;
         progress.check_cancelled()?;
         let tree = Self::from_cached_level(pp, seed, log_lifetime, cached);
         progress.finish()?;
         Ok(tree)
     }
 
-    #[cfg(feature = "gpu")]
-    fn build_gpu(
-        gpu: &crate::GpuKeygen,
+    fn compute_level(
         pp: &PublicParam,
         seed: &Seed,
         log_lifetime: u32,
-        options: KeygenOptions<'_>,
-    ) -> Result<Self, crate::Error> {
-        if (log_lifetime as usize) < CACHED_LEVEL {
-            return Self::build(pp, seed, log_lifetime, options);
-        }
-        let count = cached_nodes(log_lifetime);
-        let mut progress = BatchProgress::new(count as u64, options)?;
-        let verify_threads = progress.verify_threads(gpu.is_discrete_gpu());
-        let cached = with_xmss_verify_pool(pp, seed, log_lifetime, verify_threads, |compute| {
-            let mut checker = BatchChecker::new("leanXMSS", count, seed, |idx| {
-                compute((idx as u32) << CACHED_LEVEL)
+        count: usize,
+        progress: &mut BatchProgress<'_>,
+    ) -> Result<Vec<Digest>, Error> {
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = progress.gpu()
+            && log_lifetime as usize >= CACHED_LEVEL
+        {
+            let threads = progress.verify_threads(gpu.verify_thread_cap());
+            return with_xmss_verify_pool(pp, seed, threads, |compute| {
+                let mut checker =
+                    BatchChecker::new("leanXMSS", count, seed, |idx| compute((idx as u32) << CACHED_LEVEL));
+                gpu.compute_xmss_cached_level(pp, seed, 0, count, progress, &mut checker)
             });
-            gpu.compute_xmss_cached_level(pp, seed, count, &mut progress, &mut checker)
+        }
+        let mut cached = vec![[0; N]; count];
+        progress.fill(&mut cached, 1, |idx, dst| {
+            dst[0] = cached_subtree_root(pp, seed, log_lifetime, (idx as u32) << CACHED_LEVEL);
         })?;
-        progress.check_cancelled()?;
-        let tree = Self::from_cached_level(pp, seed, log_lifetime, cached);
-        progress.into_final().finish()?;
-        Ok(tree)
+        Ok(cached)
     }
 
-    fn from_cached_level(
-        pp: &PublicParam,
-        seed: &Seed,
-        log_lifetime: u32,
-        cached: Vec<Digest>,
-    ) -> Self {
+    fn from_cached_level(pp: &PublicParam, seed: &Seed, log_lifetime: u32, cached: Vec<Digest>) -> Self {
         let real_top = (log_lifetime as usize).max(CACHED_LEVEL);
         let mut upper = build_merkle(pp, 0, CACHED_LEVEL, real_top, cached);
         extend_spine(pp, seed, real_top, LOG_LIFETIME, &mut upper);
@@ -339,12 +306,7 @@ impl Tree {
         }
     }
 
-    pub(super) fn load(
-        pp: &PublicParam,
-        seed: &Seed,
-        log_lifetime: u32,
-        cached: &[u8],
-    ) -> Option<Self> {
+    pub(super) fn load(pp: &PublicParam, seed: &Seed, log_lifetime: u32, cached: &[u8]) -> Option<Self> {
         let (cached, []) = cached.as_chunks::<N>() else {
             return None;
         };
@@ -375,12 +337,7 @@ pub(super) fn above(leaf: LeafIndex, level: usize) -> u32 {
 // ---------------------------------------------------------------------------
 
 /// Recomputes levels `0..=CACHED_LEVEL` for the bottom subtree containing `leaf`.
-pub(super) fn subtree(
-    pp: &PublicParam,
-    seed: &Seed,
-    log_lifetime: u32,
-    leaf: LeafIndex,
-) -> Vec<Vec<Digest>> {
+pub(super) fn subtree(pp: &PublicParam, seed: &Seed, log_lifetime: u32, leaf: LeafIndex) -> Vec<Vec<Digest>> {
     let first = above(leaf, CACHED_LEVEL) << CACHED_LEVEL;
     let real_top = (log_lifetime as usize).min(CACHED_LEVEL);
     let base = wots_public_leaves(pp, seed, first, 1 << real_top);
@@ -396,12 +353,7 @@ const MIN_VERIFY_LEAVES_PER_THREAD: usize = 256;
 
 /// Folds `2^CACHED_LEVEL` leaf digests in `nodes` up to the level-`CACHED_LEVEL` root using
 /// `parents` as a scratch buffer without mutating either buffer's length.
-fn fold_cached_subtree(
-    pp: &PublicParam,
-    first: LeafIndex,
-    nodes: &mut [Digest],
-    parents: &mut [Digest],
-) -> Digest {
+fn fold_cached_subtree(pp: &PublicParam, first: LeafIndex, nodes: &mut [Digest], parents: &mut [Digest]) -> Digest {
     let mut src = nodes;
     let mut dst = parents;
     let mut count = src.len();
@@ -422,12 +374,7 @@ fn fold_cached_subtree(
 
 /// Computes the level-`CACHED_LEVEL` root for the subtree starting at `first` without retaining
 /// intermediate levels for full subtrees (`log_lifetime >= CACHED_LEVEL`).
-pub(crate) fn cached_subtree_root(
-    pp: &PublicParam,
-    seed: &Seed,
-    log_lifetime: u32,
-    first: LeafIndex,
-) -> Digest {
+pub(crate) fn cached_subtree_root(pp: &PublicParam, seed: &Seed, log_lifetime: u32, first: LeafIndex) -> Digest {
     if (log_lifetime as usize) < CACHED_LEVEL {
         return subtree(pp, seed, log_lifetime, first)[CACHED_LEVEL][0];
     }
@@ -447,188 +394,70 @@ pub(crate) fn cached_subtree_root(
 fn with_xmss_verify_pool<R>(
     pp: &PublicParam,
     seed: &Seed,
-    log_lifetime: u32,
     requested_threads: usize,
     run: impl FnOnce(&mut dyn FnMut(LeafIndex) -> Digest) -> R,
 ) -> R {
-    let leaf_count = 1usize << CACHED_LEVEL;
-    let max_workers = (leaf_count / MIN_VERIFY_LEAVES_PER_THREAD).max(1);
-    let target_workers = requested_threads.clamp(1, max_workers);
-
-    if (log_lifetime as usize) < CACHED_LEVEL || target_workers == 1 {
-        let mut compute = |first: LeafIndex| cached_subtree_root(pp, seed, log_lifetime, first);
-        return run(&mut compute);
+    struct Worker {
+        job: SyncSender<(LeafIndex, Vec<Digest>)>,
+        result: Receiver<Vec<Digest>>,
+        buffer: Vec<Digest>,
     }
 
-    struct Job {
-        generation: u64,
-        first: LeafIndex,
-        chunk_size: usize,
-        closed: bool,
-    }
-    struct Done {
-        completed: usize,
-        panicked: bool,
-    }
-    struct PoolSync {
-        job: Mutex<Job>,
-        cv_start: Condvar,
-        done: Mutex<Done>,
-        cv_done: Condvar,
-    }
-    struct WorkerGuard<'a> {
-        sync: &'a PoolSync,
-        armed: bool,
-    }
-    impl Drop for WorkerGuard<'_> {
-        fn drop(&mut self) {
-            if self.armed {
-                let mut d = self
-                    .sync
-                    .done
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                d.panicked = true;
-                self.sync.cv_done.notify_one();
-            }
-        }
-    }
-    struct ShutdownGuard<'a>(&'a PoolSync);
-    impl Drop for ShutdownGuard<'_> {
-        fn drop(&mut self) {
-            let mut j = self.0.job.lock().unwrap_or_else(PoisonError::into_inner);
-            j.closed = true;
-            self.0.cv_start.notify_all();
-        }
-    }
-
-    let sync = PoolSync {
-        job: Mutex::new(Job {
-            generation: 0,
-            first: 0,
-            chunk_size: leaf_count,
-            closed: false,
-        }),
-        cv_start: Condvar::new(),
-        done: Mutex::new(Done {
-            completed: 0,
-            panicked: false,
-        }),
-        cv_done: Condvar::new(),
-    };
-
-    let max_spawn = target_workers - 1;
-    let slots: Vec<Mutex<Vec<Digest>>> = (0..max_spawn).map(|_| Mutex::new(Vec::new())).collect();
-
+    let leaf_count = 1 << CACHED_LEVEL;
+    let threads = requested_threads.clamp(1, leaf_count / MIN_VERIFY_LEAVES_PER_THREAD);
     std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(max_spawn);
-        for (worker_idx, slot) in slots.iter().enumerate() {
-            let sync = &sync;
-            let Ok(handle) = std::thread::Builder::new().spawn_scoped(scope, move || {
-                let mut guard = WorkerGuard { sync, armed: true };
-                let mut seen_gen = 0u64;
-                let mut buf = Vec::new();
-                loop {
-                    let (first, chunk_size) = {
-                        let mut j = sync.job.lock().unwrap_or_else(PoisonError::into_inner);
-                        while j.generation == seen_gen && !j.closed {
-                            j = sync
-                                .cv_start
-                                .wait(j)
-                                .unwrap_or_else(PoisonError::into_inner);
-                        }
-                        if j.closed {
-                            guard.armed = false;
-                            return;
-                        }
-                        seen_gen = j.generation;
-                        (j.first, j.chunk_size)
-                    };
-                    let start = (worker_idx + 1) * chunk_size;
-                    let end = (start + chunk_size).min(leaf_count);
-                    if start < end {
-                        buf.resize(end - start, [0u8; N]);
-                        wots_leaves_fused(pp, seed, first + start as u32, &mut buf);
-                        let mut out = slot.lock().unwrap_or_else(PoisonError::into_inner);
-                        core::mem::swap(&mut *out, &mut buf);
+        let mut workers = Vec::with_capacity(threads - 1);
+        for _ in 1..threads {
+            // At most one job in flight per worker. Channel closure handles shutdown in either
+            // direction, including unwinding while another worker is returning its buffer.
+            let (job, jobs) = sync_channel::<(LeafIndex, Vec<Digest>)>(1);
+            let (results, result) = sync_channel(1);
+            let worker = move || {
+                for (first, mut buffer) in jobs {
+                    wots_leaves_fused(pp, seed, first, &mut buffer);
+                    if results.send(buffer).is_err() {
+                        break;
                     }
-                    let mut d = sync.done.lock().unwrap_or_else(PoisonError::into_inner);
-                    d.completed += 1;
-                    sync.cv_done.notify_one();
                 }
-            }) else {
-                break;
             };
-            handles.push(handle);
+            if std::thread::Builder::new().spawn_scoped(scope, worker).is_err() {
+                break;
+            }
+            workers.push(Worker {
+                job,
+                result,
+                buffer: Vec::new(),
+            });
         }
 
-        let shutdown = ShutdownGuard(&sync);
-        let spawned = handles.len();
-        let actual_workers = 1 + spawned;
-        let chunk_size = leaf_count.div_ceil(actual_workers);
-        let mut nodes = vec![[0u8; N]; leaf_count];
-        let mut parents = vec![[0u8; N]; leaf_count / 2];
-        let mut generation = 0u64;
+        let chunk_size = leaf_count.div_ceil(workers.len() + 1);
+        let mut nodes = vec![[0; N]; leaf_count];
+        let mut parents = vec![[0; N]; leaf_count / 2];
+        for (worker, chunk) in workers.iter_mut().zip(nodes[chunk_size..].chunks(chunk_size)) {
+            worker.buffer.resize(chunk.len(), [0; N]);
+        }
 
-        let mut compute = |first: LeafIndex| -> Digest {
-            if spawned == 0 {
-                wots_leaves_fused(pp, seed, first, &mut nodes);
-            } else {
-                {
-                    let mut d = sync.done.lock().unwrap_or_else(PoisonError::into_inner);
-                    d.completed = 0;
-                    d.panicked = false;
-                }
-                generation += 1;
-                {
-                    let mut j = sync.job.lock().unwrap_or_else(PoisonError::into_inner);
-                    j.generation = generation;
-                    j.first = first;
-                    j.chunk_size = chunk_size;
-                    sync.cv_start.notify_all();
-                }
-                wots_leaves_fused(pp, seed, first, &mut nodes[..chunk_size]);
-                {
-                    let mut d = sync.done.lock().unwrap_or_else(PoisonError::into_inner);
-                    while d.completed < spawned && !d.panicked {
-                        d = sync
-                            .cv_done
-                            .wait(d)
-                            .unwrap_or_else(PoisonError::into_inner);
-                    }
-                    assert!(!d.panicked, "XMSS GPU verifier worker panicked");
-                }
-                for (w, slot) in slots[..spawned].iter().enumerate() {
-                    let start = (w + 1) * chunk_size;
-                    let end = (start + chunk_size).min(leaf_count);
-                    if start < end {
-                        let out = slot.lock().unwrap_or_else(PoisonError::into_inner);
-                        nodes[start..end].copy_from_slice(&out[..end - start]);
-                    }
-                }
+        run(&mut |first| {
+            for (i, worker) in workers.iter_mut().enumerate() {
+                let start = first + ((i + 1) * chunk_size) as u32;
+                worker
+                    .job
+                    .send((start, core::mem::take(&mut worker.buffer)))
+                    .expect("XMSS worker exited");
+            }
+            let (local, remote) = nodes.split_at_mut(chunk_size);
+            wots_leaves_fused(pp, seed, first, local);
+            for (worker, chunk) in workers.iter_mut().zip(remote.chunks_mut(chunk_size)) {
+                worker.buffer = worker.result.recv().expect("XMSS worker panicked");
+                chunk.copy_from_slice(&worker.buffer);
             }
             fold_cached_subtree(pp, first, &mut nodes, &mut parents)
-        };
-
-        let result = run(&mut compute);
-        drop(shutdown);
-        for handle in handles {
-            if let Err(payload) = handle.join() {
-                std::panic::resume_unwind(payload);
-            }
-        }
-        result
+        })
     })
 }
 
 /// Builds real Merkle levels `from..=to` upward from `base` (nodes at `from`, starting at `first`).
-fn build_merkle(
-    pp: &PublicParam,
-    first: u32,
-    from: usize,
-    to: usize,
-    base: Vec<Digest>,
-) -> Vec<Vec<Digest>> {
+fn build_merkle(pp: &PublicParam, first: u32, from: usize, to: usize, base: Vec<Digest>) -> Vec<Vec<Digest>> {
     debug_assert_eq!(base.len(), 1 << (to - from));
     let mut levels = Vec::with_capacity(to - from + 1);
     levels.push(base);
@@ -644,13 +473,7 @@ fn build_merkle(
 
 /// Extends `levels` (whose top is node `0` at `from`) up to level `to` by hashing with each
 /// level's surrogate at node `1`.
-fn extend_spine(
-    pp: &PublicParam,
-    seed: &Seed,
-    from: usize,
-    to: usize,
-    levels: &mut Vec<Vec<Digest>>,
-) {
+fn extend_spine(pp: &PublicParam, seed: &Seed, from: usize, to: usize, levels: &mut Vec<Vec<Digest>>) {
     for level in from..to {
         let top = levels.last().unwrap()[0];
         let parent = node(pp, level + 1, 0, &[top, surrogate(pp, seed, level)]);
@@ -672,12 +495,7 @@ pub(super) fn surrogate(pp: &PublicParam, seed: &Seed, level: usize) -> Digest {
 
 /// Computes `n` consecutive WOTS Merkle leaves starting at `first`, fusing secret derivation,
 /// chain steps, and public key compression in L1 cache.
-fn wots_public_leaves(
-    pp: &PublicParam,
-    seed: &Seed,
-    first: LeafIndex,
-    n: usize,
-) -> Vec<Digest> {
+fn wots_public_leaves(pp: &PublicParam, seed: &Seed, first: LeafIndex, n: usize) -> Vec<Digest> {
     let mut leaves = vec![[0u8; N]; n];
     wots_leaves_fused(pp, seed, first, &mut leaves);
     leaves
@@ -697,10 +515,7 @@ pub(super) type SkPrf = [u8; 32];
 
 /// Derives `(P, SK.prf)` from `seed` and leaf range `leaves`:
 /// `P | SK.prf = SHAKE256("leanXMSS" | 0^4 | BE32(first) | BE32(last) | ADRSc(KEYS) | S)`.
-pub(super) fn key_values(
-    seed: &Seed,
-    leaves: &RangeInclusive<LeafIndex>,
-) -> (PublicParam, Zeroizing<SkPrf>) {
+pub(super) fn key_values(seed: &Seed, leaves: &RangeInclusive<LeafIndex>) -> (PublicParam, Zeroizing<SkPrf>) {
     let mut prefix = [0u8; PUBLIC_PARAM_LEN];
     prefix[..SEED_TAG.len()].copy_from_slice(SEED_TAG);
     prefix[12..16].copy_from_slice(&leaves.start().to_be_bytes());
@@ -838,18 +653,10 @@ mod tests {
         // Exercises 1 thread, non-divisible chunk counts (3, 7), default (8), and usize::MAX cap,
         // plus reusing the same persistent pool across multiple subtree checks.
         for threads in [1usize, 2, 3, 7, 8, usize::MAX] {
-            with_xmss_verify_pool(&pp, &seed, 32, threads, |compute| {
+            with_xmss_verify_pool(&pp, &seed, threads, |compute| {
                 assert_eq!(compute(first_low), expected_low, "low mismatch threads={threads}");
-                assert_eq!(
-                    compute(first_high),
-                    expected_high,
-                    "high mismatch threads={threads}"
-                );
-                assert_eq!(
-                    compute(first_low),
-                    expected_low,
-                    "repeat mismatch threads={threads}"
-                );
+                assert_eq!(compute(first_high), expected_high, "high mismatch threads={threads}");
+                assert_eq!(compute(first_low), expected_low, "repeat mismatch threads={threads}");
             });
         }
     }

@@ -4,6 +4,7 @@ members = [
     "proved",
     "native",
     "python",
+    "python-common",
     "node",
 ]
 exclude = ["python-gpu"]
@@ -18,6 +19,9 @@ license = "MIT OR Apache-2.0"
 [workspace.dependencies]
 eth-xmss-vrf = { path = "..", default-features = false, features = ["std"] }
 proved = { path = "proved" }
+python-common = { path = "python-common" }
+pyo3 = { version = "0.29.3", features = ["abi3-py311"] }
+zeroize = { version = "1.8", default-features = false }
 
 [workspace.lints.rust]
 missing_docs = "warn"

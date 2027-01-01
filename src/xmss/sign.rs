@@ -41,7 +41,7 @@ impl SecretKey {
             return Err(Error::InvalidLeafIndex { leaf_index });
         }
         self.tree
-            .prepare_subtree(&self.public_key.public_param, &self.key_seed, leaf_index)
+            .use_subtree(&self.public_key.public_param, &self.key_seed, leaf_index, SubtreeUse::Prepare)
     }
 
     /// Signs `message` deterministically at `leaf_index`. Never sign two different messages at the
@@ -186,17 +186,9 @@ fn wots_open(
 // Merkle authentication path
 // ---------------------------------------------------------------------------
 
-fn copy_lower_path(
-    lower: &[Vec<Digest>],
-    subtree_idx: u32,
-    leaf: LeafIndex,
-    dst: &mut [Digest],
-) {
-    for (level, slot) in dst.iter_mut().enumerate() {
-        let sibling = above(leaf, level) ^ 1;
-        let first = subtree_idx << (CACHED_LEVEL - level);
-        *slot = lower[level][(sibling - first) as usize];
-    }
+enum SubtreeUse<'a> {
+    Prepare,
+    Sign(&'a mut [Digest]),
 }
 
 impl Tree {
@@ -207,58 +199,43 @@ impl Tree {
         })
     }
 
-    fn build_and_verify_subtree(
-        &self,
-        pp: &PublicParam,
-        seed: &Seed,
-        subtree_idx: u32,
-        leaf: LeafIndex,
-    ) -> Result<ActiveSubtree, Error> {
-        let levels = subtree(pp, seed, self.log_lifetime, leaf);
-        if levels[CACHED_LEVEL][0] != self.upper[0][subtree_idx as usize] {
-            return Err(Error::InvalidCache);
-        }
-        Ok(ActiveSubtree {
-            index: subtree_idx,
-            levels,
-        })
-    }
-
-    /// Precomputes and caches the bottom `2^CACHED_LEVEL` subtree containing `leaf` outside the
-    /// cache lock so concurrent warm `path()` lookups never block.
-    fn prepare_subtree(
-        &self,
-        pp: &PublicParam,
-        seed: &Seed,
-        leaf: LeafIndex,
-    ) -> Result<(), Error> {
-        let subtree_idx = above(leaf, CACHED_LEVEL);
-        {
-            let cache = self.lock_subtrees();
-            if cache
-                .iter()
-                .any(|slot| slot.as_ref().is_some_and(|entry| entry.index == subtree_idx))
-            {
-                return Ok(());
-            }
-        }
-        let built = self.build_and_verify_subtree(pp, seed, subtree_idx, leaf)?;
-        let evicted = {
-            let mut cache = self.lock_subtrees();
-            if cache
-                .iter()
-                .any(|slot| slot.as_ref().is_some_and(|entry| entry.index == subtree_idx))
-            {
-                Some(built)
-            } else if cache[0].is_none() {
-                cache[0] = Some(built);
-                None
-            } else {
-                // Keep primary active slot 0 intact; place prepared subtree in secondary slot 1.
-                cache[1].replace(built)
-            }
+    fn use_subtree(&self, pp: &PublicParam, seed: &Seed, leaf: LeafIndex, usage: SubtreeUse<'_>) -> Result<(), Error> {
+        let index = above(leaf, CACHED_LEVEL);
+        let find = |slots: &[Option<ActiveSubtree>; 2]| {
+            slots.iter().position(|slot| slot.as_ref().is_some_and(|entry| entry.index == index))
         };
-        drop(evicted);
+
+        // Declare the spare first so a duplicate or evicted tree drops after the lock.
+        let mut spare;
+        let mut cache = self.lock_subtrees();
+        let slot = if let Some(hit) = find(&cache) {
+            hit
+        } else {
+            drop(cache);
+            let levels = subtree(pp, seed, self.log_lifetime, leaf);
+            if levels[CACHED_LEVEL][0] != self.upper[0][index as usize] {
+                return Err(Error::InvalidCache);
+            }
+            spare = Some(ActiveSubtree { index, levels });
+            cache = self.lock_subtrees();
+            // A concurrent caller may have installed the same subtree while we built it.
+            find(&cache).unwrap_or_else(|| {
+                let slot = usize::from(cache[0].is_some());
+                core::mem::swap(&mut cache[slot], &mut spare);
+                slot
+            })
+        };
+
+        if let SubtreeUse::Sign(path) = usage {
+            // Only signing promotes a prepared subtree to the primary slot.
+            cache.swap(0, slot);
+            let entry = cache[0].as_ref().expect("subtree found or installed");
+            for (level, dst) in path.iter_mut().enumerate() {
+                let sibling = above(leaf, level) ^ 1;
+                let first = index << (CACHED_LEVEL - level);
+                *dst = entry.levels[level][(sibling - first) as usize];
+            }
+        }
         Ok(())
     }
 
@@ -275,38 +252,7 @@ impl Tree {
     ) -> Result<[Digest; LOG_LIFETIME], Error> {
         let mut path = [[0u8; N]; LOG_LIFETIME];
         let lower_levels = (self.log_lifetime as usize).min(CACHED_LEVEL);
-        let subtree_idx = above(leaf, CACHED_LEVEL);
-        let hit = {
-            let mut cache = self.lock_subtrees();
-            if let Some(entry) = cache[0].as_ref().filter(|e| e.index == subtree_idx) {
-                copy_lower_path(&entry.levels, subtree_idx, leaf, &mut path[..lower_levels]);
-                true
-            } else if let Some(entry) = cache[1].as_ref().filter(|e| e.index == subtree_idx) {
-                copy_lower_path(&entry.levels, subtree_idx, leaf, &mut path[..lower_levels]);
-                // Promote secondary/prepared slot to primary (MRU) on boundary crossing.
-                cache.swap(0, 1);
-                true
-            } else {
-                false
-            }
-        };
-        if !hit {
-            let built = self.build_and_verify_subtree(pp, seed, subtree_idx, leaf)?;
-            copy_lower_path(&built.levels, subtree_idx, leaf, &mut path[..lower_levels]);
-            let evicted = {
-                let mut cache = self.lock_subtrees();
-                if cache[0].as_ref().is_some_and(|e| e.index == subtree_idx) {
-                    Some(built)
-                } else if cache[1].as_ref().is_some_and(|e| e.index == subtree_idx) {
-                    cache.swap(0, 1);
-                    Some(built)
-                } else {
-                    let prev_primary = cache[0].replace(built);
-                    core::mem::replace(&mut cache[1], prev_primary)
-                }
-            };
-            drop(evicted);
-        }
+        self.use_subtree(pp, seed, leaf, SubtreeUse::Sign(&mut path[..lower_levels]))?;
         for (offset, slot) in path[lower_levels..].iter_mut().enumerate() {
             let level = lower_levels + offset;
             if level >= self.log_lifetime as usize {
